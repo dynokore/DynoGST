@@ -14,7 +14,7 @@ operation	getAuditPackExport	INV-T-25920
 operation	deleteAtRetentionEnd	INV-T-22971
 operation	getPartitionDeletion	INV-T-22971
 operation	recordSecurityCase	INV-T-11694
-operation	importPriorEvidence	UNASSIGNED
+operation	importPriorEvidence	INV-T-28466
 operation	openPrivacyCase	INV-T-6842
 operation	closePrivacyCase	INV-T-6842
 operation	appendEvidenceAnnotation	UNASSIGNED
@@ -23,7 +23,7 @@ operation	getMaxEvidenceRetention	INV-T-6540
 operation	getDecisionTrace	INV-T-20778
 operation	generateSubjectAccessExport	UNASSIGNED
 channel	gst.evidence.evidence-integrity-failed.v1	UNASSIGNED
-channel	gst.evidence.prior-submission-evidence-imported.v1	UNASSIGNED
+channel	gst.evidence.prior-submission-evidence-imported.v1	INV-T-28466
 channel	gst.evidence.example-happened.v1	UNASSIGNED
 channel	gst.evidence.archive-volume-measured.v1	INV-T-9909
 channel	gst.evidence.offboarding-export-finished.v1	INV-T-22956
