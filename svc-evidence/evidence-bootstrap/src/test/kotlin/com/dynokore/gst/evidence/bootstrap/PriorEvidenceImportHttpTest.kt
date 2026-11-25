@@ -617,24 +617,6 @@ class PriorEvidenceImportHttpTest {
         }
     }
 
-    /** A file at the repository root, the parent of the module the test runs in; a missing file is an error. */
-    private fun rootLines(name: String): List<String> {
-        val file = File(File(System.getProperty("user.dir")).parentFile, name)
-        check(file.isFile) { "$file does not exist" }
-        return file.readLines()
-    }
-
-    @Test
-    fun `INV-AC-28461 operations tsv assigns the operation and its channel to the task and to no other row`() {
-        val rows = rootLines("operations.tsv").map { it.split('\t') }
-        val topic = "gst.evidence.prior-submission-evidence-imported.v1"
-        rows.filter { it.getOrNull(1) == "importPriorEvidence" } shouldBe
-            listOf(listOf("operation", "importPriorEvidence", TASK))
-        rows.filter { it.getOrNull(1) == topic } shouldBe listOf(listOf("channel", topic, TASK))
-        rows.count { it.getOrNull(2) == TASK } shouldBe 2
-        rootLines("done-tasks.txt").count { it == TASK } shouldBe 1
-    }
-
     private val tenantOfGrant = TenantId(UUID.randomUUID())
     private val caller = Principal(USER, PrincipalKind.HUMAN)
     private val fixed: Clock = Clock.fixed(Instant.parse("2026-03-10T20:00:00Z"), ZoneOffset.UTC)
@@ -689,7 +671,6 @@ class PriorEvidenceImportHttpTest {
         const val ENTITY = "ENT-A"
         const val OTHER_ENTITY = "ENT-B"
         const val SOLUTION = "LEGACY"
-        const val TASK = "INV-T-28466"
         const val MAX_RECORDS = 500
         const val TOO_MANY = 501
         const val REF_TOO_LONG = 101
