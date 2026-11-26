@@ -24,14 +24,13 @@ class OrphanedApproversTest {
     private val open = mutableSetOf<EntityRef>()
     private val raised = mutableListOf<Pair<String, String>>()
     private var activeFails = false
+    private val settled = mutableListOf<Pair<EntityRef, AlertState>>()
 
     private val state =
         object : OrphanAlertState {
             override fun tryOpen(entity: EntityRef) = open.add(entity)
 
-            override fun close(entity: EntityRef) {
-                open.remove(entity)
-            }
+            override fun close(entity: EntityRef) = open.remove(entity)
 
             override fun openEntities(): Set<EntityRef> = open.toSet()
         }
@@ -59,6 +58,7 @@ class OrphanedApproversTest {
             directory,
             { code, scope -> raised += code to scope },
             clock,
+            { entity, alertState -> settled += entity to alertState },
         )
 
     @Test
@@ -110,5 +110,33 @@ class OrphanedApproversTest {
         assertThrows(IllegalStateException::class.java) { check.afterChange(Scope.Entity(e1)) }
         assertEquals(emptyList<Pair<String, String>>(), raised)
         assertEquals(emptySet<EntityRef>(), open)
+    }
+
+    @Test
+    fun `INV-AC-26782 the states port is told RAISED, CLEARED and RAISED, once per change`() {
+        check.afterChange(Scope.Entity(e1))
+        check.afterChange(Scope.Entity(e1))
+        counts[e1] = 1
+        check.afterChange(Scope.Entity(e1))
+        check.afterChange(Scope.Entity(e1))
+        counts[e1] = 0
+        check.afterChange(Scope.Entity(e1))
+        assertEquals(listOf(e1 to AlertState.RAISED, e1 to AlertState.CLEARED, e1 to AlertState.RAISED), settled)
+    }
+
+    @Test
+    fun `INV-AC-26782 the states port is told nothing when nothing opens or closes`() {
+        counts[e1] = 1
+        everHeld.remove(e2)
+        check.afterChange(Scope.Tenant(TenantRef("T-1")))
+        check.settle(emptySet())
+        assertEquals(emptyList<Pair<EntityRef, AlertState>>(), settled)
+    }
+
+    @Test
+    fun `INV-AC-26782 settle tells CLEARED for each entity it closes, and only those`() {
+        open += setOf(e1, e2)
+        check.settle(setOf(e2))
+        assertEquals(listOf(e1 to AlertState.CLEARED), settled)
     }
 }

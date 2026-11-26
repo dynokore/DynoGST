@@ -22,11 +22,14 @@ fun interface HeldApprover {
     fun everHeld(entity: EntityRef): Boolean
 }
 
-/** The open ACC-001 state per entity; `tryOpen` is true only for the call that creates the open state. */
+/**
+ * The open ACC-001 state per entity; `tryOpen` is true only for the call that creates the open state, `close` only for
+ * the call that ends it.
+ */
 interface OrphanAlertState {
     fun tryOpen(entity: EntityRef): Boolean
 
-    fun close(entity: EntityRef)
+    fun close(entity: EntityRef): Boolean
 
     fun openEntities(): Set<EntityRef>
 }
@@ -49,6 +52,7 @@ interface OrphanedApproverCheck {
  * idempotence key), closed when an approver is active again. A failing port propagates, so the surrounding write rolls
  * back (fail closed). Role names are data of the condition, not an authorisation check.
  */
+@Suppress("LongParameterList") // one collaborator per port of the check (the states port: INV-T-26786)
 class OrphanedApprovers(
     private val active: ActiveApprovers,
     private val held: HeldApprover,
@@ -56,15 +60,17 @@ class OrphanedApprovers(
     private val directory: EntityDirectory,
     private val alerts: AccessAlerts,
     private val clock: Clock,
+    private val states: AccessAlertStates = AccessAlertStates.NotWired,
 ) : OrphanedApproverCheck {
     override fun afterChange(scope: Scope) = evaluate(directory.entitiesCoveredBy(scope))
 
     private fun evaluate(entities: Set<EntityRef>) {
         entities.forEach { entity ->
             if (active.countFor(entity, clock.instant()) > 0) {
-                state.close(entity)
+                close(entity)
             } else if (held.everHeld(entity) && state.tryOpen(entity)) {
                 alerts.raise(CODE, "entity:${entity.value}")
+                states.settled(entity, AlertState.RAISED)
             }
         }
     }
@@ -73,8 +79,12 @@ class OrphanedApprovers(
     fun settle(entities: Set<EntityRef>) {
         evaluate(entities)
         state.openEntities().forEach { entity ->
-            if (entity !in entities || active.countFor(entity, clock.instant()) > 0) state.close(entity)
+            if (entity !in entities || active.countFor(entity, clock.instant()) > 0) close(entity)
         }
+    }
+
+    private fun close(entity: EntityRef) {
+        if (state.close(entity)) states.settled(entity, AlertState.CLEARED)
     }
 
     private companion object {

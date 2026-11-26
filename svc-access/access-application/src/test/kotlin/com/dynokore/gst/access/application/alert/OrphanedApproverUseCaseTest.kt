@@ -106,9 +106,7 @@ class OrphanedApproverUseCaseTest {
         object : OrphanAlertState {
             override fun tryOpen(entity: EntityRef) = open.add(entity)
 
-            override fun close(entity: EntityRef) {
-                open.remove(entity)
-            }
+            override fun close(entity: EntityRef) = open.remove(entity)
 
             override fun openEntities(): Set<EntityRef> = open.toSet()
         }

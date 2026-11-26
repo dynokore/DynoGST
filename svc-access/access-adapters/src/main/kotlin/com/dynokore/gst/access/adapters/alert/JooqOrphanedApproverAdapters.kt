@@ -104,9 +104,8 @@ class JooqOrphanAlertState(
             .doNothing()
             .execute() == 1
 
-    override fun close(entity: EntityRef) {
-        dsl.deleteFrom(ORPHAN_ALERT_STATE).where(ORPHAN_ALERT_STATE.ENTITY_REF.eq(entity.value)).execute()
-    }
+    override fun close(entity: EntityRef): Boolean =
+        dsl.deleteFrom(ORPHAN_ALERT_STATE).where(ORPHAN_ALERT_STATE.ENTITY_REF.eq(entity.value)).execute() == 1
 
     override fun openEntities(): Set<EntityRef> =
         dsl
