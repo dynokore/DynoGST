@@ -30,7 +30,6 @@ import com.dynokore.gst.submission.application.readiness.ReadinessSignalMemory
 import com.dynokore.gst.submission.application.readiness.ReadinessSignals
 import com.dynokore.gst.submission.application.readiness.ReleasedOverrideChecks
 import com.dynokore.gst.submission.application.readiness.RunReadiness
-import com.dynokore.gst.submission.application.readiness.UnreviewedActivationLookup
 import com.dynokore.gst.submission.application.register.PeriodDueDates
 import com.dynokore.gst.submission.application.register.RegisterListFactsStore
 import com.dynokore.platform.configresolver.PolicyReader
@@ -147,14 +146,12 @@ class DrainConfiguration {
         tenants: TenantContext,
         memory: ReadinessSignalMemory,
         signals: ReadinessSignals,
-        unreviewed: UnreviewedActivationLookup,
     ): RunReadiness =
         RunReadiness(
             entries,
             inputs,
             JooqReadinessCheckStore(dsl, tenants),
             Clock.systemUTC(),
-            unreviewed,
             memory = memory,
             signals = signals,
         )
