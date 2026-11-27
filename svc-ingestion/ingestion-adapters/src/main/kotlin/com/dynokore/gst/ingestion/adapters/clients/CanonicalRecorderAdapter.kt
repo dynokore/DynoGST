@@ -1,9 +1,9 @@
 package com.dynokore.gst.ingestion.adapters.clients
 
-import com.dynokore.gst.ingestion.adapters.clients.api.DocumentsApi
-import com.dynokore.gst.ingestion.adapters.clients.model.ErrorEnvelope
-import com.dynokore.gst.ingestion.adapters.clients.model.RecordDocumentRequest
-import com.dynokore.gst.ingestion.adapters.clients.model.RecordDocumentResponse
+import com.dynokore.gst.ingestion.adapters.clients.canonical.api.DocumentsApi
+import com.dynokore.gst.ingestion.adapters.clients.canonical.model.ErrorEnvelope
+import com.dynokore.gst.ingestion.adapters.clients.canonical.model.RecordDocumentRequest
+import com.dynokore.gst.ingestion.adapters.clients.canonical.model.RecordDocumentResponse
 import com.dynokore.gst.ingestion.application.recording.CanonicalRecorder
 import com.dynokore.gst.ingestion.application.recording.RecordDocumentCommand
 import com.dynokore.gst.ingestion.domain.recording.CanonicalAnswer

@@ -1,6 +1,6 @@
 package com.dynokore.gst.ingestion.adapters.clients
 
-import com.dynokore.gst.ingestion.adapters.clients.model.RecordDocumentRequest
+import com.dynokore.gst.ingestion.adapters.clients.canonical.model.RecordDocumentRequest
 import com.dynokore.gst.ingestion.application.recording.CanonicalRecorder
 import com.dynokore.gst.ingestion.application.recording.RecordDocumentCommand
 import com.dynokore.gst.ingestion.application.recording.RecordTransaction

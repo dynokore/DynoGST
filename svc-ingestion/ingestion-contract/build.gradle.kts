@@ -31,7 +31,7 @@ dependencies {
 }
 
 // The services staged from the bundle; the marker covers the list, so a changed list restages.
-val stagedServices = listOf("ingestion", "canonical")
+val stagedServices = listOf("ingestion", "canonical", "tenancy")
 
 // gst.contract-server resolves `platform-contracts:ingestion:+` while the task graph is built, so the layout
 // is staged while this project is configured, once per bundle version (the marker file).
