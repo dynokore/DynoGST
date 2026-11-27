@@ -55,6 +55,8 @@ data class MappingPackView(
     val unacceptedNonPrimaryCount: Int,
     /** The installation fact stored with the activation (INV-REQ-992); false for a pack never activated. */
     val noDistinctApprover: Boolean,
+    /** The submitting agent's note for the client signatory, as typed (INV-REQ-997); null when none is stored. */
+    val clientNote: String?,
 )
 
 /**
@@ -287,6 +289,7 @@ class JooqMappingPackStore(
             nonPrimaryCount = count(nonPrimary),
             unacceptedNonPrimaryCount = count(nonPrimary.and(PACK_ENTRY_SOURCE.ACCEPTED.eq(false))),
             noDistinctApprover = row.noDistinctApprover ?: false,
+            clientNote = row.clientNote,
         )
     }
 
@@ -426,6 +429,22 @@ class JooqMappingPackStore(
             .update(PACK_REGISTRY)
             .set(PACK_REGISTRY.STATUS, status.name)
             .where(mine(packId))
+            .execute()
+    }
+
+    /**
+     * One statement moves the pack from DRAFT to SUBMITTED and holds the note (INV-REQ-997). The status condition keeps
+     * the note fixed with the pack version: a concurrent submission that loses the race for the row changes nothing.
+     */
+    override fun submit(
+        packId: String,
+        clientNote: String?,
+    ) {
+        dsl
+            .update(PACK_REGISTRY)
+            .set(PACK_REGISTRY.STATUS, PackStatus.SUBMITTED.name)
+            .set(PACK_REGISTRY.CLIENT_NOTE, clientNote)
+            .where(mine(packId).and(PACK_REGISTRY.STATUS.eq(PackStatus.DRAFT.name)))
             .execute()
     }
 

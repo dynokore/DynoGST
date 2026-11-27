@@ -48,6 +48,7 @@ import com.dynokore.gst.rules.adapters.scope.VoluntaryOverSubmission
 import com.dynokore.gst.rules.adapters.web.BackgroundDryRunStore
 import com.dynokore.gst.rules.adapters.web.BackgroundEvaluation
 import com.dynokore.gst.rules.adapters.web.BackgroundSamplePort
+import com.dynokore.gst.rules.adapters.web.ClientNoteLengthValidation
 import com.dynokore.gst.rules.adapters.web.CompileObserver
 import com.dynokore.gst.rules.adapters.web.CompiledPackHold
 import com.dynokore.gst.rules.adapters.web.CompilingArmingStore
@@ -191,6 +192,10 @@ import com.dynokore.gst.rules.domain.pack.DeploymentForm as DomainDeploymentForm
 // one bean method per wired port; the composition root is the single place (TPL-18)
 @Suppress("TooManyFunctions", "LargeClass")
 class RulesConfiguration {
+    /** The code-point bound of `clientNote`: the generated `@Size` would count UTF-16 units (INV-T-28439). */
+    @Bean
+    fun clientNoteLengthValidation(): ClientNoteLengthValidation = ClientNoteLengthValidation()
+
     /** The generated schema, checked at start-up against the table classes (INV-Q-4815, INV-ADR-3968 item 4a). */
     @Bean
     fun rulesSchema(): Schema = Rules.RULES

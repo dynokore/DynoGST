@@ -240,7 +240,7 @@ open class PacksController(
     ): ResponseEntity<MappingPack> =
         transactions.inTransaction {
             sameEntity(packId, entityRef)
-            ResponseEntity.ok(packAnswer(packId, withApprovals = true, withCounts = true))
+            ResponseEntity.ok(packAnswer(packId, withApprovals = true, withCounts = true, withClientNote = true))
         }
 
     override fun listMappingPackEntries(
@@ -351,24 +351,18 @@ open class PacksController(
             )
         }
 
-    /**
-     * Interim until INV-T-28439 stores it: a `clientNote` is refused before the use case, so no input is answered as
-     * accepted and then discarded (OWASP ASVS V5). A body without a note changes nothing.
-     */
     override fun submitForApproval(
         packId: String,
         idempotencyKey: UUID,
         entityRef: String?,
         submitForApprovalRequest: SubmitForApprovalRequest?,
-    ): ResponseEntity<MappingPack> {
-        if (submitForApprovalRequest?.clientNote != null) {
-            throw ApiRefusal(ClosedErrorCode.CONTRACT_VIOLATION, CLIENT_NOTE_NOT_STORED)
+    ): ResponseEntity<MappingPack> =
+        transactions.inTransaction {
+            val command =
+                PackActionCommand(actor(), entityRef.orEmpty(), packId, submitForApprovalRequest?.clientNote)
+            repeatable(authoring.submit(command), PackStatus.SUBMITTED)
+            ResponseEntity.ok(packAnswer(packId, withApprovals = false, withClientNote = true))
         }
-        return transactions.inTransaction {
-            repeatable(authoring.submit(PackActionCommand(actor(), entityRef.orEmpty(), packId)), PackStatus.SUBMITTED)
-            ResponseEntity.ok(packAnswer(packId, withApprovals = false))
-        }
-    }
 
     override fun approvePack(
         packId: String,
@@ -829,8 +823,6 @@ open class PacksController(
     ) = MappingRefusal(code.httpStatus, code.code, code.title, detail)
 
     companion object {
-        private const val CLIENT_NOTE_NOT_STORED =
-            "clientNote is not accepted: this service does not store it yet"
 
         /** The scoped permission of `rollbackPack`: equals `x-operation.permission` of the pinned contract. */
         const val REGULATORY_PACK_ROLLBACK = "regulatory-pack.rollback"
@@ -903,6 +895,7 @@ open class PacksController(
         withApprovals: Boolean,
         withCounts: Boolean = false,
         withActivation: Boolean = false,
+        withClientNote: Boolean = false,
     ): MappingPack {
         val view = checkNotNull(packs.view(packId)) { "pack $packId vanished inside its transaction" }
         val approvals = if (withApprovals) packs.approvals(packId) else emptyList()
@@ -916,6 +909,8 @@ open class PacksController(
             nonPrimaryCount = view.nonPrimaryCount.takeIf { withCounts },
             unacceptedNonPrimaryCount = view.unacceptedNonPrimaryCount.takeIf { withCounts },
             packVersion = view.packVersion,
+            // on the answers of submitForApproval and getMappingPack only, as the contract states
+            clientNote = view.clientNote.takeIf { withClientNote },
             approvals = approvals.map(::approvalOf).takeIf { it.isNotEmpty() },
             activation =
                 activationOf(view.noDistinctApprover).takeIf {

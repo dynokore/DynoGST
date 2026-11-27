@@ -1,15 +1,18 @@
 package com.dynokore.gst.rules.bootstrap
 
 import com.dynokore.gst.rules.adapters.clients.AccessSvcClient
+import com.dynokore.gst.rules.adapters.packs.EngineVersion
 import com.dynokore.gst.rules.adapters.packs.RefusingPackActionAuthority
 import com.dynokore.gst.rules.adapters.packs.ReplicaRateSourcePort
 import com.dynokore.gst.rules.adapters.packs.ServiceKeyHolderCopyWriter
 import com.dynokore.gst.rules.adapters.persistence.ArmedPackLookup
+import com.dynokore.gst.rules.adapters.persistence.JooqMappingPackStore
 import com.dynokore.gst.rules.adapters.persistence.JooqRateSourceAcceptanceStore
 import com.dynokore.gst.rules.adapters.persistence.jooq.tables.references.RATE_SOURCE_ACCEPTANCE
 import com.dynokore.gst.rules.application.HolderCopyPort
 import com.dynokore.gst.rules.application.HolderCopyRequest
 import com.dynokore.gst.rules.application.HolderCopyResult
+import com.dynokore.gst.rules.application.MappingPackAuthoring
 import com.dynokore.gst.rules.application.PackActionAuthority
 import com.dynokore.gst.rules.application.PackApprovalDecision
 import com.dynokore.gst.rules.application.PackApprovalDecisionPort
@@ -45,6 +48,7 @@ import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -91,6 +95,9 @@ private fun buildPropertiesOf(version: String) =
     BuildProperties(java.util.Properties().apply { setProperty("version", version) })
 
 private const val USER_B_TOKEN = "Bearer token-user-b"
+private const val TENANT_B_TOKEN = "Bearer token-tenant-b"
+private const val SUPPLEMENTARY = "\uD83D\uDE00" // U+1F600: one code point, two UTF-16 units
+private const val GENERATED = "com.dynokore.gst.rules.contract.model"
 const val USER_A_UPPER_TOKEN = "Bearer token-user-a-upper"
 private val TENANT_B = TenantId.of("0b000000-0000-0000-0000-00000000000b")
 
@@ -133,6 +140,7 @@ class MappingDoubles {
                 USER_A_TOKEN -> EndUserPrincipal("user-a", TENANT_A, emptySet())
                 USER_B_TOKEN -> EndUserPrincipal("user-b", TENANT_A, emptySet())
                 USER_A_UPPER_TOKEN -> EndUserPrincipal("USER-A", TENANT_A, emptySet())
+                TENANT_B_TOKEN -> EndUserPrincipal("user-a", TENANT_B, emptySet())
                 else -> null
             }
         }
@@ -507,6 +515,7 @@ class MappingPackBoundaryTest(
     @Autowired private val tx: TransactionRunner,
     @Autowired private val db: org.jooq.DSLContext,
     @Autowired private val clock: java.time.Clock,
+    @Autowired private val context: ApplicationContext,
 ) : MappingPackSupport(port) {
     private var counter = 0
 
@@ -939,6 +948,312 @@ class MappingPackBoundaryTest(
         // control: without the trigger the same activation passes, so the failure came from the trigger
         ok(activate(packId, "2026-01-01"))
         activatedEvents(packId).size shouldBe 1
+    }
+
+    @Test
+    fun `INV-AC-28443 the validator of the running service has no constraint on clientNote and keeps rationale's`() {
+        val validator = context.getBean("defaultValidator", jakarta.validation.Validator::class.java)
+
+        fun annotationsOf(
+            simpleName: String,
+            property: String,
+            getter: String,
+        ): List<Class<*>> {
+            val type = Class.forName("$GENERATED.$simpleName")
+            // a missing or renamed property cannot pass
+            type.getMethod(getter).returnType shouldBe String::class.java
+            return validator
+                .getConstraintsForClass(type)
+                .getConstraintsForProperty(property)
+                ?.constraintDescriptors
+                .orEmpty()
+                .map { it.annotation.annotationClass.java }
+        }
+
+        annotationsOf("SubmitForApprovalRequest", "clientNote", "getClientNote") shouldBe emptyList()
+        annotationsOf("AcceptSourceClassEntryRequest", "rationale", "getRationale") shouldContain
+            jakarta.validation.constraints.Size::class.java
+    }
+}
+
+/**
+ * The client note given at submission, over HTTP and in the store (INV-T-28439; INV-AC-28443). The same context
+ * configuration as [MappingPackBoundaryTest], so Spring's test context cache gives both classes one service.
+ */
+@SpringBootTest(
+    classes = [MappingDoubles::class, MappingAllowingPorts::class, RulesApplication::class],
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = [
+        "service-runtime.idempotency.schema=rules",
+        "service-runtime.workload-identity.callers[0].service=$CONSOLE",
+        "service-runtime.workload-identity.callers[0].subject=subject-of-$CONSOLE",
+        "service-runtime.workload-identity.callers[1].service=$CONSOLE$ALT",
+        "service-runtime.workload-identity.callers[1].subject=subject-of-$CONSOLE$ALT",
+    ],
+)
+class MappingPackClientNoteBoundaryTest(
+    @org.springframework.boot.test.web.server.LocalServerPort port: Int,
+    @Autowired private val tenants: TenantContext,
+    @Autowired private val tx: TransactionRunner,
+    @Autowired private val db: org.jooq.DSLContext,
+    @Autowired private val clock: java.time.Clock,
+) : MappingPackSupport(port) {
+    private var counter = 0
+
+    @org.junit.jupiter.api.BeforeEach
+    fun resetProbe() = MappingPortProbe.reset()
+
+    private fun label() = "2026.${++counter}-${UUID.randomUUID().toString().take(6)}"
+
+    // ---- the client note given at submission (INV-T-28439; INV-AC-28443) ----
+
+    private fun submitWith(
+        packId: String,
+        body: String?,
+        user: String = USER_A_TOKEN,
+    ) = call("POST", "$PACKS/$packId/submissions?entityRef=$ENTITY", body, user)
+
+    private fun noteBody(note: String?): String = mapper.writeValueAsString(mapOf("clientNote" to note))
+
+    private fun readPack(
+        packId: String,
+        user: String = USER_A_TOKEN,
+    ): JsonNode = ok(call("GET", "$PACKS/$packId?entityRef=$ENTITY", user = user))
+
+    private fun noteOf(answer: JsonNode): String? = answer.get("clientNote")?.takeUnless { it.isNull }?.asString()
+
+    private fun storedNote(
+        packId: String,
+        tenant: TenantId = TENANT_A,
+    ): Any? = value(tenant, "select client_note from rules.pack_registry where pack_id = ?", packId)
+
+    /** A draft of tenant A with a qualifying dry run, ready to submit. */
+    private fun submittable(version: String = label()): String {
+        val packId = seedPack(version)
+        deltaRow(TENANT_A, version, "COMPLETE")
+        return packId
+    }
+
+    private fun storedAndReturned(note: String) {
+        val packId = submittable()
+        val answer = ok(submitWith(packId, noteBody(note)))
+        answer.get("status").asString() shouldBe "SUBMITTED"
+        noteOf(answer) shouldBe note
+        noteOf(readPack(packId)) shouldBe note
+        storedNote(packId) shouldBe note
+    }
+
+    @Test
+    fun `INV-AC-28443 a note of 1 and of 1000 characters is stored and returned as given`() {
+        storedAndReturned("a")
+        storedAndReturned("x".repeat(1000))
+        storedAndReturned("  <b>not parsed</b> & 'kept' \u00e9  ")
+    }
+
+    @Test
+    fun `INV-AC-28443 no body, an empty object and a null note store nothing and the field is absent`() {
+        listOf(null, "{}", noteBody(null)).forEach { body ->
+            val packId = submittable()
+            val answer = ok(submitWith(packId, body))
+            answer.get("status").asString() shouldBe "SUBMITTED"
+            answer.has("clientNote") shouldBe false
+            readPack(packId).has("clientNote") shouldBe false
+            storedNote(packId) shouldBe null
+        }
+    }
+
+    private fun refusedStoringNothing(
+        packId: String,
+        note: String,
+        status: Int = 400,
+        code: String = "SRT-001",
+    ) {
+        val before = snapshot()
+        val answer = submitWith(packId, noteBody(note))
+        io.kotest.assertions.withClue("${note.length} units: ${answer.body()}") {
+            answer.statusCode() shouldBe status
+            json(answer).get("code").asString() shouldBe code
+            snapshot() shouldBe before
+        }
+    }
+
+    @Test
+    fun `INV-AC-28443 a 1001-character, a blank and a control-character note are refused with nothing stored`() {
+        val packId = submittable()
+        listOf(
+            "x".repeat(1001),
+            "",
+            " ",
+            "   \u2003\u3000",
+            "\u00A0\u2007\u202F",
+            "two\nlines",
+            "a\tb",
+            "nul\u0000",
+            "del\u007f",
+            "c1\u0085",
+        ).forEach { refusedStoringNothing(packId, it) }
+        readPack(packId).has("clientNote") shouldBe false
+        // a valid note on a pack refused for another reason (no dry run) is not stored either
+        refusedStoringNothing(seedPack(label()), "a valid note", 409, "SRT-008")
+    }
+
+    @Test
+    fun `INV-AC-28443 over HTTP a note of 1000 times U+1F600 is accepted and 1001 times is refused`() {
+        val packId = submittable()
+        refusedStoringNothing(packId, SUPPLEMENTARY.repeat(1001))
+        val note = SUPPLEMENTARY.repeat(1000)
+        note.length shouldBe 2000
+        noteOf(ok(submitWith(packId, noteBody(note)))) shouldBe note
+        noteOf(readPack(packId)) shouldBe note
+        storedNote(packId) shouldBe note
+    }
+
+    @Test
+    fun `INV-AC-28443 a repeat of the submission leaves the first note`() {
+        val packId = submittable()
+        ok(submitWith(packId, noteBody("the first note")))
+        val before = snapshot()
+        listOf(noteBody("another note"), noteBody(null), null).forEach { body ->
+            val answer = ok(submitWith(packId, body))
+            answer.get("status").asString() shouldBe "SUBMITTED"
+            noteOf(answer) shouldBe "the first note"
+        }
+        snapshot() shouldBe before
+        noteOf(readPack(packId)) shouldBe "the first note"
+    }
+
+    @Test
+    fun `INV-AC-28443 the store writes the note only with the move from DRAFT, so a lost race changes nothing`() {
+        val packId = submittable()
+        ok(submitWith(packId, noteBody("the first note")))
+        val before = snapshot()
+        // what a second submission does that passed the lifecycle check while the pack was still a draft
+        tenants.bind(TENANT_A, "user-a") { tx.inTransaction { store(db, tenants).submit(packId, "the late note") } }
+        snapshot() shouldBe before
+        storedNote(packId) shouldBe "the first note"
+    }
+
+    private fun store(
+        dsl: org.jooq.DSLContext,
+        context: TenantContext,
+    ) = JooqMappingPackStore(dsl, context, EngineVersion(null), clock)
+
+    /** The store's read as the superuser, whom row-level security does not bind: only its own filter is left. */
+    private fun noteReadWithoutRowSecurity(
+        packId: String,
+        tenant: TenantId,
+    ): String? =
+        java.sql.DriverManager
+            .getConnection(PostgresRules.pg.jdbcUrl, PostgresRules.pg.username, PostgresRules.pg.password)
+            .use { connection ->
+                val unbound =
+                    org.jooq.impl.DSL
+                        .using(connection, org.jooq.SQLDialect.POSTGRES)
+                store(unbound, boundTo(tenant)).view(packId)?.clientNote
+            }
+
+    private fun boundTo(tenant: TenantId): TenantContext =
+        object : TenantContext {
+            override fun current() = tenant
+
+            override fun currentActor() = "user-a"
+
+            override fun <T> bind(
+                tenant: TenantId,
+                actor: String,
+                block: () -> T,
+            ): T = block()
+        }
+
+    @Test
+    fun `INV-AC-28443 the note of one pack is not read for another pack or tenant`() {
+        val version = label()
+        val packId = submittable(version)
+        ok(submitWith(packId, noteBody("the note of tenant A")))
+        // another pack of the same tenant
+        val other = submittable()
+        ok(submitWith(other, null)).has("clientNote") shouldBe false
+        readPack(other).has("clientNote") shouldBe false
+        // the other tenant holds no such pack yet: the read finds nothing, not the row of tenant A
+        noteReadWithoutRowSecurity(packId, TENANT_B) shouldBe null
+        // look-alike: the same pack id in the other tenant
+        seedPack(version, tenant = TENANT_B) shouldBe packId
+        readPack(packId, TENANT_B_TOKEN).has("clientNote") shouldBe false
+        noteReadWithoutRowSecurity(packId, TENANT_B) shouldBe null
+        noteReadWithoutRowSecurity(packId, TENANT_A) shouldBe "the note of tenant A"
+        deltaRow(TENANT_B, version, "COMPLETE")
+        noteOf(ok(submitWith(packId, noteBody("the note of tenant B"), TENANT_B_TOKEN))) shouldBe "the note of tenant B"
+        noteOf(readPack(packId, TENANT_B_TOKEN)) shouldBe "the note of tenant B"
+        noteOf(readPack(packId)) shouldBe "the note of tenant A"
+        noteReadWithoutRowSecurity(packId, TENANT_B) shouldBe "the note of tenant B"
+        storedNote(packId, TENANT_B) shouldBe "the note of tenant B"
+        storedNote(packId) shouldBe "the note of tenant A"
+    }
+
+    private fun storeRefuses(
+        packId: String,
+        note: String,
+    ) {
+        val refused =
+            shouldThrow<Exception> {
+                value(
+                    TENANT_A,
+                    "update rules.pack_registry set client_note = ? where pack_id = ? returning id",
+                    note,
+                    packId,
+                )
+            }
+        generateSequence<Throwable>(refused) { it.cause }
+            .joinToString { it.message.orEmpty() } shouldContain "pack_registry_client_note_text"
+    }
+
+    @Test
+    fun `INV-AC-28443 the store checks the length in code points, blankness and control characters`() {
+        val packId = seedPack(label())
+        listOf(
+            "x".repeat(1001),
+            SUPPLEMENTARY.repeat(1001),
+            "",
+            " ",
+            "\u00A0",
+            "a\nb",
+        ).forEach { storeRefuses(packId, it) }
+        value(
+            TENANT_A,
+            "update rules.pack_registry set client_note = ? where pack_id = ? returning id",
+            SUPPLEMENTARY.repeat(1000),
+            packId,
+        )
+        storedNote(packId) shouldBe SUPPLEMENTARY.repeat(1000)
+    }
+
+    @Test
+    fun `INV-AC-28443 the store accepts each one-character note of the basic plane exactly when the code does`() {
+        val definition =
+            rows(
+                TENANT_A,
+                "select pg_get_constraintdef(oid) as d from pg_constraint " +
+                    "where conname = 'pack_registry_client_note_text'",
+            ).single()["d"] as String
+        // the live expression of the constraint, applied to every code point but U+0000 and the surrogates
+        val stored =
+            rows(
+                TENANT_A,
+                "select g.cp from (select cp, chr(cp) as client_note from generate_series(1, 65535) s(cp) " +
+                    "where cp not between 55296 and 57343) g where " + definition.removePrefix("CHECK ") +
+                    " order by 1",
+            ).map { (it["cp"] as Number).toInt() }
+        val code =
+            (1..0xFFFF)
+                .filterNot { it in 0xD800..0xDFFF }
+                .filter { MappingPackAuthoring.clientNoteValid(it.toChar().toString()) }
+        stored shouldBe code
+    }
+
+    companion object {
+        @DynamicPropertySource
+        @JvmStatic
+        fun props(registry: DynamicPropertyRegistry) = registerCatalogue(registry)
     }
 }
 

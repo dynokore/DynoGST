@@ -50,6 +50,7 @@ dependencies {
     implementation(libs.jooq)
     implementation(libs.spring.context)
     implementation(libs.springBoot.starterWeb)
+    implementation(libs.springBoot.starterValidation) // ClientNoteLengthValidation (INV-T-28439)
     implementation(libs.jakarta.validationApi)
     implementation(platform(libs.jackson.bom))
     implementation(libs.jackson.databind)

@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.platform.auditLog.impl)
     implementation(libs.platform.rulepackKernel.impl)
     implementation(libs.springBoot.starterWeb)
+    implementation(libs.springBoot.starterValidation) // the supertype of the ClientNoteLengthValidation bean
     implementation(libs.springBoot.starterActuator)
     implementation(libs.springBoot.starterJdbc)
     runtimeOnly(libs.postgresql)
