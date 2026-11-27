@@ -176,12 +176,16 @@ class CallerBoundaryTest {
     }
 
     private fun packageBody(): String {
-        val member = """{"docUuid":"${UUID.randomUUID()}","version":1,"payloadRef":"r","sizeBytes":10}"""
-        return """{"packageRef":"P-1","adapterRef":"a","documentTypeCode":"380","members":[$member]}"""
+        val payload = Base64.getEncoder().encodeToString("<Invoice/>".toByteArray())
+        val member = """{"docUuid":"${UUID.randomUUID()}","version":1,"payload":"$payload","sizeBytes":10}"""
+        return """{"packageRef":"P-1","entityRef":"E-001","documentTypeCode":"380","members":[$member]}"""
     }
 
-    private fun networkBody() =
-        """{"docUuid":"${UUID.randomUUID()}","version":1,"adapterRef":"a","peppolRecipientId":"0195:x"}"""
+    private fun networkBody(): String {
+        val payload = Base64.getEncoder().encodeToString("<Invoice/>".toByteArray())
+        return """{"docUuid":"${UUID.randomUUID()}","version":1,"payload":"$payload","entityRef":"E-001",""" +
+            """"peppolRecipientId":"0195:x"}"""
+    }
 
     private fun Running.submit(
         doc: UUID,
