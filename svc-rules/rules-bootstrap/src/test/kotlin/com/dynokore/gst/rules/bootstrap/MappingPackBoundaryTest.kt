@@ -1249,12 +1249,6 @@ class MappingPackClientNoteBoundaryTest(
                 .filter { MappingPackAuthoring.clientNoteValid(it.toChar().toString()) }
         stored shouldBe code
     }
-
-    companion object {
-        @DynamicPropertySource
-        @JvmStatic
-        fun props(registry: DynamicPropertyRegistry) = registerCatalogue(registry)
-    }
 }
 
 /** The declared refusals, the repeats and the engine version at the service boundary (INV-T-19085, INV-REQ-380). */
