@@ -396,7 +396,6 @@ class RegistryPostgresIT(
                 "approved_by",
                 "approved_at",
                 "artefact_version",
-                "client_note",
             )
         columnsOf("pack_entry_source") shouldBe
             setOf(
