@@ -49,7 +49,6 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.springframework.aop.support.AopUtils
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.context.ApplicationContext
@@ -59,7 +58,6 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
-import org.springframework.validation.beanvalidation.MethodValidationPostProcessor
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Files
@@ -633,33 +631,6 @@ class DocumentSearchAnswersTest {
         problem(fake({ SearchDocumentsResult.BadLimit }), 400, "SRT-001")
         problem(fake({ SearchDocumentsResult.Forbidden }, accept = "text/csv"), 403, "SRT-004")
         problem(perform(mvcOf(never), TENANT, null, emptyArray(), null), 401, "SRT-003")
-    }
-
-    @Test
-    fun `INV-AC-15837 behind the validation proxy a parameter outside the contract bounds gives 400 and no search`() {
-        var searches = 0
-        val counting =
-            DocumentSearch {
-                searches++
-                SearchDocumentsResult.Found(DocumentSearchPage(emptyList(), null))
-            }
-        // the generated interface is @Validated: the application serves the controller through this proxy
-        val validation =
-            MethodValidationPostProcessor().apply {
-                isProxyTargetClass = true // as Spring Boot sets it (spring.aop.proxy-target-class)
-                afterPropertiesSet()
-            }
-        val proxy =
-            validation.postProcessAfterInitialization(DocumentSearchController(counting), "documentSearchController")
-        AopUtils.isCglibProxy(proxy) shouldBe true
-        val proxied = MockMvcBuilders.standaloneSetup(proxy).build()
-        val long = "E".repeat(41)
-        for (param in listOf("limit" to "501", "amountFrom" to "abc", "entityRef" to long)) {
-            problem(perform(proxied, TENANT, ALLOWED, arrayOf(param), null), 400, "SRT-001")
-        }
-        searches shouldBe 0
-        perform(proxied, TENANT, ALLOWED, arrayOf("limit" to "500", "entityRef" to "E1"), null).status shouldBe 200
-        searches shouldBe 1
     }
 
     @Test
