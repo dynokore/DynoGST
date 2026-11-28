@@ -172,15 +172,14 @@ private class Service(
         docs: List<Doc>,
         entity: String = E1,
         type: String = "380",
-        authorization: String = user,
-        workload: String = "W-submission",
+        caller: Pair<String, String> = user to SUBMISSION,
     ): Reply {
         val members = docs.joinToString(",") { it.json() }
         return post(
             "/internal/v1/transport/packages",
             """{"packageRef":"$ref","entityRef":"$entity","documentTypeCode":"$type","members":[$members]}""",
-            authorization,
-            workload,
+            caller.first,
+            caller.second,
         )
     }
 
@@ -253,6 +252,7 @@ private class Service(
     companion object {
         const val E1 = "E-001"
         const val E2 = "E-002"
+        const val SUBMISSION = "W-submission"
         const val SECRET = "callback-secret-0123456789"
         const val MILLIS = 1000L
     }
@@ -390,10 +390,10 @@ class SubmitPackageBoundaryTest {
         @TempDir dir: Path,
     ) = serve(dir) { s ->
         for (workload in listOf("W-bff", "W-tenancy", "W-unmapped", "W-submission-svcs", "W-submission-short")) {
-            s.refusedWithNothing(403, "SRT-004") { s.bulk("P-1", listOf(Doc()), workload = workload) }
+            s.refusedWithNothing(403, "SRT-004") { s.bulk("P-1", listOf(Doc()), caller = s.user to workload) }
         }
         s.refusedWithNothing(403, "SRT-004") {
-            s.bulk("P-1", listOf(Doc()), authorization = TestPrincipals.register(null))
+            s.bulk("P-1", listOf(Doc()), caller = TestPrincipals.register(null) to Service.SUBMISSION)
         }
         Decisions.decide.get() shouldBe 0
     }
@@ -433,7 +433,7 @@ class SubmitPackageBoundaryTest {
         val other = UUID.randomUUID()
         s.harness.assign(other, Service.E2, s.harness.secondary)
         val answer =
-            s.bulk("P-1", listOf(doc), entity = Service.E2, authorization = TestPrincipals.register(other))
+            s.bulk("P-1", listOf(doc), Service.E2, caller = TestPrincipals.register(other) to Service.SUBMISSION)
         answer.accepted("P-1", listOf(doc))
         s.rows() shouldBe before
         s.counts(other) shouldBe listOf(1, 1, 1)
@@ -468,6 +468,24 @@ class SubmitPackageBoundaryTest {
         s.answeredAsSubmitPayload("E-GONE")
     }
 
+    /** One `AcknowledgementReceived` outbox row of the tenant names the Doc UUID and version of [doc]. */
+    private fun Service.assertOneAcknowledgementEvent(doc: Doc) {
+        val events =
+            harness.asTenant(tenant) {
+                harness.dsl
+                    .select(Outbox.OUTBOX.TYPE, Outbox.OUTBOX.DATA)
+                    .from(Outbox.OUTBOX)
+                    .fetch()
+                    .map { it.value1()!! to it.value2()!!.data() }
+                    .filter { doc.uuid.toString() in it.second }
+            }
+        val event = events.single()
+        event.first shouldContain "AcknowledgementReceived"
+        val data = JsonMapper.builder().build().readTree(event.second)
+        data.get("docUuid").asString() shouldBe doc.uuid.toString()
+        data.get("version").asInt() shouldBe doc.version
+    }
+
     @Test
     fun `INV-AC-29529 (1) to (6) every member is recorded, found by its notification and never sent again`(
         @TempDir dir: Path,
@@ -480,18 +498,7 @@ class SubmitPackageBoundaryTest {
             s.counts() shouldBe listOf(2, 2, 1)
             // (2)
             s.acknowledge(docs[1]).status shouldBe 200
-            val events =
-                s.harness.asTenant(s.tenant) {
-                    s.harness.dsl
-                        .select(Outbox.OUTBOX.DATA)
-                        .from(Outbox.OUTBOX)
-                        .fetch()
-                        .map { it.value1()!!.data() }
-                        .filter { docs[1].uuid.toString() in it }
-                }
-            val event = JsonMapper.builder().build().readTree(events.single())
-            event.toString() shouldContain "\"version\":1"
-            event.toString() shouldContain "acknowledgementId"
+            s.assertOneAcknowledgementEvent(docs[1])
             // (3)
             val before = s.rows()
             val repeat = s.bulk("P-1", docs)

@@ -3,22 +3,17 @@ package com.dynokore.gst.transport.bootstrap
 import com.dynokore.gst.transport.adapters.ap.AccessPointRegistry
 import com.dynokore.gst.transport.adapters.ap.ApEndpoints
 import com.dynokore.gst.transport.adapters.ap.HttpAccessPointAdapter
-import com.dynokore.gst.transport.adapters.ap.RegistryPackageSender
 import com.dynokore.gst.transport.adapters.http.ThroughputCeilingCommand
 import com.dynokore.gst.transport.adapters.metrics.AttemptMetrics
 import com.dynokore.gst.transport.adapters.persistence.JooqApConnections
 import com.dynokore.gst.transport.adapters.persistence.JooqAttemptLog
 import com.dynokore.gst.transport.adapters.persistence.JooqConnectionRecords
 import com.dynokore.gst.transport.adapters.persistence.JooqEntityAdapterAssignments
-import com.dynokore.gst.transport.adapters.persistence.JooqPackageLog
 import com.dynokore.gst.transport.application.AccessPointAdapters
 import com.dynokore.gst.transport.application.ApConnections
 import com.dynokore.gst.transport.application.AttemptLog
 import com.dynokore.gst.transport.application.EntityAdapterAssignments
-import com.dynokore.gst.transport.application.PackageLog
-import com.dynokore.gst.transport.application.PackageSender
 import com.dynokore.gst.transport.application.SetTenantCeiling
-import com.dynokore.gst.transport.application.SubmitPackage
 import com.dynokore.gst.transport.application.SubmitPayload
 import com.dynokore.gst.transport.application.SwitchEntityAdapter
 import com.dynokore.gst.transport.domain.AdapterId
@@ -83,28 +78,6 @@ class TransportConfiguration {
     ): SubmitPayload = SubmitPayload(adapters, attempts, assignments, clock)
 
     @Bean
-    fun packageLog(
-        dsl: DSLContext,
-        runner: TransactionRunner,
-        tenants: TenantContext,
-    ): PackageLog = JooqPackageLog(dsl, runner, tenants)
-
-    @Bean
-    fun packageSender(adapters: AccessPointAdapters): PackageSender = RegistryPackageSender(adapters)
-
-    /** A claim without an outcome is stale once it is older than twice the time one AP call may take. */
-    @Bean
-    fun submitPackage(
-        attempts: AttemptLog,
-        assignments: EntityAdapterAssignments,
-        sender: PackageSender,
-        packages: PackageLog,
-        clock: Clock,
-        properties: ApProperties,
-    ): SubmitPackage =
-        SubmitPackage(attempts, assignments, sender, packages, clock, properties.timeout.multipliedBy(STALE_TIMEOUTS))
-
-    @Bean
     fun connectionRecords(
         dsl: DSLContext,
         runner: TransactionRunner,
@@ -135,6 +108,5 @@ class TransportConfiguration {
 
     private companion object {
         const val WORKLOAD_PRINCIPAL = "svc:transport-svc"
-        const val STALE_TIMEOUTS = 2L
     }
 }

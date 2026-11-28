@@ -36,7 +36,7 @@ class OperationsGateTest {
         val cell: String,
     )
 
-    /** Parallel change (INV-Q-15626 A): seven states, the last three after 18676, 24959 and 24970 (handler live first). */
+    /** Parallel change (INV-Q-15626 A): seven states, the last three after 18676, 24959 and 24970 (handler first). */
     private val state1 =
         GateState(
             done = "INV-T-4981\n",
