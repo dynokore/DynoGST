@@ -797,7 +797,7 @@ class MappingPackBoundaryTest(
     }
 
     @Test
-    fun `submitForApproval refuses a clientNote and stores nothing, and a body without a note submits`() {
+    fun `INV-AC-28443 submitForApproval stores and returns a clientNote, and a body without a note stores none`() {
         fun freshDraft(): String {
             val version = "cn-${UUID.randomUUID().toString().take(8)}"
             val packId = seedPack(version)
@@ -810,20 +810,30 @@ class MappingPackBoundaryTest(
             body: String?,
         ) = call("POST", "$PACKS/$packId/submissions?entityRef=$ENTITY", body)
 
-        val refused = freshDraft()
-        val before = snapshot()
-        val answer = submitWith(refused, """{"clientNote":"please review"}""")
-        answer.statusCode() shouldBe 400
-        json(answer).get("code").asString() shouldBe "SRT-001"
-        json(answer).get("detail").asString() shouldBe
-            "clientNote is not accepted: this service does not store it yet"
-        snapshot() shouldBe before
+        fun storedNote(packId: String) =
+            value(TENANT_A, "select client_note from rules.pack_registry where pack_id = ?", packId)
+
+        fun answeredNote(answer: HttpResponse<String>) = json(answer).get("clientNote")?.takeUnless { it.isNull }
+
+        fun readBack(packId: String) = call("GET", "$PACKS/$packId?entityRef=$ENTITY", null)
+
+        val noted = freshDraft()
+        val answer = submitWith(noted, """{"clientNote":"please review"}""")
+        answer.statusCode() shouldBe 200
+        json(answer).get("status").asString() shouldBe "SUBMITTED"
+        answeredNote(answer)?.asString() shouldBe "please review"
+        answeredNote(readBack(noted))?.asString() shouldBe "please review"
+        storedNote(noted) shouldBe "please review"
 
         listOf(null, "{}", """{"clientNote":null}""").forEach { body ->
-            val accepted = submitWith(freshDraft(), body)
+            val packId = freshDraft()
+            val accepted = submitWith(packId, body)
             io.kotest.assertions.withClue("body $body: ${accepted.body()}") {
                 accepted.statusCode() shouldBe 200
                 json(accepted).get("status").asString() shouldBe "SUBMITTED"
+                answeredNote(accepted) shouldBe null
+                answeredNote(readBack(packId)) shouldBe null
+                storedNote(packId) shouldBe null
             }
         }
     }
@@ -1248,6 +1258,12 @@ class MappingPackClientNoteBoundaryTest(
                 .filterNot { it in 0xD800..0xDFFF }
                 .filter { MappingPackAuthoring.clientNoteValid(it.toChar().toString()) }
         stored shouldBe code
+    }
+
+    companion object {
+        @DynamicPropertySource
+        @JvmStatic
+        fun props(registry: DynamicPropertyRegistry) = registerCatalogue(registry)
     }
 }
 
