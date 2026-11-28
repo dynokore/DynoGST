@@ -28,6 +28,7 @@ OverridePreview.willTransmit	schema_property	openapi.yaml	INV-REQ-943
 OverridePreview.residualRisk	schema_property	openapi.yaml	INV-REQ-943
 getOverridePreview.SRT-004	operation_error_code	openapi.yaml	INV-REQ-943
 getOverridePreview.SRT-005	operation_error_code	openapi.yaml	INV-REQ-943
+getOverridePreview.SRT-016	operation_error_code	openapi.yaml	INV-REQ-943
 # INV-T-13557. Operation getPortfolio and its schemas (INV-REQ-904, INV-Q-13373 A). The svc-console-bff composition task owns the rest.
 getPortfolio	operation	openapi.yaml	INV-REQ-904
 # Schema names PortfolioPage, PortfolioRow, PortfolioCell, PortfolioReadiness are carried by the scoped rows below.

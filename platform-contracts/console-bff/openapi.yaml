@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: console-bff API
-  version: 1.26.0
+  version: 1.27.0
   description: >-
     Contract-first source of truth for console-bff (API-01, STK-44). The
     `console-bff-contract` module generates its server interfaces and DTOs
@@ -418,7 +418,8 @@ paths:
         plain-language consequence. It changes no state and writes no audit
         entry. It is offered only for an exception whose disposition is
         OVERRIDABLE and answers 409 otherwise (INV-REQ-1023: no override
-        affordance on a TERMINAL error).
+        affordance on a TERMINAL error). The 409 of an exception that is not
+        offered carries SRT-016.
 
 
         The requesting user's authority is the permission key of the owning
@@ -437,7 +438,7 @@ paths:
       x-principal: filing-workflow
       x-caller-auth: end-user
       x-timeout: 3000
-      x-error-codes: [SRT-004, SRT-005]
+      x-error-codes: [SRT-004, SRT-005, SRT-016]
       x-requirements: [INV-REQ-943]
       parameters:
         - name: id
