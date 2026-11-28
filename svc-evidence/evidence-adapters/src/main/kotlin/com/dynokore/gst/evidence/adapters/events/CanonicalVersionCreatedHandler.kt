@@ -89,8 +89,8 @@ class CanonicalVersionCreatedHandler(
     /**
      * The one version that the `appliedPackVersions` items of the pack type [kind] state; the type is `packType`,
      * compared by equality, never `packIdentifier`. Null when there is no such item, when the items do not hold exactly
-     * one distinct `version` (an item without one counts as another), or when that value is not a string, is blank or
-     * exceeds [MAX_PACK_VERSION] characters. A value is never cut.
+     * one distinct `version` (an item without one counts as another), or when that value is not a string, is blank,
+     * exceeds [MAX_PACK_VERSION] characters or cannot be stored unchanged. A value is never cut.
      */
     private fun packVersion(
         data: JsonNode,
@@ -104,7 +104,7 @@ class CanonicalVersionCreatedHandler(
             .singleOrNull()
             ?.takeIf { it.isString }
             ?.asString()
-            ?.takeIf { it.isNotBlank() && it.length <= MAX_PACK_VERSION }
+            ?.takeIf { it.isNotBlank() && it.length <= MAX_PACK_VERSION && isStorable(it) }
 
     /**
      * The `canonicalDocument.sourceDocumentRef.value` (INV-REQ-646): absent or JSON null is null; a present value that
@@ -190,3 +190,6 @@ class CanonicalVersionCreatedHandler(
         val STATED_KINDS = listOf(ReproductionVersionKind.MAPPING, ReproductionVersionKind.SCOPE)
     }
 }
+
+/** PostgreSQL text holds no NUL, and an unpaired surrogate has no UTF-8 form (it would be stored as `?`). */
+private fun isStorable(value: String): Boolean = '\u0000' !in value && Charsets.UTF_8.newEncoder().canEncode(value)

@@ -274,6 +274,22 @@ class CanonicalVersionCreatedReproductionTest {
     }
 
     @Test
+    fun `INV-AC-29346 a version with a NUL records nothing for its type and the event is applied`() {
+        run(item("MAPPING", "\"m\\u00007\""), item("SCOPE", "\"s-1\"")) shouldBe HandleOutcome.APPLIED
+        calls shouldBe listOf(call(SCOPE, "s-1"))
+    }
+
+    @Test
+    fun `INV-AC-29346 a version with an unpaired surrogate records nothing and a surrogate pair is recorded`() {
+        for (unpaired in listOf("\\ud800", "\\udc00")) {
+            run(item("MAPPING", "\"m$unpaired\""), item("SCOPE", "\"s\\ud83d\\ude00\"")) shouldBe
+                HandleOutcome.APPLIED
+            calls shouldBe listOf(call(SCOPE, "s\uD83D\uDE00"))
+            stored = null
+        }
+    }
+
+    @Test
     fun `INV-AC-29346 a repeat of the event records nothing`() {
         locatorIsNew = false
         run(item("MAPPING"), item("SCOPE")) shouldBe HandleOutcome.IGNORED
