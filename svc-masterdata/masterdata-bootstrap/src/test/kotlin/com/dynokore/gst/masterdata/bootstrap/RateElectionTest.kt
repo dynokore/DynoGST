@@ -133,26 +133,40 @@ class RateElectionTest {
     ): Pair<Int, String?> =
         ce.inTenant(OPERATOR) {
             val day = businessDate().plusDays(1)
-            val response =
-                MockMvcBuilders
-                    .webAppContextSetup(context.sourceApplicationContext as WebApplicationContext)
-                    .build()
-                    .perform(
-                        MockMvcRequestBuilders
-                            .post("/internal/v1/masterdata/exchange-rates/import")
-                            .header("Idempotency-Key", UUID.randomUUID().toString())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(
-                                """{"source":"$source","entityRef":"$entity",""" +
-                                    """"dateRange":{"from":"${businessDate()}",""" +
-                                    """"to":"${businessDate().plusDays(30)}"},""" +
-                                    """"currencyPairs":["USD/SGD"],"rowCount":1,""" +
-                                    """"rows":[{"currency":"USD","date":"$day","rate":1.35}]}""",
-                            ),
-                    ).andReturn()
-                    .response
+            val file =
+                """{"source":"$source","entityRef":"$entity",""" +
+                    """"dateRange":{"from":"${businessDate()}",""" +
+                    """"to":"${businessDate().plusDays(30)}"},""" +
+                    """"currencyPairs":["USD/SGD"],"rowCount":1,""" +
+                    """"rows":[{"currency":"USD","date":"$day","rate":1.35}]}"""
+            // the dry run first; a refused one (a source that is not elected) names no id and the file is sent as it is
+            val dryRun = send("/internal/v1/masterdata/exchange-rates/import/dry-runs", file)
+            val reviewed =
+                if (dryRun.status == 200) {
+                    val id = mapper.readTree(dryRun.contentAsString).get("dryRunId").asString()
+                    """{"dryRunId":"$id",""" + file.removePrefix("{")
+                } else {
+                    file
+                }
+            val response = send("/internal/v1/masterdata/exchange-rates/import", reviewed)
             response.status to mapper.readTree(response.contentAsString).get("code")?.asString()
         }
+
+    private fun RegistryEnv.send(
+        path: String,
+        content: String,
+    ): MockHttpServletResponse =
+        MockMvcBuilders
+            .webAppContextSetup(context.sourceApplicationContext as WebApplicationContext)
+            .build()
+            .perform(
+                MockMvcRequestBuilders
+                    .post(path)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(content),
+            ).andReturn()
+            .response
 
     @Test
     fun `INV-AC-8626 an election written through setPolicy is stored, announced and read back by the real reader`() =

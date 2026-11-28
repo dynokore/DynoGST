@@ -6,9 +6,9 @@ import com.dynokore.gst.masterdata.application.rate.RateRowRejection
 import org.springframework.http.HttpStatus
 
 /**
- * INV-T-18775 (INV-T-18916): the wire codes of `importRates`. Both mappings are total `when` expressions over closed
- * types with no `else` branch, so a new member fails to compile; every code is a constant of the pinned gst-catalogue's
- * [ErrorCode] (CS-14), never a string typed here.
+ * INV-T-18775 (INV-T-18916): the wire codes of `importRates` and `dryRunRateImport`. Both mappings are total
+ * `when` expressions over closed types with no `else` branch, so a new member fails to compile; every code is a
+ * constant of the pinned gst-catalogue's [ErrorCode] (CS-14), never a string typed here.
  */
 object RateWireCodes {
     /** The refusal of an outcome that stored nothing; null for a [ImportRatesOutcome.Loaded] or Running one. */
@@ -38,6 +38,13 @@ object RateWireCodes {
                 CatalogueRefusal(ErrorCode.SRT_001, HttpStatus.BAD_REQUEST.value())
             }
         }
+
+    /**
+     * The refusal of an apply that names no usable dry run (missing, blank or not matching; INV-REQ-506 behaviour 5,
+     * INV-AC-28562): 422 MDM-019, never the counterparty code MDM-009.
+     */
+    fun dryRunRequired(): CatalogueRefusal =
+        CatalogueRefusal(ErrorCode.MDM_019, HttpStatus.UNPROCESSABLE_CONTENT.value())
 
     /** The `code` of a rejected row of the `ImportRecord`. */
     fun rowCode(reason: RateRowRejection): ErrorCode =

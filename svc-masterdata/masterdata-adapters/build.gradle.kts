@@ -53,6 +53,11 @@ dependencies {
     testImplementation(libs.platform.configResolver.impl)
     testImplementation(libs.jsonSchemaValidator)
     testImplementation(libs.platform.productRuntime.impl)
+    // RateDryRunDbTest (INV-T-28563): the migrations on a real PostgreSQL, as the bootstrap tests run them
+    testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.flyway.core)
+    testImplementation(libs.flyway.databasePostgresql)
+    testImplementation(libs.postgresql)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platformLauncher)

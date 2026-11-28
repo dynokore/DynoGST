@@ -20,6 +20,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.config.BeanPostProcessor
 import org.springframework.http.MediaType
+import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
@@ -156,8 +157,9 @@ internal open class RateImportHarness {
     protected fun RegistryEnv.post(
         body: String,
         actor: String = OPERATOR,
-    ): Answer =
-        ce.inTenant(actor) {
+    ): Answer {
+        val reviewed = reviewed(body, actor)
+        return ce.inTenant(actor) {
             val response =
                 MockMvcBuilders
                     .webAppContextSetup(context.sourceApplicationContext as WebApplicationContext)
@@ -167,11 +169,45 @@ internal open class RateImportHarness {
                             .post("/internal/v1/masterdata/exchange-rates/import")
                             .header("Idempotency-Key", UUID.randomUUID().toString())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(body),
+                            .content(reviewed),
                     ).andReturn()
                     .response
             Answer(response.status, response.contentAsString)
         }
+    }
+
+    /**
+     * Dry-runs the file of [body] as [actor] and returns [body] naming that dry run. A refused dry run leaves [body] as
+     * it is. The permission questions of the dry run are dropped, so [asked] holds those of `importRates` only.
+     */
+    private fun RegistryEnv.reviewed(
+        body: String,
+        actor: String,
+    ): String {
+        val askedBefore = asked.size
+        val dryRun =
+            ce.inTenant(actor) {
+                val response =
+                    MockMvcBuilders
+                        .webAppContextSetup(context.sourceApplicationContext as WebApplicationContext)
+                        .build()
+                        .perform(
+                            MockMvcRequestBuilders
+                                .post("/internal/v1/masterdata/exchange-rates/import/dry-runs")
+                                .header("Idempotency-Key", UUID.randomUUID().toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body),
+                        ).andReturn()
+                        .response
+                Answer(response.status, response.contentAsString)
+            }
+        while (asked.size > askedBefore) asked.removeAt(asked.size - 1)
+        return if (dryRun.status == 200) {
+            """{"dryRunId":"${dryRun.node.get("dryRunId").asString()}",""" + body.removePrefix("{")
+        } else {
+            body
+        }
+    }
 
     protected fun RegistryEnv.awaitDone(id: String): String {
         val deadline =
@@ -191,8 +227,9 @@ internal open class RateImportHarness {
         return state
     }
 
-    protected fun RegistryEnv.postRaw(body: String) =
-        ce.inTenant(OPERATOR) {
+    protected fun RegistryEnv.postRaw(body: String): MockHttpServletResponse {
+        val reviewed = reviewed(body, OPERATOR)
+        return ce.inTenant(OPERATOR) {
             MockMvcBuilders
                 .webAppContextSetup(context.sourceApplicationContext as WebApplicationContext)
                 .build()
@@ -201,10 +238,11 @@ internal open class RateImportHarness {
                         .post("/internal/v1/masterdata/exchange-rates/import")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body),
+                        .content(reviewed),
                 ).andReturn()
                 .response
         }
+    }
 
     protected fun RegistryEnv.record(
         importId: String,

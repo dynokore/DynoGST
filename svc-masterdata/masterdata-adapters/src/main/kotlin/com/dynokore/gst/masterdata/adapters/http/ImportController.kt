@@ -28,6 +28,8 @@ import com.dynokore.gst.masterdata.contract.model.ImportRatesRequest
 import com.dynokore.gst.masterdata.contract.model.ImportRecord
 import com.dynokore.gst.masterdata.contract.model.ImportResult
 import com.dynokore.gst.masterdata.contract.model.OperationState
+import com.dynokore.gst.masterdata.contract.model.RateDryRunResult
+import com.dynokore.gst.masterdata.contract.model.RateDryRunStatus
 import com.dynokore.gst.masterdata.contract.model.RejectedRow
 import com.dynokore.gst.masterdata.domain.counterparty.ImportAnalysis
 import com.dynokore.gst.masterdata.domain.counterparty.ImportRow
@@ -42,12 +44,13 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
+ * `dryRunRateImport` and `getRateImportDryRun` (INV-T-28563, [RateDryRuns]), `importRates` ([RateImport]),
  * `dryRunCounterpartyImport`, `getCounterpartyImportDryRun`, `importCounterparties` and `getImportRecord`
  * (INV-T-4944, INV-REQ-830, INV-REQ-833). The permission `counterparty-import.run` is the first statement of each
  * operation (INV-Q-17215 A). The actor of an import is the token's principal, never a request field. A long command
  * that outlasts `x-timeout` answers 202 with `Location` and `Retry-After` and the RUNNING record (API-17).
  */
-@Suppress("LongParameterList") // the use cases of the four operations
+@Suppress("LongParameterList", "TooManyFunctions") // one handler per operation of the generated interface
 @RestController
 // open: the generated API interface is @Validated, so Spring proxies the controller
 open class ImportController(
@@ -60,7 +63,15 @@ open class ImportController(
     private val mapper: ObjectMapper,
     private val rates: ManualRateEntry,
     private val rateImport: RateImport,
+    private val rateDryRuns: RateDryRuns,
 ) : ImportApi {
+    override fun dryRunRateImport(
+        idempotencyKey: UUID,
+        importRatesRequest: ImportRatesRequest,
+    ): ResponseEntity<RateDryRunResult> = rateDryRuns.start(importRatesRequest)
+
+    override fun getRateImportDryRun(dryRunId: String): ResponseEntity<RateDryRunStatus> = rateDryRuns.read(dryRunId)
+
     override fun importRates(
         idempotencyKey: UUID,
         importRatesRequest: ImportRatesRequest,
