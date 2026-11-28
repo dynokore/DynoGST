@@ -153,6 +153,7 @@ class ExtensionWiringTest {
                 "documentReleasedConsumer",
                 "rulePackStagedConsumer",
                 "rulePackActivatedConsumer",
+                "mappingPackActivatedConsumer",
                 "accessPointRouteChangedConsumer",
                 "acknowledgementReceivedConsumer",
                 "netDerivationRefusedConsumer",

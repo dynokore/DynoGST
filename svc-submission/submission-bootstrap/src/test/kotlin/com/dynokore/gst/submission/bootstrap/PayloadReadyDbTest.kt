@@ -381,6 +381,7 @@ class PayloadReadyDbTest {
                 "documentReleasedConsumer",
                 "rulePackStagedConsumer",
                 "rulePackActivatedConsumer",
+                "mappingPackActivatedConsumer",
                 "accessPointRouteChangedConsumer",
                 "acknowledgementReceivedConsumer",
                 "netDerivationRefusedConsumer",
