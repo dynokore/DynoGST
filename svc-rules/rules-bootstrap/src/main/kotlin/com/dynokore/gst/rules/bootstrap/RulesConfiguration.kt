@@ -5,6 +5,7 @@ import com.dynokore.gst.rules.adapters.clients.HttpPackFeedProbe
 import com.dynokore.gst.rules.adapters.events.DryRunSampleEvents
 import com.dynokore.gst.rules.adapters.events.DryRunSampleRecordedHandler
 import com.dynokore.gst.rules.adapters.events.EventHistoricalSamplePort
+import com.dynokore.gst.rules.adapters.events.MappingPackActivatedOutbox
 import com.dynokore.gst.rules.adapters.events.OutboxPackEventEmitter
 import com.dynokore.gst.rules.adapters.events.PackReadinessAcknowledgedHandler
 import com.dynokore.gst.rules.adapters.events.PackReadinessEvents
@@ -1162,6 +1163,7 @@ class RulesConfiguration {
         acknowledgements: MappingAcknowledgementPort,
         gst: GstProperties,
         clock: Clock,
+        writer: OutboxWriter,
     ): MappingPackAuthoring =
         MappingPackAuthoring(
             MappingPackCollaborators(
@@ -1176,6 +1178,7 @@ class RulesConfiguration {
                 acknowledgements,
                 gst.form == DeploymentForm.PRIVATE,
                 catalogues,
+                MappingPackActivatedOutbox(writer),
             ),
             clock,
         )

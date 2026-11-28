@@ -126,6 +126,7 @@ data class MappingPackCollaborators(
     /** True in the private deployment form; the SaaS form never asks the installation fact port. */
     val privateForm: Boolean,
     val scenarios: ScenarioDataPort,
+    val events: MappingPackEvents,
 )
 
 /** Thrown inside a command to stop it with a typed result; caught at the command boundary, never escapes. */
@@ -411,6 +412,7 @@ class MappingPackAuthoring(
             val activation =
                 MappingActivation(command.effectiveFrom, to, command.actor, clock.instant(), noDistinctApprover)
             store.recordActivation(command.packId, activation)
+            ports.events.activated(pack, activation)
             MappingPackResult.Done(PackStatus.ARMED)
         }
 

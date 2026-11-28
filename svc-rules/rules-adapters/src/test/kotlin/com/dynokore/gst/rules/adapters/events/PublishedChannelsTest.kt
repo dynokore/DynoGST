@@ -205,6 +205,16 @@ class PublishedChannelsTest {
     }
 
     @Test
+    fun `channel rulesMappingPackActivated is the catalogued domain event of rules`() {
+        val (type, _) = ContractFiles.message("rulesMappingPackActivated")
+        type shouldBe RulesEventCatalogue.MAPPING_PACK_ACTIVATED
+        RulesEventCatalogue.TOPICS.getValue(type) shouldBe
+            ContractFiles.channelAddresses.getValue("rulesMappingPackActivated")
+        // MappingPackActivatedOutboxTest validates the appended payload against the schema of this channel
+        ContractFiles.errors("rulesMappingPackActivated", "{}").shouldNotBeEmpty()
+    }
+
+    @Test
     fun `a payload that breaks its schema is reported, so the checks above can fail`() {
         ContractFiles
             .platformErrors("rule-pack-activated-payload.schema.json", """{"packIdentifier":"p","version":"1"}""")
@@ -224,9 +234,11 @@ class PublishedChannelsTest {
                 "rulesPackCurrencyChanged",
                 "rulesUnreviewedActivationRecorded",
                 "rulesExampleHappened",
+                "rulesMappingPackActivated",
             )
         // three catalogued events are platform events (INV-T-4976 option A; INV-T-23126); the unreviewed activation
-        // is the one tenant event of the rules namespace (INV-REQ-952)
+        // is the one tenant event of the rules namespace (INV-REQ-952); the fifth is the domain event of a mapping pack
+        // activation (INV-T-26744)
         val platform =
             setOf(
                 RulesEventCatalogue.RULE_PACK_STAGED,
@@ -234,7 +246,7 @@ class PublishedChannelsTest {
                 RulesEventCatalogue.PACK_CURRENCY_CHANGED,
             )
         val tenant = setOf(RulesEventCatalogue.UNREVIEWED_ACTIVATION_RECORDED)
-        RulesEventCatalogue.TOPICS.keys shouldBe platform + tenant
+        RulesEventCatalogue.TOPICS.keys shouldBe platform + tenant + RulesEventCatalogue.MAPPING_PACK_ACTIVATED
         tenant shouldBe setOf(ContractFiles.message("rulesUnreviewedActivationRecorded").first)
         platform shouldBe
             setOf(

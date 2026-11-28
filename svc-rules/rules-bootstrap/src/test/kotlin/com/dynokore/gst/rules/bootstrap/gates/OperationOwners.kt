@@ -38,6 +38,7 @@ internal object OperationOwners {
             "channel\tgst.rules.pack-currency-changed.v1\tINV-T-4976",
             "channel\tgst.rules.example-happened.v1\tnone",
             "channel\tgst.rules.unreviewed-activation-recorded.v1\tINV-T-26299",
+            "channel\tgst.rules.mapping-pack-activated.v1\tINV-T-26744",
         )
 
     fun findings(table: String?): List<String> {

@@ -47,6 +47,17 @@ data class MappingActivation(
     val noDistinctApprover: Boolean,
 )
 
+/**
+ * Announces a recorded activation (INV-REQ-980, INV-AC-26738). The use case calls it inside the transaction that
+ * records the activation; a call that cannot append throws, so the activation rolls back with it.
+ */
+fun interface MappingPackEvents {
+    fun activated(
+        pack: MappingPackDraft,
+        activation: MappingActivation,
+    )
+}
+
 /** One withdrawal of an acceptance before the pack is approved (INV-REQ-729 behaviour 4, owner ruling UI-14 A). */
 data class AcceptanceWithdrawal(
     val packId: String,

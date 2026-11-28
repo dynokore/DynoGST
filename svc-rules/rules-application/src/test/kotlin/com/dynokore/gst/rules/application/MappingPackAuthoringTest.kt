@@ -20,6 +20,7 @@ import com.dynokore.gst.rules.domain.pack.PackStatus
 import com.dynokore.gst.rules.domain.pack.SourceClass
 import com.dynokore.gst.rules.domain.resolution.TransactionDate
 import com.dynokore.platform.tenancykernel.TenantId
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.junit.jupiter.api.Test
@@ -191,6 +192,11 @@ private class Env {
     var holder: HolderCopyResult = HolderCopyResult.Written
     val holderRequests = mutableListOf<HolderCopyRequest>()
     var scenario: ScenarioData? = scenarioOf("SWS" to Side.SUPPLY, "A3PL" to Side.PURCHASE)
+    val announced = mutableListOf<Pair<MappingPackDraft, MappingActivation>>()
+    var appendFailure: RuntimeException? = null
+
+    /** What the store held when the port was called. */
+    val storedAtAnnounce = mutableListOf<Pair<MappingActivation?, PackStatus>>()
 
     val authoring by lazy {
         MappingPackAuthoring(
@@ -237,6 +243,11 @@ private class Env {
                 { _, _ ->
                     calls += "scenario"
                     scenario
+                },
+                { pack, activation ->
+                    storedAtAnnounce += store.acts[pack.packId] to store.packs.getValue(pack.packId).status
+                    appendFailure?.let { throw it }
+                    announced += pack to activation
                 },
             ),
             CLOCK,
@@ -1157,5 +1168,133 @@ class MappingPackClientNoteTest {
         val e = submittable()
         e.submit(note = note) shouldBe Done(PackStatus.SUBMITTED)
         e.store.notes shouldBe mapOf("P1" to note)
+    }
+}
+
+class MappingPackActivationEventTest {
+    private fun approved(): Env {
+        val e = Env().submitted()
+        e.approve() shouldBe Done(PackStatus.APPROVED)
+        return e
+    }
+
+    /** The activation is refused with [expected]: nothing is appended and the store is unchanged. */
+    private fun refuses(
+        e: Env,
+        expected: MappingPackResult,
+        act: () -> MappingPackResult = { e.activate() },
+    ) {
+        val before = e.store.state()
+        act() shouldBe expected
+        e.storedAtAnnounce shouldBe emptyList()
+        e.announced shouldBe emptyList()
+        e.store.state() shouldBe before
+    }
+
+    @Test
+    fun `INV-AC-26738 one activation announces one event with the recorded activation and the pack`() {
+        val e = approved()
+        e.announced shouldBe emptyList()
+        e.activate() shouldBe Done(PackStatus.ARMED)
+        val (pack, activation) = e.announced.single()
+        activation shouldBe e.store.acts.getValue("P1")
+        activation shouldBe MappingActivation(TODAY, null, "approver-1", CLOCK.instant(), false)
+        pack shouldBe
+            e.store.packs
+                .getValue("P1")
+                .copy(status = PackStatus.APPROVED)
+        pack.tenant shouldBe TENANT
+        pack.entityRef shouldBe "E-001"
+        // the port is called after the activation is recorded
+        e.storedAtAnnounce shouldBe listOf(activation to PackStatus.ARMED)
+        // a repeat is refused and appends nothing more
+        e.activate() shouldBe Refused(RefusalReason.LIFECYCLE, status = PackStatus.ARMED)
+        e.announced.size shouldBe 1
+    }
+
+    @Test
+    fun `INV-AC-26738 a bounded activation announces its effectiveTo`() {
+        val e = approved()
+        val to = TODAY.plusDays(30)
+        e.authoring.activate(ActivateCommand("approver-1", "E-001", "P1", TODAY, to, "1.0.0")) shouldBe
+            Done(PackStatus.ARMED)
+        e.announced
+            .single()
+            .second.effectiveTo shouldBe to
+    }
+
+    @Test
+    fun `INV-AC-26738 a refused activation appends nothing, for each refusal activate can answer`() {
+        Env().submitted().let { refuses(it, Refused(RefusalReason.LIFECYCLE, status = PackStatus.SUBMITTED)) }
+        approved().let {
+            refuses(it, Refused(RefusalReason.INPUT_INVALID)) {
+                it.authoring.activate(ActivateCommand("approver-1", "E-001", "P1", TODAY, TODAY, "1.0.0"))
+            }
+            refuses(it, Refused(RefusalReason.INPUT_INVALID)) {
+                it.authoring.activate(ActivateCommand("approver-1", "E-001", "P1", TODAY, null, " "))
+            }
+            refuses(it, MappingPackResult.NotFound) { it.activate(id = "P9") }
+            it.holder = HolderCopyResult.Unavailable
+            refuses(it, Refused(RefusalReason.HOLDER_COPY_UNAVAILABLE))
+        }
+        approved().let {
+            it.catalogue = null
+            val before = it.store.state()
+            it.activate().shouldBeInstanceOf<Refused>().reason shouldBe RefusalReason.CODE_CHECK
+            it.announced shouldBe emptyList()
+            it.store.state() shouldBe before
+        }
+    }
+
+    @Test
+    fun `INV-AC-26738 an activation refused for authority, an approver fact or an acknowledgement appends nothing`() {
+        approved().let {
+            it.denyAll = true
+            refuses(it, Forbidden(ErrorCode.SRT_004, "the action is not permitted"))
+            it.denyAll = false
+            refuses(it, Forbidden(ErrorCode.SRT_004, "the action is not permitted")) {
+                it.authoring.activate(ActivateCommand("approver-1", "E-002", "P1", TODAY, null, "1.0.0"))
+            }
+        }
+        Env().let {
+            it.privateForm = true
+            it.fact = InstallationApproverFact.Unavailable
+            it.submitted().approve()
+            refuses(it, Refused(RefusalReason.DECISION_UNAVAILABLE, names = listOf("installation-approver-fact")))
+        }
+        Env().submitted().let {
+            it.decision = PackApprovalDecision.Allow(false, null, "A", setOf("CLIENT_ACKNOWLEDGEMENT"))
+            it.approve()
+            refuses(it, Forbidden(ErrorCode.SRT_004, "the client's acknowledgement is outstanding"))
+            it.ack = MappingAcknowledgement.Unavailable
+            refuses(it, Refused(RefusalReason.DECISION_UNAVAILABLE, names = listOf("mapping-acknowledgement")))
+        }
+    }
+
+    @Test
+    fun `INV-AC-26738 an append failure leaves the use case, so the transaction rolls the activation back`() {
+        val e = approved()
+        val before = e.store.state()
+        val failure = IllegalStateException("the outbox refused the row")
+        e.appendFailure = failure
+        // stands for the transaction around the command: it restores the store only when the block throws
+        val activations = e.store.acts.toMap()
+        val packs = e.store.packs.toMap()
+        val thrown =
+            shouldThrow<IllegalStateException> {
+                try {
+                    e.activate()
+                } catch (failed: IllegalStateException) {
+                    e.store.acts.clear()
+                    e.store.acts.putAll(activations)
+                    e.store.packs.clear()
+                    e.store.packs.putAll(packs)
+                    throw failed
+                }
+            }
+        (thrown === failure) shouldBe true
+        e.storedAtAnnounce.single().second shouldBe PackStatus.ARMED
+        e.announced shouldBe emptyList()
+        e.store.state() shouldBe before
     }
 }

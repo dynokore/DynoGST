@@ -8,8 +8,9 @@ import com.dynokore.platform.outboxandqueue.EventCatalogue
  * topic of each (the channel address). `RulePackStaged`, `PackCurrencyChanged` and `RulePackActivated` are platform
  * events (INV-T-4976 design question option A; INV-T-23126 for the activated event): platform class, platform tenant,
  * platform entity, not retained. `UnreviewedActivationRecorded` is a tenant event in the rules namespace
- * (INV-REQ-952), not retained. The emission guard of outbox-and-queue refuses any other type
- * (EmissionNotPermitted, INV-AC-1869): there is no second path out of the service.
+ * (INV-REQ-952), not retained. `MappingPackActivated` (INV-T-26744) is a domain event of rules: it carries the tenant
+ * and entity of the activated mapping pack and is not retained. The emission guard of outbox-and-queue refuses any
+ * other type (EmissionNotPermitted, INV-AC-1869): there is no second path out of the service.
  */
 object RulesEventCatalogue {
     const val SERVICE = "rules-svc"
@@ -17,17 +18,19 @@ object RulesEventCatalogue {
     const val RULE_PACK_ACTIVATED = "com.dynokore.gst.platform.RulePackActivated.v1"
     const val PACK_CURRENCY_CHANGED = "com.dynokore.gst.platform.PackCurrencyChanged.v1"
     const val UNREVIEWED_ACTIVATION_RECORDED = "com.dynokore.gst.rules.UnreviewedActivationRecorded.v1"
+    const val MAPPING_PACK_ACTIVATED = "com.dynokore.gst.rules.MappingPackActivated.v1"
 
-    /** Event type to topic, the four events rules publishes. */
+    /** Event type to topic, the five events rules publishes. */
     val TOPICS: Map<String, String> =
         mapOf(
             RULE_PACK_STAGED to "gst.platform.rule-pack-staged.v1",
             RULE_PACK_ACTIVATED to "gst.platform.rule-pack-activated.v1",
             PACK_CURRENCY_CHANGED to "gst.platform.pack-currency-changed.v1",
             UNREVIEWED_ACTIVATION_RECORDED to "gst.rules.unreviewed-activation-recorded.v1",
+            MAPPING_PACK_ACTIVATED to "gst.rules.mapping-pack-activated.v1",
         )
 
-    /** The catalogue entries of the four events rules publishes. */
+    /** The catalogue entries of the five events rules publishes. */
     fun entries(): List<CatalogueEntry> =
         TOPICS.map { (type, topic) ->
             CatalogueEntry(
