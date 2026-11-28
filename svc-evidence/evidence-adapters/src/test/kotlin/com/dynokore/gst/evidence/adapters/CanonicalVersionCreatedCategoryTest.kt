@@ -23,6 +23,7 @@ import com.dynokore.platform.tenancykernel.TenantId
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -128,6 +129,8 @@ class CanonicalVersionCreatedCategoryTest {
                 index,
                 categories,
             ),
+            { _, _, _, _, _, _, _, _ -> },
+            Clock.systemUTC(),
         )
 
     /** Runs one event whose document JSON members after `documentNumber` are [rest]; returns what was passed. */

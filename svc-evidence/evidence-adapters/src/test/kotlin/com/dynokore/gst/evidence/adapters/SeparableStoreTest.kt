@@ -70,6 +70,7 @@ class SeparableStoreTest {
             "offboarding_export_job.state" to "REQUESTED",
             "audit_pack_job.state" to "PENDING",
             "partition_deletion_operation.state" to "RUNNING", // completed_at stays unset: null if and only if RUNNING
+            "reproduction_version.kind" to "SCHEMATRON",
             "job_run.status" to "SUCCEEDED",
             "job_run.trigger" to "SCHEDULED",
             "job_pause.paused_until" to OffsetDateTime.of(2026, 3, 21, 10, 15, 30, 123_000_000, ZoneOffset.UTC),

@@ -4,6 +4,7 @@ import com.dynokore.gst.evidence.adapters.RetentionPartitionFixture
 import com.dynokore.gst.evidence.adapters.events.CanonicalVersionCreatedHandler
 import com.dynokore.gst.evidence.adapters.persistence.ChainWiring
 import com.dynokore.gst.evidence.adapters.persistence.JooqLocatorStore
+import com.dynokore.gst.evidence.adapters.persistence.JooqReproductionVersionStore
 import com.dynokore.gst.evidence.adapters.persistence.jooq.tables.AppliedRecord.Companion.APPLIED_RECORD
 import com.dynokore.gst.evidence.adapters.persistence.jooq.tables.DocumentLocator.Companion.DOCUMENT_LOCATOR
 import com.dynokore.gst.evidence.adapters.persistence.jooq.tables.PendingRecord.Companion.PENDING_RECORD
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.ApplicationContext
 import java.nio.file.Path
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -52,7 +54,7 @@ class ChainDbTest {
         val dsl: DSLContext = context.getBean(DSLContext::class.java)
         val appender: RecordAppender = ChainWiring.recordAppender(dsl)
         val recorder: LocatorRecorder = ChainWiring.locatorRecorder(dsl)
-        val handler = CanonicalVersionCreatedHandler(recorder)
+        val handler = CanonicalVersionCreatedHandler(recorder, JooqReproductionVersionStore(dsl), Clock.systemUTC())
 
         fun ledger(kind: RecordKind) =
             JdbcEvidenceLedger(

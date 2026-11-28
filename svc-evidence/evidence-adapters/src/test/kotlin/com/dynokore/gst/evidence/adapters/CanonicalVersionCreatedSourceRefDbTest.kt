@@ -3,6 +3,7 @@ package com.dynokore.gst.evidence.adapters
 import com.dynokore.gst.evidence.adapters.events.CanonicalVersionCreatedHandler
 import com.dynokore.gst.evidence.adapters.persistence.ChainWiring
 import com.dynokore.gst.evidence.adapters.persistence.JooqLocatorStore
+import com.dynokore.gst.evidence.adapters.persistence.JooqReproductionVersionStore
 import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.ContractViolation
 import com.dynokore.platform.outboxandqueue.CorrelationId
@@ -17,6 +18,7 @@ import org.jooq.SQLDialect
 import org.jooq.impl.DSL
 import org.junit.jupiter.api.Test
 import java.sql.SQLException
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -51,7 +53,11 @@ class CanonicalVersionCreatedSourceRefDbTest {
         val data =
             """{"docUuid":"$doc","version":$version,"prescribedPeriodRef":"2026-Q1","transactionDate":"2026-01-15",""" +
                 """"traceReference":"tr","canonicalDocument":{"documentNumber":{"value":"INV-1"}$member}}"""
-        CanonicalVersionCreatedHandler(ChainWiring.locatorRecorder(dsl)).handle(
+        CanonicalVersionCreatedHandler(
+            ChainWiring.locatorRecorder(dsl),
+            JooqReproductionVersionStore(dsl),
+            Clock.systemUTC(),
+        ).handle(
             Envelope(
                 id = EventId(eventId),
                 source = "/gst/canonical-svc",

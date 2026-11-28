@@ -137,7 +137,8 @@ object ChainWiring {
     fun locatorHandler(
         dsl: DSLContext,
         clock: Clock = Clock.systemUTC(),
-    ): EventHandler = CanonicalVersionCreatedHandler(locatorRecorder(dsl, clock))
+    ): EventHandler =
+        CanonicalVersionCreatedHandler(locatorRecorder(dsl, clock), JooqReproductionVersionStore(dsl), clock)
 
     /** The handler of `DecisionTraceRecorded`, to run inside the inbox consumer's transaction. */
     fun decisionTraceHandler(

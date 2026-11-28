@@ -23,6 +23,7 @@ import com.dynokore.platform.tenancykernel.TenantId
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -124,6 +125,8 @@ class CanonicalVersionCreatedCounterpartyTest {
                     ) = Unit
                 },
             ),
+            { _, _, _, _, _, _, _, _ -> },
+            Clock.systemUTC(),
         )
 
     private fun uen(
