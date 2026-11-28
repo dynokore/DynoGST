@@ -196,6 +196,9 @@ private class Service(
         )
     }
 
+    /** A `submitPayload` request whose body is exactly [body]. */
+    fun rawSingle(body: String): Reply = post("/internal/v1/transport/payloads", body, user, SUBMISSION)
+
     /** A signed callback of the IRAS acknowledgement of [doc] to the adapter of E1. */
     fun acknowledge(doc: Doc): Reply {
         val id = "n-${UUID.randomUUID()}"
@@ -409,6 +412,16 @@ class SubmitPackageBoundaryTest {
     }
 
     @Test
+    fun `a submitPayload body that breaks the schema or does not parse is 400 SRT-001 and records nothing`(
+        @TempDir dir: Path,
+    ) = serve(dir) { s ->
+        val payload = Base64.getEncoder().encodeToString("<Invoice/>".toByteArray())
+        val noEntity = """{"docUuid":"${UUID.randomUUID()}","version":1,"payload":"$payload"}"""
+        s.refusedWithNothing(400, "SRT-001") { s.rawSingle(noEntity) }
+        s.refusedWithNothing(400, "SRT-001") { s.rawSingle("{") }
+    }
+
+    @Test
     fun `a settled member, or one in flight on another adapter, is 400 SRT-001`(
         @TempDir dir: Path,
     ) = serve(dir) { s ->
@@ -486,11 +499,26 @@ class SubmitPackageBoundaryTest {
         data.get("version").asInt() shouldBe doc.version
     }
 
+    /** `submitPayload` of [doc] answers 202 ACCEPTED with [reference] as the acknowledgement reference. */
+    private fun Service.assertAcceptedWithReference(
+        doc: Doc,
+        reference: String,
+    ) {
+        val one = single(doc)
+        one.status shouldBe 202
+        one.json().get("outcome").asString() shouldBe "ACCEPTED"
+        one
+            .json()
+            .get("acknowledgement")
+            .get("reference")
+            .asString() shouldBe reference
+    }
+
     @Test
     fun `INV-AC-29529 (1) to (6) every member is recorded, found by its notification and never sent again`(
         @TempDir dir: Path,
     ) = serve(dir) { s ->
-        val docs = listOf(Doc(), Doc())
+        val docs = listOf(Doc(), Doc(version = 2))
         // (1)
         s.bulk("P-1", docs).let { first ->
             first.accepted("P-1", docs)
@@ -507,21 +535,14 @@ class SubmitPackageBoundaryTest {
             s.ap.requests.size shouldBe 1
             // (4)
             s.refusedWithNothing(422, "SRT-009") { s.bulk("P-1", listOf(docs[0], Doc(docs[1].uuid, fill = 'y'))) }
-            // (5)
+            // (5), for the member of version 1 and the member of version 2
             val receipt =
                 ApSimulator
                     .submissions()
                     .single()
                     .get("apSubmissionId")
                     .asString()
-            val one = s.single(docs[0])
-            one.status shouldBe 202
-            one.json().get("outcome").asString() shouldBe "ACCEPTED"
-            one
-                .json()
-                .get("acknowledgement")
-                .get("reference")
-                .asString() shouldBe receipt
+            docs.forEach { s.assertAcceptedWithReference(it, receipt) }
             // (6)
             s.refusedWithNothing(404, "SRT-005") { s.single(docs[0], Service.E2) }
             s.rows() shouldBe before
