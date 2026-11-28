@@ -14,9 +14,9 @@ import java.util.function.Consumer
 private const val BINDING_KEY_HEX = "0101010101010101010101010101010101010101010101010101010101010101"
 
 /**
- * Prints each server log frame into the test output, so a refused or dropped connection can be explained. A class of its
- * own, not a lambda inside [PostgresRules]: such a lambda compiles to a method of the object, which the log thread cannot
- * enter while the object is still starting the container, so a failed start would keep no line at all.
+ * Prints each server log frame into the test output, so a refused or dropped connection can be explained. It is a class
+ * of its own, not a lambda inside [PostgresRules]: such a lambda compiles to a method of the object, which the log
+ * thread cannot enter while the object is still starting the container, so a failed start would keep no line.
  */
 private class ServerLogToTestOutput : Consumer<OutputFrame> {
     override fun accept(frame: OutputFrame) {
@@ -79,8 +79,7 @@ object PostgresRules {
             .withCopyFileToContainer(
                 MountableFile.forHostPath(initSql, 420),
                 "/docker-entrypoint-initdb.d/00-init.sql",
-            )
-            .withLogConsumer(ServerLogToTestOutput())
+            ).withLogConsumer(ServerLogToTestOutput())
             .also { it.start() }
 
     fun register(registry: DynamicPropertyRegistry) {
