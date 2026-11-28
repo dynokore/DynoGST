@@ -2,6 +2,7 @@ package com.dynokore.gst.submission.bootstrap
 
 import com.dynokore.platform.outboxandqueue.CatalogueEntry
 import com.dynokore.platform.outboxandqueue.EventCatalogue
+import com.dynokore.platform.outboxandqueue.TopicsYamlCatalogue
 import com.dynokore.platform.productruntime.PlatformEventCatalogue
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -10,19 +11,41 @@ import org.springframework.context.annotation.Configuration
  * The events submission-svc may emit (INV-REQ-815 behaviour 2): the nine of model/architecture/events.yaml it
  * produces, each on the topic its AsyncAPI channel names. The emission guard of the outbox refuses any other type.
  * The catalogue also lists the one event it consumes, produced by payload-svc, so the consumer can read its topic.
+ * Its one replay pair, with console-bff (INV-AC-29141), is taken from the pinned event-log/topics.yaml.
  */
 @Configuration(proxyBeanMethods = false)
 class EventConfiguration {
+    /**
+     * The responder answers every request it reads with the sources it has and then completes it, so a pair is listed
+     * only together with the sources its consumer asks for: only the two rows named here are taken. A file without
+     * exactly one of each stops the start-up.
+     */
     @Bean
-    fun eventCatalogue(): EventCatalogue =
-        EventCatalogue(
+    fun eventCatalogue(): EventCatalogue {
+        val topics = TopicsYamlCatalogue.parse(resourceText(SubmissionEvents.TOPICS_RESOURCE))
+        return EventCatalogue(
             SubmissionEvents.entries + SubmissionEvents.consumed + SubmissionEvents.platformEntries +
                 SubmissionEvents.breakGlassEntry,
+            listOf(topics.replayTopics().single { it.topic == SubmissionEvents.CONSOLE_BFF_REPLAY_TOPIC }),
+            listOf(topics.requestTopics().single { it.topic == SubmissionEvents.CONSOLE_BFF_REPLAY_REQUEST_TOPIC }),
         )
+    }
+
+    private fun resourceText(name: String): String =
+        checkNotNull(EventConfiguration::class.java.classLoader.getResourceAsStream(name)) {
+            "$name is not on the classpath"
+        }.use { it.readBytes().toString(Charsets.UTF_8) }
 }
 
 object SubmissionEvents {
-    private const val SERVICE = "submission-svc"
+    const val SERVICE = "submission-svc"
+
+    /** The event-log topic catalogue of the pinned platform-contracts bundle, staged by submission-contract. */
+    const val TOPICS_RESOURCE = "gst/contracts/event-log/topics.yaml"
+
+    /** The replay topic of the (submission-svc, console-bff) pair and the request topic of console-bff. */
+    const val CONSOLE_BFF_REPLAY_TOPIC = "gst.submission.replay-console-bff.v1"
+    const val CONSOLE_BFF_REPLAY_REQUEST_TOPIC = "gst.console-bff.replay-requested.v1"
     private const val TYPE_PREFIX = "com.dynokore.gst.submission."
 
     /** Event type (the AsyncAPI message name) to topic (the channel address). */

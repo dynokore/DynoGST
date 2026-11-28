@@ -118,6 +118,16 @@ fun stageContracts() {
 }
 stageContracts()
 
+// The event-log topic catalogue of the bundle (replay and request topics): fail closed, never an empty catalogue.
+val topicsYaml =
+    layout.buildDirectory
+        .file("contracts-repo/.bundle/event-log/topics.yaml")
+        .get()
+        .asFile
+check(topicsYaml.isFile) {
+    "the platform-contracts bundle ${libs.versions.platformContractsBundle.get()} has no event-log/topics.yaml"
+}
+
 // The contract document ships as a resource (gst/contracts/submission/openapi.yaml), as the other services ship theirs:
 // the test of the caller check (INV-AC-8455) reads the x-sync-edge of the document the code was generated from.
 val contractResources = layout.buildDirectory.dir("contract-resources")
@@ -126,6 +136,11 @@ val stageContractResources =
         from(layout.buildDirectory.dir("contracts-repo/.bundle/submission")) {
             include("openapi.yaml")
             into("gst/contracts/submission")
+        }
+        // the replay and request topics of the event catalogue (INV-AC-29141)
+        from(layout.buildDirectory.dir("contracts-repo/.bundle/event-log")) {
+            include("topics.yaml")
+            into("gst/contracts/event-log")
         }
         into(contractResources)
     }
