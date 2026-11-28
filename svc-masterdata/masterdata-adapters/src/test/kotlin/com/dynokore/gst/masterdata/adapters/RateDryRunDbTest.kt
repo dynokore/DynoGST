@@ -157,6 +157,50 @@ private class RateDatabase : AutoCloseable {
     }
 }
 
+private fun RateDatabase.superuserValue(sql: String): String =
+    superuser { c ->
+        c.createStatement().use { st ->
+            st.executeQuery(sql).use {
+                it.next()
+                it.getString(1)
+            }
+        }
+    }
+
+/** The rows a runtime connection with nothing bound reads; a refused read is 0 rows. */
+private fun RateDatabase.unboundRows(): Int =
+    runtimeSource().connection.use { c ->
+        try {
+            c.createStatement().use { st ->
+                st.executeQuery("select count(*) from masterdata.rate_import_dry_run").use {
+                    it.next()
+                    it.getInt(1)
+                }
+            }
+        } catch (_: SQLException) {
+            0
+        }
+    }
+
+/** The SQLSTATE of a copy of one stored dry run under [actor] and a new key, or null when the table takes it. */
+private fun RateDatabase.insertAsActor(actor: String): String? =
+    superuser { c ->
+        val insert =
+            "insert into masterdata.rate_import_dry_run " +
+                "select (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid(), " +
+                "'dry_run_id', left(gen_random_uuid()::text, 36), 'actor_ref', ?::text))).* " +
+                "from masterdata.rate_import_dry_run r limit 1"
+        try {
+            c.prepareStatement(insert).use {
+                it.setString(1, actor)
+                check(it.executeUpdate() == 1) { "no row was copied" }
+            }
+            null
+        } catch (e: SQLException) {
+            e.sqlState
+        }
+    }
+
 /**
  * INV-T-28563, INV-REQ-506: `dryRunRateImport`, `getRateImportDryRun` and the reviewed `importRates` through their
  * HTTP handlers, the real use cases, stores and outbox writer, over a real PostgreSQL on the runtime login with
@@ -543,76 +587,32 @@ class RateDryRunDbTest {
         assertThat(bound(other) { tx.inTransaction { dryRunStore.find(id) } }).isNull()
     }
 
-    private fun superuserValue(sql: String): String =
-        database.superuser { c ->
-            c.createStatement().use { st ->
-                st.executeQuery(sql).use {
-                    it.next()
-                    it.getString(1)
-                }
-            }
-        }
-
-    /** The rows a runtime connection with nothing bound reads; a refused read is 0 rows. */
-    private fun unboundRows(): Int =
-        database.runtimeSource().connection.use { c ->
-            try {
-                c.createStatement().use { st ->
-                    st.executeQuery("select count(*) from masterdata.rate_import_dry_run").use {
-                        it.next()
-                        it.getInt(1)
-                    }
-                }
-            } catch (_: SQLException) {
-                0
-            }
-        }
-
     @Test
     fun `INV-AC-28562 the dry run table forces row security and grants the runtime login no delete`() {
         dryRun(newTenant())
         val forced =
             "select (relrowsecurity and relforcerowsecurity)::text from pg_class " +
                 "where oid = 'masterdata.rate_import_dry_run'::regclass"
-        assertThat(superuserValue(forced)).isEqualTo("true")
+        assertThat(database.superuserValue(forced)).isEqualTo("true")
         // every grantee but the owner, with every privilege: exactly the runtime login, and no DELETE
         val grants =
             "select string_agg(grantee || ':' || privilege_type, ',' order by grantee, privilege_type) " +
                 "from information_schema.role_table_grants where table_schema = 'masterdata' " +
                 "and table_name = 'rate_import_dry_run' and grantee <> current_user"
-        assertThat(superuserValue(grants))
+        assertThat(database.superuserValue(grants))
             .isEqualTo("masterdata_runtime:INSERT,masterdata_runtime:SELECT,masterdata_runtime:UPDATE")
-        assertThat(unboundRows()).isZero()
+        assertThat(database.unboundRows()).isZero()
     }
-
-    /** The SQLSTATE of a copy of one stored dry run under [actor] and a new key, or null when the table takes it. */
-    private fun insertAsActor(actor: String): String? =
-        database.superuser { c ->
-            val insert =
-                "insert into masterdata.rate_import_dry_run " +
-                    "select (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid(), " +
-                    "'dry_run_id', left(gen_random_uuid()::text, 36), 'actor_ref', ?::text))).* " +
-                    "from masterdata.rate_import_dry_run r limit 1"
-            try {
-                c.prepareStatement(insert).use {
-                    it.setString(1, actor)
-                    check(it.executeUpdate() == 1) { "no row was copied" }
-                }
-                null
-            } catch (e: SQLException) {
-                e.sqlState
-            }
-        }
 
     @Test
     fun `INV-AC-28562 the dry run table refuses a blank actor and one with an ISO control character`() {
         dryRun(newTenant())
-        assertThat(insertAsActor("IDN OPERATOR")).isNull()
+        assertThat(database.insertAsActor("IDN OPERATOR")).isNull()
         listOf("", " ", "\u00A0", "\u3000", "\uFEFF", " \t ", "a\n", "IDN\u0001X", "IDN\u007FX", "IDN\u0085X")
             .forEach {
-                assertThat(
-                    insertAsActor(it),
-                ).describedAs("actor %s", it.map(Char::code)).isEqualTo(CHECK_VIOLATION)
+                assertThat(database.insertAsActor(it))
+                    .describedAs("actor %s", it.map(Char::code))
+                    .isEqualTo(CHECK_VIOLATION)
             }
     }
 
