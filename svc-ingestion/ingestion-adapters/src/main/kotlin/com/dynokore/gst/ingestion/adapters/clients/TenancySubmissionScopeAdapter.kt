@@ -20,6 +20,7 @@ import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.KotlinModule
 import tools.jackson.module.kotlin.readValue
@@ -90,19 +91,36 @@ class TenancySubmissionScopeAdapter(
         return parse(raw.orEmpty()) ?: unavailable("HTTP $status with an unreadable body")
     }
 
-    /** Null for a body that is not the contract's, including a period that starts after its end. */
+    /**
+     * Null for a body that is not the contract's, including a date member that is not a `yyyy-MM-dd` string and a
+     * period that starts after its end.
+     */
     private fun parse(raw: String): SubmissionScopeRead.Answer? =
         try {
-            val body = mapper.readValue<SubmissionScopeResponse>(raw)
-            SubmissionScopeRead.Answer(
-                body.submissionActivatedOn,
-                body.currentPeriod?.let { DatePeriod(it.periodStart, it.periodEnd) },
-            )
+            if (!datesAreIsoStrings(mapper.readTree(raw))) {
+                null
+            } else {
+                val body = mapper.readValue<SubmissionScopeResponse>(raw)
+                SubmissionScopeRead.Answer(
+                    body.submissionActivatedOn,
+                    body.currentPeriod?.let { DatePeriod(it.periodStart, it.periodEnd) },
+                )
+            }
         } catch (_: JacksonException) {
             null
         } catch (_: IllegalArgumentException) {
             null
         }
+
+    /**
+     * `format: date` and not nullable: each date member that is present is a string of that form. It is checked on the
+     * tree, because binding would coerce a number, an array or an empty string to a date or to an absent member.
+     */
+    private fun datesAreIsoStrings(root: JsonNode): Boolean {
+        val period = root.get("currentPeriod")
+        return listOfNotNull(root.get("submissionActivatedOn"), period?.get("periodStart"), period?.get("periodEnd"))
+            .all { it.isString && ISO_DATE.matches(it.stringValue()) }
+    }
 
     /** The generated `ApiClient` sends the request; the answer comes back raw, so the status precedes any parsing. */
     private class Transport(
@@ -115,6 +133,7 @@ class TenancySubmissionScopeAdapter(
     private companion object {
         const val URL_PROPERTY = "ingestion.tenancy-svc-url"
         const val EDGE = "ingestion-svc->tenancy-svc"
+        val ISO_DATE = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
         /** `x-timeout` of `getSubmissionScope` in the tenancy contract. */
         val EDGE_TIMEOUT: Duration = Duration.ofMillis(2000)

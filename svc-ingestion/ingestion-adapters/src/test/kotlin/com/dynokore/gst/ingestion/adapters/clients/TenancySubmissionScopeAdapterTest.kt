@@ -16,6 +16,7 @@ import com.dynokore.platform.serviceruntime.resilience.http.CurrentEndUserToken
 import com.dynokore.platform.serviceruntime.resilience.http.DeadlinePropagationInterceptor
 import com.dynokore.platform.serviceruntime.resilience.http.EndUserTokenPropagationInterceptor
 import com.dynokore.platform.serviceruntime.resilience.resilience4j.Resilience4jResilienceRegistry
+import io.kotest.assertions.withClue
 import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -88,6 +89,16 @@ class TenancySubmissionScopeAdapterTest {
         }
         @Suppress("UNCHECKED_CAST")
         return result as T
+    }
+
+    /**
+     * One answered call under the default timeout, so that class loading of a cold JVM is not spent inside the short
+     * timeout of the case that follows: without it that call can time out before the request reaches the stub.
+     */
+    private fun warmUp() {
+        stub.reply = ok()
+        withAdapter { it.read(entityRef) }
+        stub.seen.clear()
     }
 
     private fun ok(members: String = "") = CanonicalStub.Reply(200, """{"entityRef":"$entityRef"$members}""")
@@ -167,17 +178,28 @@ class TenancySubmissionScopeAdapterTest {
             """{"entityRef":"$entityRef","submissionActivatedOn":"tomorrow"}""",
             """{"entityRef":"$entityRef","currentPeriod":{"periodStart":"2026-10-01"}}""",
             """{"entityRef":"$entityRef","currentPeriod":{"periodStart":"2026-12-31","periodEnd":"2026-10-01"}}""",
+            """{"entityRef":"$entityRef","submissionActivatedOn":0}""",
+            """{"entityRef":"$entityRef","currentPeriod":{"periodStart":0,"periodEnd":99999}}""",
+            """{"entityRef":"$entityRef","submissionActivatedOn":[2026,10,1]}""",
+            """{"entityRef":"$entityRef","submissionActivatedOn":""}""",
+            """{"entityRef":"$entityRef","submissionActivatedOn":null}""",
+            """{"entityRef":"$entityRef","submissionActivatedOn":"2026-10-01T00:00:00Z"}""",
+            """{"entityRef":"$entityRef","submissionActivatedOn":"2026-02-30"}""",
+            """{"entityRef":"$entityRef","currentPeriod":{"periodStart":"2026-10-01","periodEnd":[2026,12,31]}}""",
+            """{"entityRef":"$entityRef","currentPeriod":""}""",
         ).forEach { body ->
             stub.reply = CanonicalStub.Reply(200, body)
-            withAdapter { it.read(entityRef) }.unavailableReason() shouldContain "200"
+            withClue(body) { withAdapter { it.read(entityRef) }.unavailableReason() shouldContain "200" }
         }
     }
 
     @Test
     fun `INV-AC-27015 a hung stub is Unavailable at the edge timeout`() {
+        warmUp()
+        // the timeout leaves a slow runner room to deliver the request; the answer still comes well after it
         stub.reply = CanonicalStub.Reply(200, ok().body, delayMillis = 4000)
         val (read, elapsed) =
-            withAdapter(registry(EdgeProperties(timeout = Duration.ofMillis(300)))) {
+            withAdapter(registry(EdgeProperties(timeout = Duration.ofMillis(1000)))) {
                 measureTimedValue { it.read(entityRef) }
             }
         read.unavailableReason() shouldContain "timed out"
