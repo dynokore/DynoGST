@@ -1123,4 +1123,39 @@ class MappingPackClientNoteTest {
         e.store.state() shouldBe before
         e.store.notes shouldBe mapOf("P1" to "first")
     }
+
+    private fun refusedWithStoreEqual(note: String) {
+        val e = submittable()
+        val before = e.store.state()
+        e.submit(note = note) shouldBe Refused(RefusalReason.INPUT_INVALID)
+        e.store.state() shouldBe before
+    }
+
+    @Test
+    fun `INV-AC-29711 a note that ends in a lone high surrogate is refused, store equal`() {
+        refusedWithStoreEqual("note\uD83D")
+    }
+
+    @Test
+    fun `INV-AC-29711 a high surrogate followed by x is refused, store equal`() {
+        refusedWithStoreEqual("a\uD83Dx")
+    }
+
+    @Test
+    fun `INV-AC-29711 a lone low surrogate is refused, store equal`() {
+        refusedWithStoreEqual("a\uDE00b")
+    }
+
+    @Test
+    fun `INV-AC-29711 a low surrogate followed by a high one is refused, store equal`() {
+        refusedWithStoreEqual("a\uDE00\uD83Db")
+    }
+
+    @Test
+    fun `INV-AC-29711 a note with U+1F600 between ordinary characters is held as given`() {
+        val note = "a\uD83D\uDE00b"
+        val e = submittable()
+        e.submit(note = note) shouldBe Done(PackStatus.SUBMITTED)
+        e.store.notes shouldBe mapOf("P1" to note)
+    }
 }

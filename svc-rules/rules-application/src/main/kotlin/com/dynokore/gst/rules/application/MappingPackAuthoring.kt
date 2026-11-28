@@ -426,12 +426,17 @@ class MappingPackAuthoring(
 
         /**
          * 1 to 1000 Unicode code points (the unit of JSON Schema `maxLength`), not blank, no control character
-         * (OWASP ASVS V5).
+         * (OWASP ASVS V5), no unpaired surrogate (RFC 7493 section 2.1): a surrogate is accepted only as a high one
+         * directly followed by a low one, and that pair counts as one code point.
          */
         fun clientNoteValid(note: String): Boolean =
             note.isNotBlank() &&
                 note.codePointCount(0, note.length) <= MAX_CLIENT_NOTE &&
-                note.none { Character.isISOControl(it) }
+                note.none { Character.isISOControl(it) } &&
+                note.codePoints().noneMatch { it in SURROGATES }
+
+        /** `codePoints` joins each pair into one supplementary code point, so a value left in here is unpaired. */
+        private val SURROGATES = Character.MIN_SURROGATE.code..Character.MAX_SURROGATE.code
     }
 }
 
