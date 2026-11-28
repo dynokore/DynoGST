@@ -585,6 +585,37 @@ class RateDryRunDbTest {
         assertThat(unboundRows()).isZero()
     }
 
+    /** The SQLSTATE of a copy of one stored dry run under [actor] and a new key, or null when the table takes it. */
+    private fun insertAsActor(actor: String): String? =
+        database.superuser { c ->
+            val insert =
+                "insert into masterdata.rate_import_dry_run " +
+                    "select (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid(), " +
+                    "'dry_run_id', left(gen_random_uuid()::text, 36), 'actor_ref', ?::text))).* " +
+                    "from masterdata.rate_import_dry_run r limit 1"
+            try {
+                c.prepareStatement(insert).use {
+                    it.setString(1, actor)
+                    check(it.executeUpdate() == 1) { "no row was copied" }
+                }
+                null
+            } catch (e: SQLException) {
+                e.sqlState
+            }
+        }
+
+    @Test
+    fun `INV-AC-28562 the dry run table refuses a blank actor and one with an ISO control character`() {
+        dryRun(newTenant())
+        assertThat(insertAsActor("IDN OPERATOR")).isNull()
+        listOf("", " ", "\u00A0", "\u3000", "\uFEFF", " \t ", "a\n", "IDN\u0001X", "IDN\u007FX", "IDN\u0085X")
+            .forEach {
+                assertThat(
+                    insertAsActor(it),
+                ).describedAs("actor %s", it.map(Char::code)).isEqualTo(CHECK_VIOLATION)
+            }
+    }
+
     private companion object {
         const val DAY_1 = "2026-03-01"
         const val DAY_2 = "2026-03-02"
@@ -594,6 +625,7 @@ class RateDryRunDbTest {
         const val OK = 200
         const val CREATED = 201
         const val UNPROCESSABLE = 422
+        const val CHECK_VIOLATION = "23514"
         val HELD =
             mapOf(
                 IMPORTER to setOf("exchange-rate.import"),
