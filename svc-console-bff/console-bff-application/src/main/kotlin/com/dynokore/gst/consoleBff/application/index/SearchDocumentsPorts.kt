@@ -36,16 +36,16 @@ interface DocumentIndexReads {
     ): DocumentSearchPage
 }
 
-/** Outcome of one permission decision; only [ALLOW] lets the call go on. */
-enum class SearchDecision { ALLOW, DENY, DEGRADED }
-
-/** Decided per request by AuthorityReplica.decide in the adapter for a scoped key; no role is read. */
-fun interface DocumentSearchDecisions {
-    fun decide(
+/**
+ * The entities on which the principal is allowed [entitiesAllowed]'s scoped permission key, decided per request by
+ * AuthorityReplica.decide in the adapter; no role is read. A deny, a degraded decision or a failure gives no entity.
+ */
+fun interface DocumentSearchScopes {
+    fun entitiesAllowed(
         tenantId: String,
         principalId: String,
         permissionKey: String,
-    ): SearchDecision
+    ): Set<String>
 }
 
 data class SearchDocumentsQuery(
@@ -59,7 +59,7 @@ sealed interface SearchDocumentsResult {
         val page: DocumentSearchPage,
     ) : SearchDocumentsResult
 
-    /** The existing 403 refusal: a decision was deny or degraded. */
+    /** The existing 403 refusal: the key of a criterion is allowed on no entity. */
     data object Forbidden : SearchDocumentsResult
 
     /** The existing validation refusal of the sibling use case (ListExceptions): limit out of range. */

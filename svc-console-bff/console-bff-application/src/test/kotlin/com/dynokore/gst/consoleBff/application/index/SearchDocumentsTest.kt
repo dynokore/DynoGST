@@ -24,9 +24,9 @@ class SearchDocumentsTest {
 
     private class Fakes(
         val granted: Set<String> = setOf("E1", "E2"),
-        val answers: Map<String, SearchDecision> = emptyMap(),
+        val answers: Map<String, Set<String>> = emptyMap(),
     ) : EntityScope,
-        DocumentSearchDecisions,
+        DocumentSearchScopes,
         DocumentIndexReads {
         val reads = mutableListOf<ReadCall>()
         val asks = mutableListOf<AskCall>()
@@ -37,13 +37,13 @@ class SearchDocumentsTest {
             principalId: String,
         ) = granted
 
-        override fun decide(
+        override fun entitiesAllowed(
             tenantId: String,
             principalId: String,
             permissionKey: String,
-        ): SearchDecision {
+        ): Set<String> {
             asks += AskCall(tenantId, principalId, permissionKey)
-            return answers[permissionKey] ?: SearchDecision.ALLOW
+            return answers[permissionKey] ?: setOf("E1", "E2")
         }
 
         override fun search(
@@ -99,7 +99,7 @@ class SearchDocumentsTest {
 
     @Test
     fun `INV-AC-26809 counterparty with doc view content deny is forbidden and not read`() {
-        val f = Fakes(answers = mapOf("doc.view.content" to SearchDecision.DENY))
+        val f = Fakes(answers = mapOf("doc.view.content" to emptySet()))
         run(f, DocumentSearchCriteria(counterparty = "ACME")) shouldBe SearchDocumentsResult.Forbidden
         f.reads shouldBe emptyList()
         f.asks shouldBe listOf(AskCall("T1", "U1", "doc.view.content"))
@@ -107,14 +107,14 @@ class SearchDocumentsTest {
 
     @Test
     fun `INV-AC-26809 counterparty with a degraded replica is forbidden and not read`() {
-        val f = Fakes(answers = mapOf("doc.view.content" to SearchDecision.DEGRADED))
+        val f = Fakes(answers = mapOf("doc.view.content" to emptySet()))
         run(f, DocumentSearchCriteria(counterparty = "ACME")) shouldBe SearchDocumentsResult.Forbidden
         f.reads shouldBe emptyList()
     }
 
     @Test
     fun `INV-AC-26809 acknowledgementId with its key deny is forbidden and not read`() {
-        val f = Fakes(answers = mapOf("enquiry-lookup.by-acknowledgement" to SearchDecision.DENY))
+        val f = Fakes(answers = mapOf("enquiry-lookup.by-acknowledgement" to emptySet()))
         run(f, DocumentSearchCriteria(acknowledgementId = "ACK1")) shouldBe SearchDocumentsResult.Forbidden
         f.reads shouldBe emptyList()
         f.asks shouldBe listOf(AskCall("T1", "U1", "enquiry-lookup.by-acknowledgement"))
