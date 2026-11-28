@@ -12,3 +12,5 @@ openapi.yaml	/components/schemas/DeferDocumentRequest/properties/target/$ref	equ
 openapi.yaml	/components/schemas/Deferral/properties/target/$ref	equals	"#/components/schemas/DeferralTargetResponse"	INV-REQ-957
 openapi.yaml	/components/schemas/CorrectPersonalDataRequest/required	equals	["field","correctedValue","reason"]	INV-REQ-886
 openapi.yaml	/components/schemas/CorrectPersonalDataRequest/properties/field/enum	absent	-	INV-REQ-886
+openapi.yaml	/paths/~1bff~1exceptions~1{id}~1override-preview/get/x-operation/kind	equals	"PERMISSION"	INV-REQ-943
+openapi.yaml	/paths/~1bff~1exceptions~1{id}~1override-preview/get/x-operation/permission	equals	"exception.view"	INV-REQ-943
