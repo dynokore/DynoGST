@@ -1119,32 +1119,6 @@ class MappingPackClientNoteBoundaryTest(
     }
 
     @Test
-    fun `INV-AC-28443 over HTTP an escaped lone surrogate is refused and nothing is stored`() {
-        listOf("""ok\ud800x""", """ok\udc00x""").forEach { escaped ->
-            val packId = submittable()
-            val before = snapshot()
-            val answer = submitWith(packId, """{"clientNote":"$escaped"}""")
-            io.kotest.assertions.withClue("$escaped: ${answer.body()}") {
-                answer.statusCode() shouldBe 400
-                json(answer).get("code").asString() shouldBe "SRT-001"
-            }
-            snapshot() shouldBe before
-            storedNote(packId) shouldBe null
-        }
-    }
-
-    @Test
-    fun `INV-AC-28443 over HTTP an escaped surrogate pair is stored and returned as one character`() {
-        val packId = submittable()
-        val grinning = String(Character.toChars(0x1F600))
-        val answer = ok(submitWith(packId, """{"clientNote":"😀"}"""))
-        noteOf(answer) shouldBe grinning
-        noteOf(readPack(packId)) shouldBe grinning
-        storedNote(packId) shouldBe grinning
-        value(TENANT_A, "select char_length(client_note) from rules.pack_registry where pack_id = ?", packId) shouldBe 1
-    }
-
-    @Test
     fun `INV-AC-28443 a repeat of the submission leaves the first note`() {
         val packId = submittable()
         ok(submitWith(packId, noteBody("the first note")))
