@@ -66,7 +66,10 @@ object PostgresRules {
             .withCopyFileToContainer(
                 MountableFile.forHostPath(initSql, 420),
                 "/docker-entrypoint-initdb.d/00-init.sql",
-            ).also { it.start() }
+            )
+            // the server log goes into the test output, so a refused or dropped connection can be explained
+            .withLogConsumer { frame -> println("postgres| " + frame.utf8StringWithoutLineEnding) }
+            .also { it.start() }
 
     fun register(registry: DynamicPropertyRegistry) {
         // The service never migrates at start-up: the test migrates first through MigrationRunner as

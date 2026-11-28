@@ -111,6 +111,9 @@ tasks.test {
     }
     jvmArgs("-Duser.timezone=UTC") // CS-41
     systemProperty("gst.repo.root", rootDir.absolutePath)
+    // Every cached Spring test context keeps its own connection pool on the one server of PostgresRules: bound the
+    // cache so the pools cannot take every connection slot (INV-AC-29677, TestContextCacheBudgetTest).
+    systemProperty("spring.test.context.cache.maxSize", "8")
 }
 
 // ---- the two repository gates (INV-T-4965), each its own `check` task that fails closed ----
