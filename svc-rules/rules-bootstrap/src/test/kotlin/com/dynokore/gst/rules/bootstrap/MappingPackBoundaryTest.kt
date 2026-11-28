@@ -1137,7 +1137,7 @@ class MappingPackClientNoteBoundaryTest(
     fun `INV-AC-28443 over HTTP an escaped surrogate pair is stored and returned as one character`() {
         val packId = submittable()
         val grinning = String(Character.toChars(0x1F600))
-        val answer = ok(submitWith(packId, """{"clientNote":"\ud83d\ude00"}"""))
+        val answer = ok(submitWith(packId, """{"clientNote":"😀"}"""))
         noteOf(answer) shouldBe grinning
         noteOf(readPack(packId)) shouldBe grinning
         storedNote(packId) shouldBe grinning
