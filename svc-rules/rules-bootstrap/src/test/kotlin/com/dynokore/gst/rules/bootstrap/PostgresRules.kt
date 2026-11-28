@@ -4,12 +4,25 @@ import com.dynokore.platform.serviceruntime.migration.MigrationRunner
 import com.dynokore.platform.tenancykernel.BindingKeyMigration
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.containers.output.OutputFrame
 import org.testcontainers.utility.DockerImageName
 import org.testcontainers.utility.MountableFile
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.function.Consumer
 
 private const val BINDING_KEY_HEX = "0101010101010101010101010101010101010101010101010101010101010101"
+
+/**
+ * Prints each server log frame into the test output, so a refused or dropped connection can be explained. A class of its
+ * own, not a lambda inside [PostgresRules]: such a lambda compiles to a method of the object, which the log thread
+ * cannot enter while the object is still starting the container, so a failed start would keep no line.
+ */
+private class ServerLogToTestOutput : Consumer<OutputFrame> {
+    override fun accept(frame: OutputFrame) {
+        println("postgres| " + frame.utf8StringWithoutLineEnding)
+    }
+}
 
 /**
  * The service on real PostgreSQL, the way TPL-14 builds it: the roles of TPL-12 (rules_migrate owns the schema and
@@ -66,9 +79,7 @@ object PostgresRules {
             .withCopyFileToContainer(
                 MountableFile.forHostPath(initSql, 420),
                 "/docker-entrypoint-initdb.d/00-init.sql",
-            )
-            // the server log goes into the test output, so a refused or dropped connection can be explained
-            .withLogConsumer { frame -> println("postgres| " + frame.utf8StringWithoutLineEnding) }
+            ).withLogConsumer(ServerLogToTestOutput())
             .also { it.start() }
 
     fun register(registry: DynamicPropertyRegistry) {
