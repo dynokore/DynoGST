@@ -12,7 +12,7 @@ operation	getOverridePreview	UNASSIGNED
 operation	promoteConfiguration	UNASSIGNED
 operation	deferDocument	INV-T-21165
 operation	undeferDocument	INV-T-21165
-operation	searchDocuments	UNASSIGNED
+operation	searchDocuments	INV-T-26817
 operation	compareDocumentVersions	UNASSIGNED
 operation	previewConfigurationPromotion	UNASSIGNED
 operation	applyOperatingProfile	UNASSIGNED

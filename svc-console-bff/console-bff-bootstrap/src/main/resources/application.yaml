@@ -35,6 +35,9 @@ console:
   tenancy-svc-url: ${CONSOLE_TENANCY_SVC_URL}
   exceptions:
     max-limit: 500 # the `maximum` of the getExceptions limit parameter in the pinned contract
+  document-search: # searchDocuments page sizes (INV-REQ-1037); no default in code
+    max-limit: 500
+    default-limit: 100
 management:
   server.port: 8081 # API-33: health, metrics and diagnostics only on the management port, no token
   endpoints.web:

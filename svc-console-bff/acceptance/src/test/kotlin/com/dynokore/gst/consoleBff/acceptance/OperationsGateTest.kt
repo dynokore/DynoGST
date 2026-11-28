@@ -1,13 +1,13 @@
 package com.dynokore.gst.consoleBff.acceptance
 
 import com.dynokore.gst.consoleBff.bootstrap.DeferralsController
+import com.dynokore.gst.consoleBff.bootstrap.DocumentSearchController
 import com.dynokore.gst.consoleBff.bootstrap.ExceptionsController
 import com.dynokore.gst.consoleBff.bootstrap.PortfolioController
 import com.dynokore.gst.consoleBff.bootstrap.PrivacyController
 import com.dynokore.gst.consoleBff.bootstrap.RenditionEvidenceController
 import com.dynokore.gst.consoleBff.contract.api.ConfigurationApi
 import com.dynokore.gst.consoleBff.contract.api.DeferralsApi
-import com.dynokore.gst.consoleBff.contract.api.DocumentsApi
 import com.dynokore.gst.consoleBff.contract.api.ProfilesApi
 import com.dynokore.gst.consoleBff.contract.api.SupportApi
 import com.dynokore.gst.consoleBff.contract.api.WorkspacesApi
@@ -30,7 +30,7 @@ class OperationsGateTest {
         listOf(
             ConfigurationApi::class.java,
             DeferralsController::class.java,
-            DocumentsApi::class.java,
+            DocumentSearchController::class.java,
             ExceptionsController::class.java,
             PortfolioController::class.java,
             PrivacyController::class.java,
@@ -51,6 +51,7 @@ class OperationsGateTest {
             "getPortfolio",
             "correctPersonalData",
             "getEntityRenditionEvidence",
+            "searchDocuments",
         )
 
     private fun doneLines() = doneText.orEmpty().lines().filter { it.isNotBlank() }
@@ -79,7 +80,7 @@ class OperationsGateTest {
     }
 
     @Test
-    fun `INV-AC-21120 nineteen operations, ten added rows UNASSIGNED, stubs equal the contract`() {
+    fun `INV-AC-21120 nineteen operations, seven added rows UNASSIGNED, stubs equal the contract`() {
         val ids = OperationsGate.contractOperations(openapi)
         ids.size shouldBe 19
         OperationsGate.contractChannels(asyncapi).size shouldBe 1
@@ -90,7 +91,6 @@ class OperationsGateTest {
                 "getExceptionDecisionTrace",
                 "getOverridePreview",
                 "promoteConfiguration",
-                "searchDocuments",
                 "compareDocumentVersions",
                 "previewConfigurationPromotion",
                 "applyOperatingProfile",
@@ -104,7 +104,8 @@ class OperationsGateTest {
         rows.single { it[0] == "operation" && it[1] == "getPortfolio" }[2] shouldBe "INV-T-26286"
         rows.single { it[0] == "operation" && it[1] == "correctPersonalData" }[2] shouldBe "INV-T-27145"
         rows.single { it[0] == "operation" && it[1] == "getEntityRenditionEvidence" }[2] shouldBe "INV-T-27623"
-        stubs.size shouldBe 12
+        rows.single { it[0] == "operation" && it[1] == "searchDocuments" }[2] shouldBe "INV-T-26817"
+        stubs.size shouldBe 11
         stubs shouldBe ids - implemented
         run(done = doneText).shouldBeEmpty()
         doneLines() shouldBe
