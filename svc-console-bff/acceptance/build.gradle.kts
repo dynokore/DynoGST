@@ -6,7 +6,6 @@ plugins {
 dependencies {
     testImplementation(platform(libs.springBoot.dependencies))
     testImplementation(platform(libs.jackson.bom))
-    testImplementation(project(":console-bff-application"))
     testImplementation(project(":console-bff-contract"))
     testImplementation(project(":console-bff-domain"))
     testImplementation(project(":console-bff-adapters"))
