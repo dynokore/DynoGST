@@ -194,6 +194,7 @@ private class Env {
     var scenario: ScenarioData? = scenarioOf("SWS" to Side.SUPPLY, "A3PL" to Side.PURCHASE)
     val announced = mutableListOf<Pair<MappingPackDraft, MappingActivation>>()
     var appendFailure: RuntimeException? = null
+    var clock: Clock = CLOCK
 
     /** What the store held when the port was called. */
     val storedAtAnnounce = mutableListOf<Pair<MappingActivation?, PackStatus>>()
@@ -250,7 +251,7 @@ private class Env {
                     announced += pack to activation
                 },
             ),
-            CLOCK,
+            clock,
         )
     }
 
@@ -1272,29 +1273,29 @@ class MappingPackActivationEventTest {
     }
 
     @Test
-    fun `INV-AC-26738 an append failure leaves the use case, so the transaction rolls the activation back`() {
+    fun `INV-AC-26738 an append failure reaches the caller of the use case`() {
         val e = approved()
-        val before = e.store.state()
         val failure = IllegalStateException("the outbox refused the row")
         e.appendFailure = failure
-        // stands for the transaction around the command: it restores the store only when the block throws
-        val activations = e.store.acts.toMap()
-        val packs = e.store.packs.toMap()
-        val thrown =
-            shouldThrow<IllegalStateException> {
-                try {
-                    e.activate()
-                } catch (failed: IllegalStateException) {
-                    e.store.acts.clear()
-                    e.store.acts.putAll(activations)
-                    e.store.packs.clear()
-                    e.store.packs.putAll(packs)
-                    throw failed
-                }
-            }
+        val thrown = shouldThrow<IllegalStateException> { e.activate() }
         (thrown === failure) shouldBe true
         e.storedAtAnnounce.single().second shouldBe PackStatus.ARMED
         e.announced shouldBe emptyList()
-        e.store.state() shouldBe before
+    }
+
+    @Test
+    fun `INV-AC-26738 the recorded and the announced activation instant are cut to microseconds`() {
+        val second = Instant.parse("2026-11-02T10:00:00Z")
+        // set before the first command: the use case takes its clock when it is built
+        val e = Env().also { it.clock = Clock.fixed(second.plusNanos(123_456_789), ZoneOffset.UTC) }.submitted()
+        e.approve() shouldBe Done(PackStatus.APPROVED)
+        e.activate() shouldBe Done(PackStatus.ARMED)
+        val expected = second.plusNanos(123_456_000)
+        e.store.acts
+            .getValue("P1")
+            .at shouldBe expected
+        e.announced
+            .single()
+            .second.at shouldBe expected
     }
 }

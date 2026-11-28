@@ -21,6 +21,7 @@ import com.dynokore.platform.tenancykernel.TenantId
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 /** Why a mapping pack command was refused. */
 enum class RefusalReason {
@@ -409,8 +410,9 @@ class MappingPackAuthoring(
             if (ports.holderCopies.write(request) != HolderCopyResult.Written) {
                 stopRefused(RefusalReason.HOLDER_COPY_UNAVAILABLE)
             }
-            val activation =
-                MappingActivation(command.effectiveFrom, to, command.actor, clock.instant(), noDistinctApprover)
+            // PostgreSQL keeps microseconds: the stored and the announced instant must be the same one
+            val at = clock.instant().truncatedTo(ChronoUnit.MICROS)
+            val activation = MappingActivation(command.effectiveFrom, to, command.actor, at, noDistinctApprover)
             store.recordActivation(command.packId, activation)
             ports.events.activated(pack, activation)
             MappingPackResult.Done(PackStatus.ARMED)

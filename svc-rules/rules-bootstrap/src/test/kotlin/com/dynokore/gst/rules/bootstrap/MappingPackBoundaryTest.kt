@@ -85,6 +85,7 @@ private const val WAIT_NANOS = 20_000_000_000L
 private const val WAIT_SECONDS = 30L
 private const val POLL_MILLIS = 50L
 private const val ENGINE_VERSION = "2026.11.1"
+private const val MAPPING_ACTIVATED = "com.dynokore.gst.rules.MappingPackActivated.v1"
 
 private fun buildPropertiesOf(version: String) =
     BuildProperties(java.util.Properties().apply { setProperty("version", version) })
@@ -857,6 +858,87 @@ class MappingPackBoundaryTest(
         @DynamicPropertySource
         @JvmStatic
         fun props(registry: DynamicPropertyRegistry) = registerCatalogue(registry)
+    }
+
+    /** [sql] as the container's superuser, so rows of every tenant are seen; the first two columns joined by `|`. */
+    private fun superuserRows(sql: String): List<String> =
+        superuser().use { c ->
+            c.createStatement().use { st ->
+                st.executeQuery(sql).use {
+                    buildList { while (it.next()) add("${it.getString(1)}|${it.getString(2)}") }
+                }
+            }
+        }
+
+    private fun superuser() =
+        java.sql.DriverManager
+            .getConnection(PostgresRules.pg.jdbcUrl, PostgresRules.pg.username, PostgresRules.pg.password)
+
+    private fun superuserExecute(vararg statements: String) =
+        superuser().use { c -> c.createStatement().use { st -> statements.forEach { st.execute(it) } } }
+
+    private fun activatedEvents(packId: String): List<JsonNode> =
+        superuserRows(
+            "select json_build_object('tenant', tenant_id, 'entity', entity_ref, 'data', data), 1 from rules.outbox " +
+                "where type = '$MAPPING_ACTIVATED' and data->>'packId' = '$packId'",
+        ).map { mapper.readTree(it.substringBeforeLast('|')) }
+
+    @Test
+    fun `INV-AC-26738 one activation over HTTP appends one outbox row of the pack's tenant and entity`() {
+        val packId = fullFlow(label(), "2026-01-01")
+        val registry =
+            superuser().use { c ->
+                c.createStatement().use { st ->
+                    st
+                        .executeQuery(
+                            "select tenant_id, activated_at from rules.pack_registry where pack_id = '$packId'",
+                        ).use {
+                            it.next() shouldBe true
+                            val row =
+                                it.getString(1) to
+                                    it.getObject(2, java.time.OffsetDateTime::class.java).toInstant()
+                            it.next() shouldBe false
+                            row
+                        }
+                }
+            }
+        val event = activatedEvents(packId).single()
+        event.get("tenant").asString() shouldBe registry.first
+        event.get("entity").asString() shouldBe ENTITY
+        java.time.Instant.parse(event.get("data").get("activatedAt").asString()) shouldBe registry.second
+        // a repeated request answers the state already reached and appends nothing more
+        ok(activate(packId, "2026-01-01"))
+        activatedEvents(packId).size shouldBe 1
+    }
+
+    @Test
+    fun `INV-AC-26738 a failing outbox append rolls the activation back`() {
+        val label = label()
+        val packId = draft(label)
+        ok(mapCode(packId), 201)
+        deltaRow(TENANT_A, label, "COMPLETE")
+        ok(submit(packId))
+        ok(approve(packId))
+        try {
+            superuserExecute(
+                "create function rules.test_refuse_mapping_activated() returns trigger language plpgsql as " +
+                    "'begin raise exception ''the test refuses this outbox row''; end'",
+                "create trigger test_refuse_mapping_activated before insert on rules.outbox for each row " +
+                    "when (new.type = '$MAPPING_ACTIVATED') execute function rules.test_refuse_mapping_activated()",
+            )
+            val before = snapshot()
+            val answer = activate(packId, "2026-01-01")
+            io.kotest.assertions.withClue(answer.body()) { answer.statusCode() shouldBe 500 }
+            snapshot() shouldBe before
+        } finally {
+            superuserExecute(
+                "drop trigger if exists test_refuse_mapping_activated on rules.outbox",
+                "drop function if exists rules.test_refuse_mapping_activated()",
+            )
+        }
+        // control: without the trigger the same activation passes, so the failure came from the trigger
+        ok(activate(packId, "2026-01-01"))
+        activatedEvents(packId).size shouldBe 1
     }
 }
 
