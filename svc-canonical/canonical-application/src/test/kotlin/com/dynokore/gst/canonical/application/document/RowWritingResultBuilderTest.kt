@@ -459,6 +459,29 @@ class RowWritingResultBuilderTest {
     }
 
     @Test
+    fun `INV-AC-29290 the on-network value of the facts is announced unchanged, absent stays absent`() {
+        listOf(true, false, null).forEach { onNetwork ->
+            RoutingNetworkPath.entries.filter { it != RoutingNetworkPath.RECEIVED_VIA_NETWORK }.forEach { path ->
+                staged.clear()
+                rowWriter.write(command(path = path), d1, 1, facts().copy(counterpartyOnNetwork = onNetwork))
+                withClue(onNetwork to path) {
+                    staged.single().routingFacts shouldBe
+                        RoutingFactsData(RoutingDirection.SALE, path, counterpartyOnNetwork = onNetwork)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `INV-AC-29290 a next version announces the on-network value of its own facts`() {
+        listOf(true, false, null).forEach { onNetwork ->
+            staged.clear()
+            rowWriter.write(command(), d2, 3, facts().copy(counterpartyOnNetwork = onNetwork))
+            withClue(onNetwork) { staged.single().routingFacts.counterpartyOnNetwork shouldBe onNetwork }
+        }
+    }
+
+    @Test
     fun `INV-AC-22904 no constructor parameter of DocumentRowWriter is a DocumentStore`() {
         DocumentRowWriter::class.java.constructors
             .flatMap { it.parameterTypes.toList() }

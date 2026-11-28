@@ -15,6 +15,7 @@ import com.dynokore.gst.canonical.domain.dating.PeriodSpan
 import com.dynokore.gst.canonical.domain.document.Direction
 import com.dynokore.gst.canonical.domain.document.DocumentState
 import com.dynokore.gst.canonical.domain.document.ScopeVerdict
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -316,6 +317,19 @@ class DocumentRowFactsFromRecordTest {
             val cmd = command(direction)
             val c = captured(cmd, verdict.copy(documentTypeCode = "389"))
             source(c).factsOf(cmd, docUuid, 1, result())!!.selfBillingAssignment shouldBe null
+        }
+    }
+
+    @Test
+    fun `INV-AC-29290 the facts carry the on-network value of the captured answer unchanged`() {
+        listOf(true, false, null).forEach { onNetwork ->
+            listOf(Direction.SALE, Direction.PURCHASE).forEach { direction ->
+                val cmd = command(direction)
+                val c = captured(cmd, verdict.copy(counterpartyOnNetwork = onNetwork))
+                withClue(onNetwork to direction) {
+                    source(c).factsOf(cmd, docUuid, 1, result())!!.counterpartyOnNetwork shouldBe onNetwork
+                }
+            }
         }
     }
 

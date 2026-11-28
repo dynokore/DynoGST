@@ -171,6 +171,66 @@ class ScopeEvaluationServiceTest {
         }
     }
 
+    private fun serviceOver(
+        source: CounterpartySchemeSource,
+        evaluated: MutableList<LineScopeFacts> = mutableListOf(),
+    ) = ScopeEvaluationService(
+        constitutions =
+            object : EntityConstitutions {
+                override fun constitutionOf(
+                    tenantId: UUID,
+                    entityRef: String,
+                ): String? = "PRIVATE_LIMITED".takeIf { entityRef == "E1" }
+            },
+        schemes = SchemeElections { _, _, _ -> emptyList() },
+        counterparty = source,
+        evaluator =
+            LineEvaluator {
+                evaluated += it
+                LineAnswer.Verdict("IN_SCOPE", "SR", "9.00")
+            },
+    )
+
+    @Test
+    fun `INV-AC-29290 the verdict carries the on-network value of the one answer, with or without scheme facts`() {
+        listOf(true, false, null).forEach { onNetwork ->
+            listOf(scheme, null).forEach { facts ->
+                val lookups = mutableListOf<CounterpartyLookup>()
+                val evaluated = mutableListOf<LineScopeFacts>()
+                val source =
+                    CounterpartySchemeSource {
+                        lookups += it
+                        SchemeFactsAnswer.Found(facts, onNetwork)
+                    }
+                val answer = serviceOver(source, evaluated).evaluate(c1("A", "B", "C"), "2026-Q1", d0320)
+                withClue(onNetwork to facts) {
+                    (answer as ScopeAnswer.Verdict).counterpartyOnNetwork shouldBe onNetwork
+                    lookups.size shouldBe 1
+                    evaluated.map { it.counterpartyScheme } shouldBe listOf(facts, facts, facts)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `INV-AC-29290 a record with no lookup asks the source zero times and has no on-network value`() {
+        var asked = 0
+        val source =
+            CounterpartySchemeSource {
+                asked++
+                SchemeFactsAnswer.Found(null, true)
+            }
+        val blank = PartyIdentifier(" ", "")
+        listOf(c1("A", entity = "E9"), c1("A", buyer = blank), c1("A", direction = null)).forEach {
+            withClue(it) {
+                val answer = serviceOver(source).evaluate(it, "2026-Q1", d0320)
+                (answer as ScopeAnswer.Verdict).counterpartyOnNetwork shouldBe null
+            }
+        }
+        serviceOver(source).evaluate(c1(), "2026-Q1", d0320) shouldBe ScopeAnswer.Unavailable
+        asked shouldBe 0
+    }
+
     @Test
     fun `INV-AC-21472 C2 stops at the first Unavailable`() {
         val r = run()

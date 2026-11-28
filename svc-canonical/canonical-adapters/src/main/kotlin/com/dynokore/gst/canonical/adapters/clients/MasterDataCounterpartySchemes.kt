@@ -11,7 +11,8 @@ import java.time.LocalDate
  * date are dropped; a second bounded call per record; the
  * contract says the resolution is cached and fast). An answered counterparty is Found with its scheme facts (absent
  * schemes read as empty); no counterparty (answered without one, or 404) is Found(null); any other refusal and no
- * answer are Unavailable (fail closed).
+ * answer are Unavailable (fail closed). Every answer's on-network value is relayed, with or without a counterparty; a
+ * 404 has none.
  */
 class MasterDataCounterpartySchemes(
     private val resolve: (String, String, String, String, LocalDate) -> MasterDataAnswer<ResolvedCounterparty>,
@@ -40,6 +41,7 @@ class MasterDataCounterpartySchemes(
                             counterparty.arcsGstChargeAgreed,
                         )
                     },
+                    counterparty.onNetwork,
                 )
             }
 

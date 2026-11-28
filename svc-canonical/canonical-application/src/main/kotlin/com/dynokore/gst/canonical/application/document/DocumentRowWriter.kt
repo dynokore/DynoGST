@@ -142,6 +142,7 @@ class DocumentRowWriter(
         RoutingFactsData(
             direction = RoutingDirection.valueOf(checkNotNull(command.direction) { "direction is absent" }.name),
             networkPath = command.networkPath,
+            counterpartyOnNetwork = facts.counterpartyOnNetwork,
             debitNote = true.takeIf { command.documentFunction == DocumentFunction.DEBIT_NOTE },
             selfBillingAssignment = facts.selfBillingAssignment?.let(::assignmentOf),
         )

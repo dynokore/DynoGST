@@ -22,16 +22,17 @@ class ScopeEvaluationService(
         return if (command.lines.isEmpty() || facts == SchemeFactsAnswer.Unavailable) {
             ScopeAnswer.Unavailable
         } else {
-            val scheme = (facts as SchemeFactsAnswer.Found).facts
+            val found = facts as SchemeFactsAnswer.Found
             val elected = schemes.electedSchemesOf(command.tenantId, command.entityRef, transactionDate)
             val verdicts = mutableListOf<LineAnswer.Verdict>()
             for (line in command.lines) {
-                val scoped = LineScopeFacts(command.entityRef, transactionDate, line.internalTaxCode, elected, scheme)
+                val scoped =
+                    LineScopeFacts(command.entityRef, transactionDate, line.internalTaxCode, elected, found.facts)
                 val answer = evaluator.evaluate(scoped)
                 if (answer !is LineAnswer.Verdict) return ScopeAnswer.Unavailable
                 verdicts += answer
             }
-            answerOf(verdicts)
+            answerOf(verdicts, found.onNetwork)
         }
     }
 
@@ -40,7 +41,10 @@ class ScopeEvaluationService(
      * document type code (null equals null only), give Unavailable: the document holds (fail closed, INV-REQ-1208).
      * So do two lines with different self-billing pairs; a line without a pair disagrees with none (INV-AC-29288).
      */
-    private fun answerOf(verdicts: List<LineAnswer.Verdict>): ScopeAnswer {
+    private fun answerOf(
+        verdicts: List<LineAnswer.Verdict>,
+        counterpartyOnNetwork: Boolean?,
+    ): ScopeAnswer {
         val first = verdicts.first()
         val lineTax = verdicts.map { LineTaxFact(it.categoryCode.orEmpty(), it.rate.orEmpty(), it.supplyType) }
         val incomplete = lineTax.any { it.categoryCode.isBlank() || it.rate.isBlank() }
@@ -65,6 +69,7 @@ class ScopeEvaluationService(
                 lineTax = lineTax,
                 appliedPacks = first.appliedPacks,
                 selfBillingAssignment = selfBilling.singleOrNull(),
+                counterpartyOnNetwork = counterpartyOnNetwork,
             )
         }
     }

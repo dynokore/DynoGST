@@ -103,6 +103,7 @@ class DocumentRowFactsFromRecord(
                     createdBy = actingUser(),
                 ),
             selfBillingAssignment = verdict.selfBillingAssignment,
+            counterpartyOnNetwork = verdict.counterpartyOnNetwork,
         )
     }
 

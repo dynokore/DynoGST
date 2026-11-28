@@ -1,15 +1,25 @@
 package com.dynokore.gst.canonical.adapters.clients
 
 import com.dynokore.gst.canonical.application.document.CounterpartyLookup
+import com.dynokore.gst.canonical.application.document.EntityConstitutions
 import com.dynokore.gst.canonical.application.document.LineAnswer
+import com.dynokore.gst.canonical.application.document.LineEvaluator
 import com.dynokore.gst.canonical.application.document.LineScopeFacts
+import com.dynokore.gst.canonical.application.document.PartyIdentifier
+import com.dynokore.gst.canonical.application.document.RecordDocumentCommand
+import com.dynokore.gst.canonical.application.document.RecordLine
+import com.dynokore.gst.canonical.application.document.SchemeElections
 import com.dynokore.gst.canonical.application.document.SchemeFacts
 import com.dynokore.gst.canonical.application.document.SchemeFactsAnswer
+import com.dynokore.gst.canonical.application.document.ScopeAnswer
+import com.dynokore.gst.canonical.application.document.ScopeEvaluationService
 import com.dynokore.gst.canonical.application.document.SelfBillingPairFact
+import com.dynokore.gst.canonical.domain.document.Direction
 import com.dynokore.platform.serviceruntime.resilience.Deadline
 import com.dynokore.platform.serviceruntime.resilience.ResilienceRegistry
 import com.dynokore.platform.serviceruntime.resilience.ResilientEdge
 import com.sun.net.httpserver.HttpServer
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -18,6 +28,8 @@ import org.springframework.web.client.RestClient
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /** INV-AC-21475: the rules line evaluator and the masterdata counterparty scheme facts (JDK HttpServer stub). */
 class ScopeEvaluationAdaptersTest {
@@ -79,6 +91,7 @@ class ScopeEvaluationAdaptersTest {
     }
 
     private var server: HttpServer? = null
+    private val requests = AtomicInteger()
 
     @AfterEach
     fun stop() {
@@ -92,6 +105,7 @@ class ScopeEvaluationAdaptersTest {
         val stub =
             HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
                 createContext("/") {
+                    requests.incrementAndGet()
                     val bytes = body.toByteArray()
                     it.responseHeaders.add("Content-Type", "application/json")
                     it.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
@@ -138,6 +152,88 @@ class ScopeEvaluationAdaptersTest {
         sourceAnswering(500, "{}").schemeFactsOf(lookup) shouldBe SchemeFactsAnswer.Unavailable
         server?.stop(0)
         sourceAnswering(400, envelope).schemeFactsOf(lookup) shouldBe SchemeFactsAnswer.Unavailable
+    }
+
+    private fun reaching(member: String) = """{$triple,$party,"reachability":$member}"""
+
+    /** Each answer of resolveCounterparty the criterion names, with the on-network value it must give. */
+    private val reachabilityAnswers =
+        listOf(
+            Triple(200, reaching("""{"onNetwork":true}"""), true),
+            Triple(200, reaching("""{"onNetwork":false}"""), false),
+            Triple(200, reaching("""{"onNetwork":false,"degradationCode":"MDM-008"}"""), false),
+            Triple(200, """{$triple,"reachability":{"onNetwork":true}}""", true),
+            Triple(200, """{$triple,"reachability":{"onNetwork":false}}""", false),
+            Triple(200, m1, null),
+            Triple(200, m2, null),
+            Triple(200, "{$triple}", null),
+            Triple(404, envelope, null),
+        )
+
+    @Test
+    fun `INV-AC-29290 the source relays the answered onNetwork, with or without a counterparty, none on a 404`() {
+        reachabilityAnswers.forEach { (status, body, onNetwork) ->
+            server?.stop(0)
+            requests.set(0)
+            val answer = sourceAnswering(status, body).schemeFactsOf(lookup)
+            withClue(status to body) {
+                (answer as SchemeFactsAnswer.Found).onNetwork shouldBe onNetwork
+                requests.get() shouldBe 1
+            }
+        }
+    }
+
+    private fun evaluationOver(source: MasterDataCounterpartySchemes) =
+        ScopeEvaluationService(
+            constitutions =
+                object : EntityConstitutions {
+                    override fun constitutionOf(
+                        tenantId: UUID,
+                        entityRef: String,
+                    ): String? = "PRIVATE_LIMITED".takeIf { entityRef == "E1" }
+                },
+            schemes = SchemeElections { _, _, _ -> emptyList() },
+            counterparty = source,
+            evaluator = LineEvaluator { LineAnswer.Verdict("IN_SCOPE", "SR", "9.00") },
+        )
+
+    private fun record(
+        entityRef: String = "E1",
+        lines: Int = 2,
+    ) = RecordDocumentCommand(
+        tenantId = UUID.fromString("00000000-0000-0000-0000-0000000000a1"),
+        entityRef = entityRef,
+        sourceSystem = "ERP",
+        sourceKey = "K1",
+        sourceRevision = 1,
+        transactionDate = date,
+        direction = Direction.SALE,
+        supplier = PartyIdentifier("UEN", "200000001A"),
+        buyer = PartyIdentifier("UEN", "201954321B"),
+        invoiceBacked = true,
+        lines = List(lines) { RecordLine("SR-STD") },
+    )
+
+    @Test
+    fun `INV-AC-29290 the verdict of a record has the answered onNetwork after exactly one call to masterdata`() {
+        reachabilityAnswers.forEach { (status, body, onNetwork) ->
+            server?.stop(0)
+            requests.set(0)
+            val answer = evaluationOver(sourceAnswering(status, body)).evaluate(record(), "2026-Q1", date)
+            withClue(status to body) {
+                (answer as ScopeAnswer.Verdict).counterpartyOnNetwork shouldBe onNetwork
+                requests.get() shouldBe 1
+            }
+        }
+    }
+
+    @Test
+    fun `INV-AC-29290 a record with no lookup makes no call to masterdata and has no onNetwork`() {
+        val service = evaluationOver(sourceAnswering(200, reaching("""{"onNetwork":true}""")))
+        val answer = service.evaluate(record(entityRef = "E9"), "2026-Q1", date)
+        (answer as ScopeAnswer.Verdict).counterpartyOnNetwork shouldBe null
+        service.evaluate(record(lines = 0), "2026-Q1", date) shouldBe ScopeAnswer.Unavailable
+        requests.get() shouldBe 0
     }
 
     private fun window(

@@ -43,6 +43,7 @@ sealed interface ScopeAnswer {
         val lineTax: List<LineTaxFact> = emptyList(),
         val appliedPacks: List<AppliedPackFact> = emptyList(),
         val selfBillingAssignment: SelfBillingPairFact? = null,
+        val counterpartyOnNetwork: Boolean? = null,
     ) : ScopeAnswer
 
     data object Unavailable : ScopeAnswer

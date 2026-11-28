@@ -235,6 +235,27 @@ class MasterDataClientTest {
     }
 
     @Test
+    fun `INV-AC-29290 onNetwork is the answered reachability, null without it, with or without a counterparty`() {
+        val client = client(FakeRegistry(fixedClock))
+        val members =
+            mapOf(
+                ""","reachability":{"onNetwork":true}""" to true,
+                ""","reachability":{"onNetwork":false}""" to false,
+                ""","reachability":{"onNetwork":false,"degradationCode":"MDM-008"}""" to false,
+                "" to null,
+            )
+        members.forEach { (member, onNetwork) ->
+            stub.seen.clear()
+            stub.reply = Reply(200, """{"identityTriple":$triple,"counterparty":$counterparty$member}""")
+            resolve(client) shouldBe Answered(ResolvedCounterparty("CTP-118", onNetwork = onNetwork))
+            stub.seen.size shouldBe 1
+            stub.reply = Reply(200, """{"identityTriple":$triple$member}""")
+            resolve(client) shouldBe Answered(ResolvedCounterparty(null, onNetwork = onNetwork))
+            stub.seen.size shouldBe 2
+        }
+    }
+
+    @Test
     fun `INV-AC-21371 a 404 is Refused with the status and the owner's code SRT-005 unchanged`() {
         val client = client(FakeRegistry(fixedClock))
         stub.reply = Reply(404, envelope)

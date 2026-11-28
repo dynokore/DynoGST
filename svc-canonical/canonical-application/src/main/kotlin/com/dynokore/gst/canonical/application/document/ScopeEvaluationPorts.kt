@@ -24,9 +24,13 @@ data class SchemeFacts(
 )
 
 sealed interface SchemeFactsAnswer {
-    /** The source answered; [facts] is null when it holds none for the counterparty. */
+    /**
+     * The source answered; [facts] is null when it holds none for the counterparty. [onNetwork] is the directory
+     * reachability of the same answer, null when the answer holds none.
+     */
     data class Found(
         val facts: SchemeFacts?,
+        val onNetwork: Boolean? = null,
     ) : SchemeFactsAnswer
 
     data object Unavailable : SchemeFactsAnswer

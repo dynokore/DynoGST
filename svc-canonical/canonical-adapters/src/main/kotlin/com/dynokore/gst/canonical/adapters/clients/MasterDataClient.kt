@@ -72,11 +72,13 @@ data class ApprovedSchemeWindow(
 /**
  * The counterparty the resolution found; `partyRef` is null when the owner answered without a counterparty.
  * `approvedSchemes` and `arcsGstChargeAgreed` are the scheme facts of the answer, null when the owner sent none.
+ * `onNetwork` is `reachability.onNetwork` of the answer, null when the owner sent no reachability.
  */
 data class ResolvedCounterparty(
     val partyRef: String?,
     val approvedSchemes: List<ApprovedSchemeWindow>? = null,
     val arcsGstChargeAgreed: Boolean? = null,
+    val onNetwork: Boolean? = null,
 )
 
 /**
@@ -122,6 +124,7 @@ class MasterDataClient(
                         body.counterparty?.partyRef,
                         body.approvedSchemes?.map { ApprovedSchemeWindow(it.scheme, it.effectiveFrom, it.effectiveTo) },
                         body.arcsGstChargeAgreed,
+                        body.reachability?.onNetwork,
                     ),
                 )
             }
