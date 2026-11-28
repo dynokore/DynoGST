@@ -48,8 +48,8 @@ private class WithoutCallerTestConfig : TypeExcludeFilter() {
  * INV-AC-8455 (API-25; owner ruling 2026-10-22): the service refuses, with 403 SRT-004 and nothing stored, a verified
  * caller that the `x-sync-edge` of the called operation does not name. The allowed callers are read from the contract
  * document the service ships; the enforcement is `service-runtime`'s, from the generated `sync-edge-callers.tsv`.
- * A request that reaches a stub answers 501 and stores nothing; one that reaches `submitPayload` (built) is accepted
- * and stores its attempt.
+ * A request that reaches a stub answers 501 and stores nothing; one that reaches `submitPayload` or `submitPackage`
+ * (built) is accepted and stores its attempts.
  */
 class SyncEdgeCallerTest {
     private val loader = javaClass.classLoader
@@ -130,12 +130,16 @@ class SyncEdgeCallerTest {
             .use { block(it, primary) }
     }
 
-    /** `submitPayload` is built: a valid request for an entity of the test tenant is accepted. */
+    /** The built operations; for the two despatch ones a valid request for an entity of the test tenant is accepted. */
     private fun built(): Map<String, CallerChecks.Reach> {
         val payload = Base64.getEncoder().encodeToString("<Invoice/>".toByteArray())
         val body = """{"docUuid":"${UUID.randomUUID()}","version":1,"payload":"$payload","entityRef":"E-001"}"""
+        val member = """{"docUuid":"${UUID.randomUUID()}","version":1,"payload":"$payload","sizeBytes":10}"""
+        val bulk = """{"packageRef":"P-1","entityRef":"E-001","documentTypeCode":"380","members":[$member]}"""
         return mapOf(
             "POST /internal/v1/transport/payloads" to CallerChecks.Reach(ACCEPTED, body),
+            // built (INV-T-24970): a valid package for the same entity is accepted
+            "POST /internal/v1/transport/packages" to CallerChecks.Reach(ACCEPTED, bulk),
             // built (INV-T-18675): the end user of this test holds no `adapter.failover` or `adapter.configure` grant
             // and an empty entity set, so the runtime or the handler answers 403 and nothing is recorded
             ENTITIES to CallerChecks.Reach(FORBIDDEN, """{"entityRefs":["E-001"]}"""),

@@ -1,9 +1,17 @@
 package com.dynokore.gst.transport.adapters.http
 
 import com.dynokore.gst.transport.application.DocUuidRecordedUnderOtherEntity
+import com.dynokore.gst.transport.application.InvalidPackage
+import com.dynokore.gst.transport.application.PackageInFlight
+import com.dynokore.gst.transport.application.PackageMember
+import com.dynokore.gst.transport.application.PackageRefReused
+import com.dynokore.gst.transport.application.SubmitPackage
 import com.dynokore.gst.transport.application.SubmitPayload
 import com.dynokore.gst.transport.contract.api.DespatchApi
 import com.dynokore.gst.transport.contract.model.Acknowledgement
+import com.dynokore.gst.transport.contract.model.PackageOutcome
+import com.dynokore.gst.transport.contract.model.PackageOutcomeMembersInner
+import com.dynokore.gst.transport.contract.model.SubmitPackageRequest
 import com.dynokore.gst.transport.contract.model.SubmitPayloadRequest
 import com.dynokore.gst.transport.contract.model.TransportOutcomeReasonsInner
 import com.dynokore.gst.transport.domain.DocRef
@@ -22,22 +30,30 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
+import com.dynokore.gst.transport.application.PackageOutcome as SubmittedPackage
 import com.dynokore.gst.transport.contract.model.TransportOutcome as TransportOutcomeBody
 
 /**
  * The `despatch` operations of the transport contract (TPL-08): submitPayload, submitPackage and sendNetworkDocument.
- * `submitPayload` is implemented here (INV-T-4981); the other two answer 501 until the task named for each in
- * `operations.tsv` overrides its method: the generated interface's default is NOT_IMPLEMENTED.
+ * `submitPayload` (INV-T-4981) and `submitPackage` (INV-T-24970) are implemented here; `sendNetworkDocument` answers
+ * 501 until the task named for it in `operations.tsv` overrides its method: the generated interface's default is
+ * NOT_IMPLEMENTED.
  *
- * submitPayload (INV-Q-8339 D, INV-Q-8387; API-24, API-25): a machine-to-machine call, so no authorisation decision
+ * Both (INV-Q-8339 D, INV-Q-8387; API-24, API-25): a machine-to-machine call, so no authorisation decision
  * is asked and no entity set is read. The calling service is checked before this method runs, by the runtime's
  * `SyncEdgeCallerFilter` from the `x-sync-edge` of the contract (403 SRT-004, nothing stored); the workload credential
  * by `WorkloadTokenAuthenticationFilter` (401). Here only the tenant of the token is required: the request reads and
  * writes under it alone. A Doc UUID already recorded under another entity is 404 SRT-005.
+ *
+ * submitPackage (INV-REQ-424, INV-REQ-553) answers one outcome for every member. An invalid package is 400 SRT-001, a
+ * reused packageRef with other content 422 SRT-009 and a packageRef in flight 409 SRT-007. As for `submitPayload`, an
+ * entity with no adapter assigned and an adapter that cannot send are not the caller's refusals and are not mapped
+ * here. The use case commits its records before it sends, so no transaction wraps it.
  */
 @RestController
 open class DespatchController(
     private val submit: SubmitPayload,
+    private val packages: SubmitPackage,
     private val principals: ObjectProvider<EndUserPrincipalResolver>,
     private val scope: TenantScope,
     private val token: CallerToken,
@@ -63,6 +79,58 @@ open class DespatchController(
             }
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(body(doc, outcome, receivedAt))
     }
+
+    override fun submitPackage(
+        idempotencyKey: UUID,
+        submitPackageRequest: SubmitPackageRequest,
+    ): ResponseEntity<PackageOutcome> {
+        val principal = caller()
+        val tenant = principal.tenant ?: throw denied()
+        val ref = submitPackageRequest.packageRef
+        val members =
+            submitPackageRequest.members.map {
+                PackageMember(DocRef(it.docUuid, it.version), it.payload, it.sizeBytes.toLong())
+            }
+        val result =
+            scope.bind(tenant, principal.actor) {
+                refusingPackage {
+                    packages.submit(
+                        ref,
+                        EntityRef(submitPackageRequest.entityRef),
+                        submitPackageRequest.documentTypeCode,
+                        members,
+                    )
+                }
+            }
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(packageBody(ref, result))
+    }
+
+    private fun <T> refusingPackage(block: () -> T): T =
+        try {
+            block()
+        } catch (_: InvalidPackage) {
+            throw ApiRefusal(ClosedErrorCode.CONTRACT_VIOLATION)
+        } catch (_: DocUuidRecordedUnderOtherEntity) {
+            throw ApiRefusal(ClosedErrorCode.NOT_FOUND)
+        } catch (_: PackageRefReused) {
+            throw ApiRefusal(ClosedErrorCode.DIFFERENT_REQUEST)
+        } catch (_: PackageInFlight) {
+            throw ApiRefusal(ClosedErrorCode.IN_FLIGHT)
+        }
+
+    private fun packageBody(
+        ref: String,
+        result: SubmittedPackage,
+    ): PackageOutcome =
+        PackageOutcome(
+            packageRef = ref,
+            outcome = PackageOutcome.Outcome.valueOf(result.outcome.kind.name),
+            members = result.members.map { PackageOutcomeMembersInner(it.docUuid, it.version) },
+            reasons = (result.outcome as? TransportOutcome.Rejected)?.let { reasons(it) },
+        )
+
+    private fun reasons(rejected: TransportOutcome.Rejected): List<TransportOutcomeReasonsInner> =
+        rejected.reasons.map { TransportOutcomeReasonsInner(it.code, it.message, it.field) }
 
     private fun caller(): EndUserPrincipal =
         try {
@@ -98,7 +166,7 @@ open class DespatchController(
                     docUuid = doc.docUuid,
                     version = doc.version,
                     outcome = TransportOutcomeBody.Outcome.REJECTED,
-                    reasons = outcome.reasons.map { TransportOutcomeReasonsInner(it.code, it.message, it.field) },
+                    reasons = reasons(outcome),
                 )
             }
 

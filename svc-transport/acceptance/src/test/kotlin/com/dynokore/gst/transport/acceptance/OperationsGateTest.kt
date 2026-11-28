@@ -36,7 +36,7 @@ class OperationsGateTest {
         val cell: String,
     )
 
-    /** Parallel change (INV-Q-15626 A): six states, the last two after 18676 and after 24959 (handler live first). */
+    /** Parallel change (INV-Q-15626 A): seven states, the last three after 18676, 24959 and 24970 (handler live first). */
     private val state1 =
         GateState(
             done = "INV-T-4981\n",
@@ -75,7 +75,13 @@ class OperationsGateTest {
             stubSet = state5.stubSet,
             cell = "INV-T-12486",
         )
-    private val allStates = listOf(state1, state2, state3, state4, state5, state6)
+    private val state7 =
+        GateState(
+            done = "INV-T-4981\nINV-T-12486\nINV-T-4982\nINV-T-18675\nINV-T-18676\nINV-T-24970\n",
+            stubSet = state6.stubSet - "submitPackage",
+            cell = "INV-T-12486",
+        )
+    private val allStates = listOf(state1, state2, state3, state4, state5, state6, state7)
 
     /** Replaces the row setConnectionEntities by UNASSIGNED whatever its assignee is. */
     private fun unassignSetConnectionEntities(table: String): String =
@@ -162,6 +168,14 @@ class OperationsGateTest {
         run(table = tsv.replaceFirst("sendNetworkDocument\t", "SendNetworkDocument\t")).shouldNotBeEmpty()
         // the same id under the other kind is not allowed either
         run(table = tsv.replaceFirst("operation\tsubmitPackage", "channel\tsubmitPackage")).shouldNotBeEmpty()
+    }
+
+    @Test
+    fun `the row submitPackage set to UNASSIGNED is a finding`() {
+        val replaced = tsv.replaceFirst(Regex("submitPackage\t[^\t\r\n]*"), "submitPackage\tUNASSIGNED")
+        (replaced != tsv) shouldBe true
+        run(table = replaced) shouldContain
+            "operation submitPackage: UNASSIGNED is allowed only for the ids INV-Q-8045 names"
     }
 
     @Test

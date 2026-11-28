@@ -281,9 +281,10 @@ class CallerBoundaryTest {
                 answer.status shouldBe 403
                 answer.body shouldContain "SRT-004"
             }
-            // submission-svc is not refused: the operation answers what it answers (501 while INV-Q-8047 is open)
+            // submission-svc is not refused: submitPackage is built (INV-T-24970); sendNetworkDocument answers 501
+            // while INV-Q-8047 is open
             val allowed = r.post(path, body, "W-submission", user)
-            allowed.status shouldBe 501
+            allowed.status shouldBe if (path == PACKAGES) 202 else 501
             allowed.body shouldNotContain "SRT-004"
         }
     }

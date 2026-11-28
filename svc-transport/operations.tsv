@@ -1,6 +1,6 @@
 kind	id	task
 operation	submitPayload	INV-T-4981
-operation	submitPackage	UNASSIGNED
+operation	submitPackage	INV-T-24970
 operation	sendNetworkDocument	UNASSIGNED
 operation	receiveApNotification	INV-T-12486
 operation	rotateCredential	INV-T-18676

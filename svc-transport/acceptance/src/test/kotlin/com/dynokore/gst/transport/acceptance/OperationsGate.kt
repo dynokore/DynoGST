@@ -4,8 +4,8 @@ import org.yaml.snakeyaml.Yaml
 
 /**
  * The contract gate (INV-T-4981): `operations.tsv` lists every operationId and channel of the transport contract
- * with the task that implements it, or exactly `UNASSIGNED` for the three ids INV-Q-8045 names (submitPackage,
- * sendNetworkDocument and the scaffold channel).
+ * with the task that implements it, or exactly `UNASSIGNED` for those of the ids INV-Q-8045 names that no task
+ * implements yet (sendNetworkDocument and the scaffold channel).
  *
  * Deny by default: a contract item missing from the table, a table row naming no contract item, a duplicate row, a
  * task cell that is neither an `INV-T-<digits>` key nor exactly `UNASSIGNED` (so `unassigned` and `TBD` fail), and a
@@ -25,7 +25,6 @@ object OperationsGate {
      */
     private val MAY_BE_UNASSIGNED =
         setOf(
-            "operation" to "submitPackage",
             "operation" to "sendNetworkDocument",
             "channel" to "gst.transport.example-happened.v1",
         )

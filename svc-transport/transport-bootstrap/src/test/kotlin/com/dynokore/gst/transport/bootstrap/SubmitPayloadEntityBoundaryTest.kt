@@ -5,6 +5,7 @@ import com.dynokore.gst.transport.adapters.http.ApiRefusalAdvice
 import com.dynokore.gst.transport.adapters.http.DespatchController
 import com.dynokore.gst.transport.adapters.persistence.jooq.tables.AttemptEgress.Companion.ATTEMPT_EGRESS
 import com.dynokore.gst.transport.adapters.persistence.jooq.tables.SubmissionAttempt.Companion.SUBMISSION_ATTEMPT
+import com.dynokore.gst.transport.application.SubmitPackage
 import com.dynokore.gst.transport.contract.model.SubmitPayloadRequest
 import com.dynokore.gst.transport.contract.model.TransportOutcome
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipalResolver
@@ -49,6 +50,7 @@ class SubmitPayloadEntityBoundaryTest {
         val controller =
             DespatchController(
                 submit,
+                context.getBean(SubmitPackage::class.java),
                 provider.getBeanProvider(EndUserPrincipalResolver::class.java),
                 scope,
                 { authorization },
