@@ -31,6 +31,7 @@ class OverrideExceptionTest {
             row("r8", "MDM-001"),
             row("r9", "PAY-0060"),
             row("r10", "pay-006"),
+            row("r11", "MDM-003"),
         ).associateBy { it.exceptionId }
 
     private class Fixture(
@@ -187,7 +188,8 @@ class OverrideExceptionTest {
     }
 
     @Test
-    fun `INV-AC-21200 route table has exactly three rows by equality`() {
+    fun `INV-AC-21200 route table has exactly four rows by equality`() {
+        RouteTable.routeOf("MDM-003") shouldBe Route.PAYLOAD
         RouteTable.routeOf("PAY-006") shouldBe Route.PAYLOAD
         RouteTable.routeOf("PAY-011") shouldBe Route.PAYLOAD
         RouteTable.routeOf("PER-001") shouldBe Route.SUBMISSION
@@ -198,7 +200,30 @@ class OverrideExceptionTest {
             "",
             "PAY-017",
             "per-001",
+            "MDM-0030",
+            "mdm-003",
+            "MDM-002",
+            "MDM-004",
         ).forEach { RouteTable.routeOf(it) shouldBe null }
+    }
+
+    @Test
+    fun `INV-AC-26978 routeOf MDM-003 is PAYLOAD and its look-alikes stay unrouted`() {
+        RouteTable.routeOf("MDM-003") shouldBe Route.PAYLOAD
+        listOf("MDM-0030", "mdm-003", "MDM-002", "MDM-004").forEach { RouteTable.routeOf(it) shouldBe null }
+    }
+
+    @Test
+    fun `INV-AC-26978 an MDM-003 override reads latestVersion once and then overrides with MDM-003`() {
+        val f = fixture()
+        run(f, "r11") shouldBe OverrideOutcome.Overridden(at)
+        f.calls shouldBe
+            listOf(
+                "find(r11)",
+                "holds(t1,u1,ENT-1)",
+                "payload.latestVersion(d-r11)",
+                "payload.override(d-r11,7,MDM-003,client confirmed)",
+            )
     }
 
     @Test

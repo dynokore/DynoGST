@@ -26,7 +26,7 @@ class PreviewOverrideTest {
             row("per", "PER-001", doc = "", period = "2026-Q3"),
             // A docUuid on a period code, so only the route refuses it.
             row("perDoc", "PER-001", period = "2026-Q3"),
-            row("mdm", "MDM-003"),
+            row("rul", "RUL-007"),
             row("terminal", terminal),
             // A PAYLOAD route without catalogue texts, so only the texts refuse it.
             row("pay011", "PAY-011"),
@@ -40,7 +40,7 @@ class PreviewOverrideTest {
         ).associateBy { it.exceptionId }
 
     private val catalogue =
-        listOf("PAY-006", "PER-001", "MDM-003").associateWith {
+        listOf("PAY-006", "PER-001", "RUL-007").associateWith {
             ConsequenceText("transmits $it", "risk of $it")
         }
 
@@ -165,8 +165,8 @@ class PreviewOverrideTest {
     }
 
     @Test
-    fun `INV-AC-26585 MDM-003 without a route is NotPreviewable with no owner call`() {
-        assertRefusedWithoutOwnerCall("mdm", PreviewOutcome.NotPreviewable)
+    fun `INV-AC-26585 RUL-007 without a route is NotPreviewable with no owner call`() {
+        assertRefusedWithoutOwnerCall("rul", PreviewOutcome.NotPreviewable)
     }
 
     @Test
@@ -189,7 +189,7 @@ class PreviewOverrideTest {
 
     @Test
     fun `INV-AC-26585 a refused caller is Forbidden before any other lookup and with no owner call`() {
-        for (id in listOf("pay", "per", "mdm", "terminal", "noDoc")) {
+        for (id in listOf("pay", "per", "rul", "terminal", "noDoc")) {
             val f = fixture()
             preview(f, id, refused) shouldBe PreviewOutcome.Forbidden
             f.ownerCalls shouldBe emptyList()

@@ -6,6 +6,7 @@ enum class Route { PAYLOAD, SUBMISSION }
 object RouteTable {
     private val rows: Map<String, Route> =
         mapOf(
+            "MDM-003" to Route.PAYLOAD,
             "PAY-006" to Route.PAYLOAD,
             "PAY-011" to Route.PAYLOAD,
             "PER-001" to Route.SUBMISSION,
