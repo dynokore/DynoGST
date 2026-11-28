@@ -112,7 +112,8 @@ data class ReplayPage(
 )
 
 /**
- * The producer side of the replay (INV-T-3385): one per event type a producing service emits, implemented by that
+ * The producer side of the replay (INV-T-3385; a type without one is not listed by the ReplayCompleted, so a consumer
+ * ends that topic no-source): one per event type a producing service emits, implemented by that
  * service in its own task over its current authoritative state, never its outbox or the event log (both purged at the
  * same period). The library reads the requests, picks the sources of the types the requesting consumer's replay topic
  * carries, and writes their pages to that topic.
@@ -149,9 +150,11 @@ data class ReplayAnswer(
 )
 
 /**
- * A replay a consumer has requested and not yet completed (its ReplayCompleted not yet applied): at most one per
+ * A replay a consumer has requested and not yet closed (neither completed and its incidents closed, nor ended
+ * no-source): at most one per
  * (consumer, producer) pair (owner ruling INV-Q-3665). [topics] are the topics whose position the request moved to the
- * head; their 'rebuild required' incidents close when it completes.
+ * head; their 'rebuild required' incidents close when it completes. The incident of a topic the producer's marker does
+ * not cover stays open (INV-REQ-1205 b6).
  */
 data class PendingReplay(
     val replayId: UUID,

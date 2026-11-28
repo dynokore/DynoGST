@@ -6,6 +6,13 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [6.32.0] - 2026-11-28
+### Added
+- A replay of a topic with no state source ends **no-source** and is never completed (INV-T-29181, INV-AC-29177, INV-REQ-1205 b6). The responder's `ReplayCompleted` lists `sourcedEventTypes` (the replay topic's types, without ReplayCompleted, that have a `ReplayStateSource`, sorted, also when empty) through a new `JdbcOutboxWriter.appendCompleted` overload; `ReplayJson.readSourcedEventTypes` reads it strictly (an absent list lists nothing). `RebuildRequiredSink.noSource(RebuildRequiredNoSource)` is a new method with a default; `JdbcConsumerReplay.newestEndedNoSource(consumer, topic)` answers the retry rule.
+### Changed
+- `JdbcReplayIntake` judges, per pair, each moved topic its producer produces. An uncovered one ends the pair's row with `closed_at` set and `completed_at` null, with one ERROR line and one `noSource` call per topic in the marker's transaction. Only when, with the ending marker applied, the pair also has every answer its completion needs (for an 'every service' pair a marker from every source it has seen, INV-Q-3669), the closes of the covered topics that have no other catalogue producer are recorded in `consumer_replay_marker` (`close-pending:<producer>|<topic>`, then `close-sent:`) and sent after that transaction commits, at least once. A completed sibling does not wait for a no-source pair and closes and tells no topic that pair's producer produces. Live consumption is not held. No column, table or grant changes.
+- **Release order:** a marker without `sourcedEventTypes` (an earlier producer, or the five-argument `appendCompleted`) covers nothing. The producers a consumer asks replays from run this release or later before the consumer does; otherwise its replays end no-source.
+
 ## [6.31.0] - 2026-11-27
 ### Added
 - The tenant-wide entity is also allowed for one pair: the exact type `com.dynokore.gst.access.MessageRequested.v1` together with the exact event source `/gst/evidence-svc`, both by string equality, through the new `Envelope.allowsTenantWide(type, source)`, which the envelope, the reader (a record without `entityref`) and the outbox writer use. `allowsTenantWide(type)` and the five exact types are unchanged; the same type from any other source and every look-alike stay refused, and the platform tenant stays refused for the pair. The producer states the source, so this is not authentication of the sender (owner ruling, chat 2026-11-26, option A, breakdown tooling `oa1126a-gap.md`; INV-REQ-1162, INV-AC-29022, INV-T-29023).

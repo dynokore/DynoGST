@@ -50,7 +50,8 @@ class MultiProducerReplayIT {
             val intakes = kits.mapValues { (schema, kit) -> intake(harness, schema, kit.service) }
             // rules-svc is stopped: the other three answer, each only its own request.
             for (schema in listOf("access", "masterdata", "payload")) {
-                assertEquals(listOf(0L), answer(harness, kits.getValue(schema)).map { it.eventsReplayed }, schema)
+                val answers = answer(harness, kits.getValue(schema), emptySources(ARTEFACT))
+                assertEquals(listOf(0L), answers.map { it.eventsReplayed }, schema)
                 assertEquals(1, intakes.getValue(schema).pollOnce().applied, "$schema's marker")
             }
             intakes.values.forEach { it.pollOnce() }
@@ -58,7 +59,7 @@ class MultiProducerReplayIT {
             val completed = "select count(*) from evidence.consumer_replay where completed_at is not null"
             assertEquals(3L, harness.count(completed))
 
-            answer(harness, kits.getValue("rules"))
+            answer(harness, kits.getValue("rules"), emptySources(ARTEFACT))
             assertEquals(1, intakes.getValue("rules").pollOnce().applied)
             intakes.values.forEach { it.pollOnce() }
             assertEquals(listOf(replayId to topic), harness.closed.map { it.replayId to it.topic }, "closed once")
@@ -88,7 +89,7 @@ class MultiProducerReplayIT {
             // payload-svc replays doc at its current docsequence 3: applied, not STALE, and held again.
             harness.drain(harness.evidence.relay)
             val applied = mutableListOf<String>()
-            answer(harness, kits.getValue("payload"), listOf(PayloadStates(doc)))
+            answer(harness, kits.getValue("payload"), listOf(PayloadStates(doc)) + emptySources(ARTEFACT))
             val result = intake(harness, "payload", "payload-svc") { applied += it.type }.pollOnce()
             assertEquals(listOf(2, 0), listOf(result.applied, result.stale), "the state and the marker")
             assertEquals(listOf(TestCatalogue.PAYLOAD_READY), applied)
@@ -129,6 +130,10 @@ class MultiProducerReplayIT {
                 )
             }
         }
+    }
+
+    private companion object {
+        const val ARTEFACT = "com.dynokore.gst.platform.EvidenceArtefactRecorded.v1"
     }
 
     /** The other catalogue producers of [topic] (access-svc, masterdata-svc, rules-svc) and payload-svc, by schema. */

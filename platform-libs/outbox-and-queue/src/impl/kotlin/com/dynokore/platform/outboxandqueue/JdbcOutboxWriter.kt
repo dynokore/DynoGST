@@ -43,6 +43,7 @@ class JdbcOutboxWriter(
 ) : OutboxWriter {
     private val guard = EmissionGuard(catalogue, service)
     private val ids = UuidV7()
+    private val json = ReplayJson()
     private val schemaName = SqlIdentifier.require(schema, "schema")
     private val outbox: Table<*> = DSL.table(DSL.name(schemaName, OutboxSchema.OUTBOX))
     private val counter: Table<*> = DSL.table(DSL.name(schemaName, OutboxSchema.OUTBOX_SEQUENCE))
@@ -199,7 +200,9 @@ class JdbcOutboxWriter(
     /**
      * Writes the `ReplayCompleted` marker of [replayId] to the replay [topic] (INV-Q-3644), under the platform tenant
      * the caller's transaction has bound (INV-REQ-1226 b7): written last, in the transaction that commits the request
-     * as handled (INV-Q-3676).
+     * as handled (INV-Q-3676). This marker has no `sourcedEventTypes`, so it lists nothing: a consumer ends every
+     * topic it judges on it no-source. A producer that answers a replay names its sourced types with the overload
+     * below.
      */
     fun appendCompleted(
         topic: String,
@@ -207,8 +210,32 @@ class JdbcOutboxWriter(
         eventsReplayed: Long,
         correlation: CorrelationId,
         causation: CausationId,
+    ): Envelope = appendMarker(topic, replayId, json.writeCompleted(replayId, eventsReplayed), correlation, causation)
+
+    /**
+     * [appendCompleted] naming [sourcedEventTypes] (INV-API-3655): the types of the replay topic, without
+     * ReplayCompleted, for which this producer has a [ReplayStateSource]; written also when empty.
+     */
+    @Suppress("LongParameterList") // the marker's fields beside the two ids of the context; INV-Q-4629 (CS-50)
+    fun appendCompleted(
+        topic: String,
+        replayId: UUID,
+        eventsReplayed: Long,
+        sourcedEventTypes: List<String>,
+        correlation: CorrelationId,
+        causation: CausationId,
     ): Envelope {
-        val data = """{"replayId":"$replayId","eventsReplayed":$eventsReplayed}"""
+        val data = json.writeCompleted(replayId, eventsReplayed, sourcedEventTypes)
+        return appendMarker(topic, replayId, data, correlation, causation)
+    }
+
+    private fun appendMarker(
+        topic: String,
+        replayId: UUID,
+        data: String,
+        correlation: CorrelationId,
+        causation: CausationId,
+    ): Envelope {
         val marker = ReplayedState(ReplayProtocol.REPLAY_COMPLETED, data, EntityRef.PLATFORM, "replay/$replayId", null)
         return appendReplayed(topic, listOf(marker), TenantId.PLATFORM, correlation, causation).single()
     }

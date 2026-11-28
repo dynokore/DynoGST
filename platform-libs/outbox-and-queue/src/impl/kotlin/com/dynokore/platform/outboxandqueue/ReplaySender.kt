@@ -12,6 +12,15 @@ internal class ReplaySender(
     private val scope: TenantScope,
     private val pageSize: Int,
 ) {
+    /**
+     * The types of [replay]'s topic, without ReplayCompleted, that have a registered state source, sorted: what the
+     * marker lists as `sourcedEventTypes` (INV-API-3655), also when empty.
+     */
+    fun sourced(replay: ReplayTopic): List<String> =
+        replay.eventTypes
+            .filter { it != ReplayProtocol.REPLAY_COMPLETED && it in sourcesByType }
+            .sorted()
+
     /** The number of events written. */
     fun send(
         replay: ReplayTopic,

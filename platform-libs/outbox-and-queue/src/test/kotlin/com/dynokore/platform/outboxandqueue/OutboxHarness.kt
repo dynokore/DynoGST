@@ -18,9 +18,9 @@ import java.util.UUID
 class OutboxHarness(
     image: String,
     payloadDdl: String = "",
+    val catalogue: EventCatalogue = TestCatalogue.load(),
 ) : AutoCloseable {
     val fixture = OutboxPostgresFixture(image)
-    val catalogue: EventCatalogue = TestCatalogue.load()
 
     /** [catalogue] with no record topic: a platform topic then keeps the docsequence rule (INV-Q-3809). */
     val sequencedCatalogue: EventCatalogue =
@@ -54,6 +54,9 @@ class OutboxHarness(
     /** Every 'rebuild required' incident raised by a consumer built here (INV-REQ-1205 b6). */
     val rebuildIncidents: MutableList<RebuildRequiredIncident> = java.util.Collections.synchronizedList(mutableListOf())
     val closed: MutableList<RebuildRequiredClosed> = java.util.Collections.synchronizedList(mutableListOf())
+
+    /** Every no-source report of a replay intake built here (INV-REQ-1205 b6). */
+    val noSources: MutableList<RebuildRequiredNoSource> = java.util.Collections.synchronizedList(mutableListOf())
     val rebuildSink =
         object : RebuildRequiredSink {
             override fun raise(incident: RebuildRequiredIncident) {
@@ -62,6 +65,10 @@ class OutboxHarness(
 
             override fun close(closed: RebuildRequiredClosed) {
                 this@OutboxHarness.closed += closed
+            }
+
+            override fun noSource(report: RebuildRequiredNoSource) {
+                noSources += report
             }
         }
 
@@ -294,3 +301,19 @@ class OutboxHarness(
         """
     }
 }
+
+/** State sources of [types] that hold no state: a replay of them is covered and re-emits nothing (INV-REQ-1205 b6). */
+fun emptySources(vararg types: String): List<ReplayStateSource> =
+    types.map { type ->
+        object : ReplayStateSource {
+            override val eventType = type
+
+            override fun tenants() = emptyList<com.dynokore.platform.tenancykernel.TenantId>()
+
+            override fun page(
+                scope: ReplayScope?,
+                cursor: String?,
+                limit: Int,
+            ) = ReplayPage(emptyList(), null)
+        }
+    }

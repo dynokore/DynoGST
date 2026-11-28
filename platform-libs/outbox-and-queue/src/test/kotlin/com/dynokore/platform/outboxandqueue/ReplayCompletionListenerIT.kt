@@ -293,7 +293,7 @@ class ReplayCompletionListenerIT {
                 kit.scope,
                 kit.dsl,
                 kit.writer,
-                emptyList(),
+                emptySources(TestCatalogue.AUDIT_ENTRY_RECORDED),
                 harness.rebuildSink,
             )
         assertEquals(listOf(0L), responder.runOnce().map { it.eventsReplayed })

@@ -37,13 +37,34 @@ data class RebuildRequiredClosed(
 )
 
 /**
+ * The no-source end of a replay for one topic (INV-REQ-1205 b6): [producer]'s ReplayCompleted of [replayId] did not
+ * list every type of [topic] that the pair's replay topic carries, so the topic is not rebuilt. [missingTypes] are the
+ * carried types the marker did not list; empty when the replay topic carries no type of [topic] at all. The
+ * 'rebuild required' incident of [topic] stays open and the topic's unfilled data stays 'unable to determine'.
+ */
+data class RebuildRequiredNoSource(
+    val consumer: String,
+    val topic: String,
+    val replayId: java.util.UUID,
+    val producer: String,
+    val missingTypes: Set<String>,
+    val endedAt: Instant,
+)
+
+/**
  * Where a 'rebuild required' incident goes: the service raises the incident (INV-REQ-1165's alert path). [raise] is
  * called once when a consumer stops a topic, and again only after it has resumed and stopped once more; [close] once
- * per topic of a replay when that replay completes, and only then (at least once: after a crash before it is recorded
- * as sent it is called again).
+ * per topic of a replay when that replay completes, or, after a no-source end, per covered topic that end records a
+ * close for, and only then (at least once: after a crash before it is recorded as sent it is called again, so a
+ * receiver accepts a repeat). [noSource] is called once per topic a replay ends no-source for, inside the marker's
+ * transaction: when it throws, that transaction rolls back and the marker is delivered again until the consumer's
+ * retries are spent ([ConsumerRetryPolicy.maxAttempts], or [ConsumerRetryPolicy.infrastructureGiveUp] for
+ * infrastructure failures); the marker is then dead-lettered and the replay stays pending.
  */
 fun interface RebuildRequiredSink {
     fun raise(incident: RebuildRequiredIncident)
 
     fun close(closed: RebuildRequiredClosed) {}
+
+    fun noSource(report: RebuildRequiredNoSource) {}
 }

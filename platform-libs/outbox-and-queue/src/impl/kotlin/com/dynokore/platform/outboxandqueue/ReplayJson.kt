@@ -68,6 +68,38 @@ class ReplayJson(
             UUID.fromString(text(node, "replayId"))
         }
 
+    /**
+     * The `sourcedEventTypes` a ReplayCompleted lists (INV-API-3655); an absent property lists nothing. A property
+     * that is not an array of non-empty strings is a [ContractViolation].
+     */
+    fun readSourcedEventTypes(json: String): Set<String> =
+        guarded {
+            val listed = mapper.readTree(json).get("sourcedEventTypes") ?: return@guarded emptySet<String>()
+            require(listed.isArray) { "sourcedEventTypes is not an array" }
+            listed
+                .values()
+                .map { type ->
+                    require(type.isString && type.asString().isNotEmpty()) { "sourcedEventTypes holds a non-type" }
+                    type.asString()
+                }.toSet()
+        }
+
+    /** The ReplayCompleted payload; `sourcedEventTypes` is left out only when [sourcedEventTypes] is `null`. */
+    internal fun writeCompleted(
+        replayId: UUID,
+        eventsReplayed: Long,
+        sourcedEventTypes: List<String>? = null,
+    ): String {
+        val node = mapper.createObjectNode()
+        node.put("replayId", replayId.toString())
+        node.put("eventsReplayed", eventsReplayed)
+        sourcedEventTypes?.let { types ->
+            val array = node.putArray("sourcedEventTypes")
+            types.forEach { array.add(it) }
+        }
+        return mapper.writeValueAsString(node)
+    }
+
     private fun readScope(node: JsonNode): ReplayScope {
         val tenant =
             node

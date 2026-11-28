@@ -54,6 +54,39 @@ class JdbcConsumerReplay(
             .fetchOne(::pendingOf)
 
     /**
+     * The retry rule of a no-source end (INV-REQ-1205 b6): true when any row of the newest replay of [consumer] that
+     * moved [topic] ended no-source (closed and never completed). It is judged over every row of that replay, so it is
+     * also true for a topic that replay covered. Newest is by request time; replays requested at the same instant all
+     * count. False when no replay moved [topic].
+     */
+    fun newestEndedNoSource(
+        consumer: String,
+        topic: String,
+    ): Boolean {
+        val moved = CONSUMER.eq(consumer).and(TOPICS.contains(arrayOf(topic)))
+        val newest =
+            dsl
+                .select(REPLAY_ID)
+                .from(replays)
+                .where(moved)
+                .and(REQUESTED_AT.eq(dsl.select(DSL.max(REQUESTED_AT)).from(replays).where(moved)))
+                .fetch(REPLAY_ID)
+        return newest.isNotEmpty() &&
+            dsl.fetchExists(
+                dsl
+                    .selectOne()
+                    .from(replays)
+                    .where(
+                        CONSUMER
+                            .eq(consumer)
+                            .and(REPLAY_ID.`in`(newest))
+                            .and(CLOSED_AT.isNotNull)
+                            .and(COMPLETED_AT.isNull),
+                    ),
+            )
+    }
+
+    /**
      * True when [consumer]'s next position on [topic] (its committed offset plus one; 1 before any) is at or below the
      * topic's purge watermark: the consumer holds the topic in 'rebuild required' (INV-REQ-1205 b6).
      */
@@ -231,6 +264,7 @@ class JdbcConsumerReplay(
         val SCOPE = DSL.field(DSL.name("scope"), SQLDataType.CLOB)
         val TOPICS = DSL.field(DSL.name("topics"), SQLDataType.CLOB.array().notNull())
         val REQUESTED_AT = DSL.field(DSL.name("requested_at"), SQLDataType.TIMESTAMPWITHTIMEZONE.notNull())
+        val COMPLETED_AT = DSL.field(DSL.name("completed_at"), SQLDataType.TIMESTAMPWITHTIMEZONE)
         val CLOSED_AT = DSL.field(DSL.name("closed_at"), SQLDataType.TIMESTAMPWITHTIMEZONE)
     }
 }

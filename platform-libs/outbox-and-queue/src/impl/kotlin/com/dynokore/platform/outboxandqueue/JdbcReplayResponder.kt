@@ -20,6 +20,8 @@ import java.util.UUID
  *   service') is answered on the pair's replay topic: for each [ReplayStateSource] whose type that topic carries, the
  *   states within the scope (TENANT, ENTITY or PERIOD; a full sync: everything) are written page by page, each page
  *   in its own transaction bound to its tenant, with fresh event ids and the states' own `docsequence`;
+ * - the marker lists, as `sourcedEventTypes`, the types of that replay topic that have a source (also when none), so
+ *   the consumer never takes a topic without a source for a rebuilt one;
  * - last, in one transaction under the platform tenant, the request's inbox row, the position past it and the
  *   `ReplayCompleted` marker (replay id, events replayed) commit together, so the relay publishes the marker after
  *   every replayed event. A crash before that leaves the request unhandled: the next run reads it again and restarts
@@ -202,7 +204,15 @@ class JdbcReplayResponder
                     val count = sender.send(replay, request, correlation, causation)
                     val written =
                         finish(topic.topic, record, envelope) {
-                            writer.appendCompleted(replay.topic, request.replayId, count, correlation, causation)
+                            val sourced = sender.sourced(replay)
+                            writer.appendCompleted(
+                                replay.topic,
+                                request.replayId,
+                                count,
+                                sourced,
+                                correlation,
+                                causation,
+                            )
                         }
                     if (written) ReplayAnswer(request.replayId, topic.consumer, replay.topic, count) else null
                 }
