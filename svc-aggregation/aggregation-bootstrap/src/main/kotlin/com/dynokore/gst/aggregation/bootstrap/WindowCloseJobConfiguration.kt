@@ -13,6 +13,7 @@ import com.dynokore.gst.aggregation.application.OpenWindow
 import com.dynokore.gst.aggregation.application.PeriodBoundarySource
 import com.dynokore.gst.aggregation.application.ShortCodes
 import com.dynokore.gst.aggregation.application.WindowChangePublisher
+import com.dynokore.gst.aggregation.application.WindowMissedPublisher
 import com.dynokore.gst.aggregation.application.WindowRepository
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.outboxandqueue.OutboxWriter
@@ -54,7 +55,8 @@ import java.util.UUID
  * [JobRuntime] is registered; its body calls [CloseWindows] for the entity and the business date of the tick. Every
  * instance fires the tick from [WindowCloseSchedule]; ShedLock over the `shedlock` table of `V8__job_runtime.sql`
  * elects the leader and the `job_run` key makes one run per tick and entity. The service has no scheduler table of its
- * own. Until INV-T-16565 the [PeriodBoundarySource] knows no span, so every window is held and nothing closes.
+ * own. Each due part that the run could not close is published as MISSED in the transaction of the run. Until
+ * INV-T-16565 the [PeriodBoundarySource] knows no span, so every window is held and nothing closes.
  */
 @Configuration(proxyBeanMethods = false)
 class WindowCloseJobConfiguration {
@@ -85,7 +87,7 @@ class WindowCloseJobConfiguration {
         tenants: TenantContext,
         dsl: DSLContext,
         runner: TransactionRunner,
-    ): WindowChangePublisher = WindowChangedOutbox(outbox, tenants, JooqWindowStateVersions(dsl, runner))
+    ): WindowChangedOutbox = WindowChangedOutbox(outbox, tenants, JooqWindowStateVersions(dsl, runner))
 
     @Bean
     fun aggregateReadyPublisher(
@@ -116,6 +118,7 @@ class WindowCloseJobConfiguration {
         shortCodes: ShortCodes,
         aggregates: AggregateRepository,
         publisher: WindowChangePublisher,
+        missedPublisher: WindowMissedPublisher,
         handOn: HandOnAggregates,
     ): WindowCloseJob =
         WindowCloseJob(jobs, entities) { context ->
@@ -126,12 +129,14 @@ class WindowCloseJobConfiguration {
             // one transaction: the aggregates, the part rows and the outbox rows of the close commit together
             scope.bind(tenant, actor) {
                 scope.transactions.inTransaction {
-                    CloseWindows(
-                        OneEntity(windows, entity),
-                        periods,
-                        IntakeAggregate(shortCodes, aggregates),
-                        publisher,
-                    ).execute(date)
+                    val result =
+                        CloseWindows(
+                            OneEntity(windows, entity),
+                            periods,
+                            IntakeAggregate(shortCodes, aggregates),
+                            publisher,
+                        ).execute(date)
+                    result.missed.forEach(missedPublisher::missed)
                     // the aggregates of closed windows go to submission in the same transaction as their close
                     handOn.execute(entity)
                 }

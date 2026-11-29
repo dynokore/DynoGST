@@ -248,7 +248,7 @@ class WindowCloseJobBoundaryTest {
         }
 
     @Test
-    fun `INV-AC-15972 a window for which no span is known stays open and nothing is created or published`(
+    fun `INV-AC-15972 a window with no known span stays open, creates nothing and publishes only MISSED`(
         @TempDir dir: Path,
     ): Unit =
         run(dir, PeriodSpans.Unknown) { context, tenant, _ ->
@@ -257,7 +257,7 @@ class WindowCloseJobBoundaryTest {
             context.getBean(JobRuntime::class.java).fire(WindowCloseJob.NAME, at)
             jobRuns(tenant) shouldContainExactly listOf("SUCCEEDED")
             aggregates(tenant) shouldContainExactly emptyList()
-            events(tenant) shouldContainExactly emptyList()
+            events(tenant) shouldContainExactly listOf("MISSED:2022-04-03")
             query("select state from aggregation.aggregate_window where tenant_id = ?", tenant) { it.getString(1) }
                 .shouldContainExactly("OPEN")
         }

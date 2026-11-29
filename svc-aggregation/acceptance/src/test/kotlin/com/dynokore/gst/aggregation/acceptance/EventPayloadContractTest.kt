@@ -4,6 +4,7 @@ import com.dynokore.gst.aggregation.bootstrap.AggregationEvents
 import com.networknt.schema.SchemaRegistry
 import com.networknt.schema.SchemaRegistryConfig
 import com.networknt.schema.SpecificationVersion
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
@@ -100,6 +101,36 @@ class EventPayloadContractTest {
                 }
             }
         }
+
+    @Test
+    fun `INV-AC-27727 a MISSED payload conforms to the pinned schema and each look-alike value is refused`() {
+        val known =
+            """{"entityRef":"E-001","businessUnitRef":"BU-01","aggregateType":"POS","prescribedPeriod":"2026-Q1",
+            |"window":{"from":"2026-03-20","to":"2026-03-20"},"state":"MISSED","findingCode":"ING-027","stateVersion":1}
+            """.trimMargin()
+        val spanUnknown =
+            """{"entityRef":"E-001","businessUnitRef":"BU-01","aggregateType":"PCP","prescribedPeriod":"UNKNOWN-SPAN",
+            |"window":{"from":"2026-03-16","to":"2026-03-22"},"state":"MISSED","findingCode":"ING-027",
+            |"spanKnown":false,"stateVersion":1}
+            """.trimMargin()
+        listOf(known, spanUnknown).forEach { sample ->
+            errors("AggregateWindowChanged", sample).shouldBeEmpty()
+            listOf(
+                "state" to "missed",
+                "findingCode" to "ing-027",
+                // a code of the same catalogue, of another family
+                "findingCode" to "PER-019",
+                "aggregateType" to "pos",
+                "spanKnown" to "false",
+            ).forEach { (property, text) ->
+                val changed = mapper.readTree(sample) as tools.jackson.databind.node.ObjectNode
+                changed.put(property, text)
+                withClue("$property as the text $text in $sample") {
+                    errors("AggregateWindowChanged", changed.toString()).shouldNotBeEmpty()
+                }
+            }
+        }
+    }
 
     @Test
     fun `every sample belongs to a channel of the contract`() {
