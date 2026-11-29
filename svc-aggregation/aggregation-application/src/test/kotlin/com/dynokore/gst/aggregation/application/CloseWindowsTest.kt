@@ -168,7 +168,7 @@ class CloseWindowsTest {
         val f = Fixture(listOf(window(Cadence.DAILY, d(4, 7), AggregateType.POS)), PeriodSpans.Known(monthly))
         f.run.execute(d(4, 7))
         f.repo.rows.single().aggregate.let {
-            it.sourceKey shouldBe "window:ent-1:POS:2027-04-07:2027-04-07"
+            it.sourceKey shouldBe "window:bu-1:POS:D:2027-04-07:2027-04-07"
             it.sourceRevision shouldBe 1
         }
     }

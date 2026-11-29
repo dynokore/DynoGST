@@ -305,7 +305,7 @@ class IntakeReceiptDbTest {
 
             val keys = aggregateKeys()
             keys.size shouldBe 2
-            keys shouldContain "window-late:$ENTITY:STI:$DAY:$DAY:1"
+            keys shouldContain "window-late:BU-IR:STI:D:$DAY:$DAY:1"
             receiptsOf(tenant).sorted() shouldBe accepted
         }
     }

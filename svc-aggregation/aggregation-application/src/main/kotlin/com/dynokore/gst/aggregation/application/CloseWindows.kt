@@ -5,6 +5,7 @@ import com.dynokore.gst.aggregation.domain.SplitResult
 import com.dynokore.gst.aggregation.domain.WindowPart
 import com.dynokore.gst.aggregation.domain.WindowState
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /** What one closing run did: the parts it closed, the windows it held and the due parts it could not close. */
@@ -19,10 +20,14 @@ data class CloseResult(
  * before the tick is split at the prescribed periods; one aggregate is made per part, with the part dates as its
  * period. Only a part whose end is on or before the tick is due (a part ending on the tick is due) and is closed;
  * a part that ends after the tick gets no aggregate, no part row and no event, and stays open for a later tick.
- * The source key `window:<entityRef>:<aggregateType>:<partStart>:<partEnd>` at revision 1 makes a second firing of the
- * same tick replay: nothing is created twice, and a part left open by a failed run is closed and published by the
- * next. A window with no known span, or with a date no span covers, is held when its own end is on or before the
- * tick; a window that ends after the tick and has no usable spans is neither closed nor held. [CloseResult.missed]
+ * The source key `window:<businessUnitRef>:<aggregateType>:<L>:<partStart>:<partEnd>` at revision 1, with L the length
+ * of the window (D one day, W seven days, M otherwise), names the whole identity of the part (INV-REQ-434): a second
+ * firing of the same tick replays, so nothing is created twice, and a part left open by a failed run is closed and
+ * published by the next. An earlier release keyed `window:<entityRef>:<aggregateType>:<partStart>:<partEnd>`; an
+ * unfilled aggregate of the same business unit stored under that key is finished under it. The same holds for the
+ * prefixes `window-credit`, `window-late` and `window-late-credit`. A window with no known span, or with a date no
+ * span covers, is held when its own end is on or before the tick; a window that ends after the tick and has no usable
+ * spans is neither closed nor held. [CloseResult.missed]
  * lists each due part that this run could not close, and each window held for want of usable spans with a null part;
  * a later run lists it again while it stays unclosed.
  *
@@ -50,7 +55,9 @@ class CloseWindows(
                 }
                 continue
             }
-            val unclosed = parts.filter { it.end <= tick && !closePart(open, it, closed) }
+            // a part that an earlier run closed is complete: it makes no intake call
+            val unclosed =
+                parts.filter { it.end <= tick && !windows.isPartClosed(open, it) && !closePart(open, it, closed) }
             if (unclosed.isNotEmpty()) held += open
             missed += unclosed.map { MissedPart(open, it) }
         }
@@ -61,14 +68,14 @@ class CloseWindows(
     /**
      * Late transactions of a closed part whose aggregate is transmitted (INV-REQ-439): one supplementary aggregate per
      * part and kind, sales and credit note apart (INV-REQ-438). The source key ends in k, 1 plus the late
-     * supplementaries of the part that already hold transactions, so a second firing finds no late transaction and
-     * creates nothing, and a supplementary made but not yet filled by a failed run is replayed and filled by the next.
+     * supplementaries of the business unit's part that already hold transactions, so a second firing finds no late
+     * transaction and creates nothing, and a supplementary made but not yet filled by a failed run is replayed and
+     * filled by the next.
      */
     private fun lateSupplementaries() {
         for (late in windows.closedPartsWithLateTransactions()) {
             val open = late.window
             val part = late.part
-            val prefix = if (late.isCreditNote) "window-late-credit" else "window-late"
             val k = windows.lateSupplementaryCount(late) + 1
             val command =
                 IntakeCommand(
@@ -77,12 +84,12 @@ class CloseWindows(
                     aggregateType = open.aggregateType,
                     periodStart = part.start,
                     periodEnd = part.end,
-                    sourceKey = "$prefix:${open.entityRef}:${open.aggregateType}:${part.start}:${part.end}:$k",
+                    sourceKey = "${lateKeyPrefix(late)}$k",
                     sourceRevision = 1,
                     isCreditNote = late.isCreditNote,
                     isSupplementary = true,
                 )
-            when (val outcome = intake.execute(command)) {
+            when (val outcome = intake.execute(intake.finishingUnder(command, "${earlierLateKeyPrefix(late)}$k"))) {
                 is IntakeOutcome.Created -> windows.assignLate(late, outcome.aggregate.aggregateId)
                 is IntakeOutcome.Replayed -> windows.assignLate(late, outcome.aggregate.aggregateId)
                 else -> Unit
@@ -92,8 +99,8 @@ class CloseWindows(
 
     /**
      * The sales aggregate and, when the part holds refunds or returns, the credit-note aggregate of [part]; the part
-     * is closed (its change appended to [closed]) once both exist. False when one cannot be made now; a part that an
-     * earlier run closed changes nothing and is complete.
+     * is closed (its change appended to [closed]) once both exist. False when one cannot be made now. Called only for a
+     * part that was not closed.
      */
     private fun closePart(
         open: OpenWindow,
@@ -107,11 +114,11 @@ class CloseWindows(
                 aggregateType = open.aggregateType,
                 periodStart = part.start,
                 periodEnd = part.end,
-                sourceKey = "window:${open.entityRef}:${open.aggregateType}:${part.start}:${part.end}",
+                sourceKey = partKey(SALES, open, part),
                 sourceRevision = 1,
             )
         val aggregate =
-            when (val outcome = intake.execute(command)) {
+            when (val outcome = intake.execute(intake.finishingUnder(command, earlierPartKey(SALES, open, part)))) {
                 is IntakeOutcome.Created -> outcome.aggregate
 
                 // made by an earlier run that may have failed before closing or publishing: finish it below
@@ -147,7 +154,7 @@ class CloseWindows(
         open: OpenWindow,
         part: WindowPart,
     ): Credit {
-        if (windows.isPartClosed(open, part) || !windows.hasCreditNotes(open, part)) return Credit.None
+        if (!windows.hasCreditNotes(open, part)) return Credit.None
         val command =
             IntakeCommand(
                 entityRef = open.entityRef,
@@ -155,11 +162,12 @@ class CloseWindows(
                 aggregateType = open.aggregateType,
                 periodStart = part.start,
                 periodEnd = part.end,
-                sourceKey = "window-credit:${open.entityRef}:${open.aggregateType}:${part.start}:${part.end}",
+                sourceKey = partKey(CREDIT, open, part),
                 sourceRevision = 1,
                 isCreditNote = true,
             )
-        return when (val outcome = intake.execute(command)) {
+        val earlierKey = earlierPartKey(CREDIT, open, part)
+        return when (val outcome = intake.execute(intake.finishingUnder(command, earlierKey))) {
             is IntakeOutcome.Created -> Credit.Made(outcome.aggregate.aggregateId)
             is IntakeOutcome.Replayed -> Credit.Made(outcome.aggregate.aggregateId)
             else -> Credit.Refused
@@ -193,3 +201,35 @@ class CloseWindows(
             }
         }
 }
+
+private const val SALES = "window"
+private const val CREDIT = "window-credit"
+private const val DAYS_OF_A_WEEK = 7L
+
+/** The start of every key of the late supplementaries of [late] (its kind); the number k follows it. */
+fun lateKeyPrefix(late: LatePart): String = partKey(latePrefix(late), late.window, late.part) + ":"
+
+/** [lateKeyPrefix] as an earlier release built it: without a business unit, so it is shared between units. */
+fun earlierLateKeyPrefix(late: LatePart): String = earlierPartKey(latePrefix(late), late.window, late.part) + ":"
+
+private fun latePrefix(late: LatePart) = if (late.isCreditNote) "window-late-credit" else "window-late"
+
+private fun partKey(
+    prefix: String,
+    open: OpenWindow,
+    part: WindowPart,
+) = "$prefix:${open.businessUnitRef}:${open.aggregateType}:${lengthCode(open)}:${part.start}:${part.end}"
+
+private fun earlierPartKey(
+    prefix: String,
+    open: OpenWindow,
+    part: WindowPart,
+) = "$prefix:${open.entityRef}:${open.aggregateType}:${part.start}:${part.end}"
+
+/** Tells a one-day part of a longer window from the daily window of the same date. */
+private fun lengthCode(open: OpenWindow) =
+    when (ChronoUnit.DAYS.between(open.window.start, open.window.end) + 1) {
+        1L -> "D"
+        DAYS_OF_A_WEEK -> "W"
+        else -> "M"
+    }

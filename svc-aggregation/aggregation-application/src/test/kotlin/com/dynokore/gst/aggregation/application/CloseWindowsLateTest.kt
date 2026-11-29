@@ -124,7 +124,7 @@ class CloseWindowsLateTest {
             AggregateType.POS,
             day,
             day,
-            "window:ent-1:POS:$day:$day",
+            "window:bu-1:POS:D:$day:$day",
             1,
             1,
             "E",
@@ -151,7 +151,7 @@ class CloseWindowsLateTest {
         made.map { it.aggregate.documentNumber }.toSet().size shouldBe 2
         made.map { it.aggregate.sequence } shouldBe listOf(1L, 2L)
         made.map { it.aggregate.sourceKey } shouldBe
-            listOf("window-late:ent-1:POS:$day:$day:1", "window-late-credit:ent-1:POS:$day:$day:1")
+            listOf("window-late:bu-1:POS:D:$day:$day:1", "window-late-credit:bu-1:POS:D:$day:$day:1")
         made.all { it.aggregate.sourceRevision == 1L } shouldBe true
         f.windows.assigned.keys shouldBe made.map { it.aggregateId }.toSet()
     }
@@ -198,7 +198,7 @@ class CloseWindowsLateTest {
 
         f.repo.rows
             .map { it.aggregate.sourceKey }
-            .last() shouldBe "window-late:ent-1:POS:$day:$day:2"
+            .last() shouldBe "window-late:bu-1:POS:D:$day:$day:2"
         f.repo.rows.size shouldBe 3
     }
 
@@ -210,7 +210,7 @@ class CloseWindowsLateTest {
         f.windows.late[false] = 1
         // a failed run stored the aggregate and died before the assignment
         f.repo.store(
-            newOriginal().copy(sourceKey = "window-late:ent-1:POS:$day:$day:1", isSupplementary = true, sequence = 9),
+            newOriginal().copy(sourceKey = "window-late:bu-1:POS:D:$day:$day:1", isSupplementary = true, sequence = 9),
         )
 
         f.run.execute(tick)

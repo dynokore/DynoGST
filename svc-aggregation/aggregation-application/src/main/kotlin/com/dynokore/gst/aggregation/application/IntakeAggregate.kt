@@ -229,6 +229,22 @@ class IntakeAggregate(
         }
 
     /**
+     * [command] under [earlierKey], the key an earlier release built, when the aggregate stored under it at the
+     * command's revision is of the command's business unit and holds no line yet, so what that release left half done
+     * is finished. Otherwise [command] as it is: the earlier key does not name the business unit, and a filled
+     * aggregate takes no further transaction (INV-REQ-434).
+     */
+    fun finishingUnder(
+        command: IntakeCommand,
+        earlierKey: String,
+    ): IntakeCommand {
+        val stored = repository.findByIntakeKey(command.entityRef, earlierKey, command.sourceRevision)?.aggregate
+        val unfinished =
+            stored != null && stored.businessUnitRef == command.businessUnitRef && stored.lines.isEmpty()
+        return if (unfinished) command.copy(sourceKey = earlierKey) else command
+    }
+
+    /**
      * Higher revision over a recorded aggregate (INV-REQ-434 item 4). Neither transmitted nor handed on: the new
      * revision replaces it and keeps its number. Otherwise it is never amended; a supplementary aggregate with the next
      * sequence and a new number carries the per-code difference to the aggregates of the key that are not superseded;
@@ -392,9 +408,9 @@ class IntakeAggregate(
         return repo.place(command.entityRef, command.businessUnitRef, command.aggregateType, command.periodEnd, cadence)
     }
 
-    private fun validCode(code: String?): String? = code?.takeIf { CODE.matches(it) }
-
     private companion object {
         val CODE = Regex("^[A-Z0-9]{1,10}$")
+
+        fun validCode(code: String?): String? = code?.takeIf { CODE.matches(it) }
     }
 }

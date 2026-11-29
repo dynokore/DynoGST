@@ -218,7 +218,7 @@ class LateTransactionStoreTest {
         world(tenant) { w ->
             w.store(entity, "S0", day, "100.00", false, WindowState.OPEN)
             w.close.execute(tick)
-            val a = idOfKey(tenant, "window:$entity:POS:$day:$day")
+            val a = idOfKey(tenant, "window:BU-L:POS:D:$day:$day")
             transmit(tenant)
             w.store(entity, "L-S", day, "7.50", false, WindowState.CLOSED)
             w.store(entity, "L-C", day, "-2.25", true, WindowState.CLOSED)
@@ -232,8 +232,8 @@ class LateTransactionStoreTest {
             val sales = aggregateOf(tenant, "L-S")
             val credit = aggregateOf(tenant, "L-C")
             setOf(a, sales, credit).size shouldBe 3
-            sales shouldBe idOfKey(tenant, "window-late:$entity:POS:$day:$day:1")
-            credit shouldBe idOfKey(tenant, "window-late-credit:$entity:POS:$day:$day:1")
+            sales shouldBe idOfKey(tenant, "window-late:BU-L:POS:D:$day:$day:1")
+            credit shouldBe idOfKey(tenant, "window-late-credit:BU-L:POS:D:$day:$day:1")
             flags(sales) shouldBe listOf("true,false")
             flags(credit) shouldBe listOf("true,true")
             lineAmounts(sales) shouldBe listOf("7.50")
@@ -283,7 +283,7 @@ class LateTransactionStoreTest {
             w.close.execute(tick)
 
             aggregateCount(tenant) shouldBe count + 1
-            aggregateOf(tenant, "L-Q") shouldBe idOfKey(tenant, "window-late:$entity:POS:$dayQ:$dayQ:1")
+            aggregateOf(tenant, "L-Q") shouldBe idOfKey(tenant, "window-late:BU-L:POS:D:$dayQ:$dayQ:1")
         }
     }
 
@@ -300,8 +300,8 @@ class LateTransactionStoreTest {
             w.store(entity, "L-2", day, "2.00", false, WindowState.CLOSED)
             w.close.execute(tick)
 
-            aggregateOf(tenant, "L-1") shouldBe idOfKey(tenant, "window-late:$entity:POS:$day:$day:1")
-            aggregateOf(tenant, "L-2") shouldBe idOfKey(tenant, "window-late:$entity:POS:$day:$day:2")
+            aggregateOf(tenant, "L-1") shouldBe idOfKey(tenant, "window-late:BU-L:POS:D:$day:$day:1")
+            aggregateOf(tenant, "L-2") shouldBe idOfKey(tenant, "window-late:BU-L:POS:D:$day:$day:2")
             unassigned(tenant, "true") shouldBe 0
         }
     }

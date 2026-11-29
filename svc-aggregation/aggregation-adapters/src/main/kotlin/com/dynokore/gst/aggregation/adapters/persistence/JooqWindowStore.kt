@@ -9,6 +9,8 @@ import com.dynokore.gst.aggregation.application.LatePart
 import com.dynokore.gst.aggregation.application.OpenWindow
 import com.dynokore.gst.aggregation.application.Placement
 import com.dynokore.gst.aggregation.application.WindowRepository
+import com.dynokore.gst.aggregation.application.earlierLateKeyPrefix
+import com.dynokore.gst.aggregation.application.lateKeyPrefix
 import com.dynokore.gst.aggregation.domain.AggregateType
 import com.dynokore.gst.aggregation.domain.AggregationWindow
 import com.dynokore.gst.aggregation.domain.Cadence
@@ -267,11 +269,13 @@ class JooqWindowStore(
             isCreditNote = checkNotNull(row.get(AGGREGATE_TRANSACTION.CREDIT_NOTE)),
         )
 
-    /** The aggregates of the late source keys of the part and kind that hold at least one transaction. */
+    /**
+     * The aggregates of the business unit, under the late source keys of the part and kind (those of this release and
+     * of the earlier one), that hold at least one transaction.
+     */
     override fun lateSupplementaryCount(late: LatePart): Int =
         runner.inTransaction {
             val tenant = tenants.current().value
-            val prefix = lateKeyPrefix(late)
             dsl
                 .select(DSL.countDistinct(AGGREGATE_TRANSACTION.AGGREGATE_ID))
                 .from(AGGREGATE_TRANSACTION)
@@ -280,8 +284,12 @@ class JooqWindowStore(
                 .and(AGGREGATE.AGGREGATE_ID.eq(AGGREGATE_TRANSACTION.AGGREGATE_ID))
                 .where(AGGREGATE_TRANSACTION.TENANT_ID.eq(tenant))
                 .and(AGGREGATE.ENTITY_REF.eq(late.window.entityRef))
-                .and(AGGREGATE.SOURCE_KEY.startsWith(prefix))
-                .fetchOne()
+                .and(AGGREGATE.BUSINESS_UNIT_REF.eq(late.window.businessUnitRef))
+                .and(
+                    AGGREGATE.SOURCE_KEY
+                        .startsWith(lateKeyPrefix(late))
+                        .or(AGGREGATE.SOURCE_KEY.startsWith(earlierLateKeyPrefix(late))),
+                ).fetchOne()
                 ?.value1() ?: 0
         }
 
@@ -303,12 +311,6 @@ class JooqWindowStore(
                 .execute()
             dsl.storeLinesOf(tenant, aggregateId)
         }
-    }
-
-    private fun lateKeyPrefix(late: LatePart): String {
-        val kind = if (late.isCreditNote) "window-late-credit" else "window-late"
-        val w = late.window
-        return "$kind:${w.entityRef}:${w.aggregateType}:${late.part.start}:${late.part.end}:"
     }
 
     private fun lateTransactions(
