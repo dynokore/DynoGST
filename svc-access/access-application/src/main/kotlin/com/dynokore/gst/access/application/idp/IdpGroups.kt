@@ -246,18 +246,20 @@ class IdpGroupCollaborators(
 
 /**
  * `mapIdpGroup` (INV-REQ-892, INV-REQ-1263): stores the mapping (a repeat of the same group, role and scope returns
- * the original) and provisions the grants of the group's current members.
+ * the original) and provisions the grants of the group's current members. Every call that answers with a mapping
+ * records one audit entry of its own in the same transaction ([IdpMappingAudit], INV-AC-2589).
  */
 class MapIdpGroupUseCase private constructor(
     private val shared: IdpGroupCollaborators,
     private val reconciler: GroupGrantReconciler,
     private val catalogue: RoleCatalogue,
+    private val callAudit: IdpMappingAudit,
 ) {
     constructor(
         shared: IdpGroupCollaborators,
         grants: GrantRepository,
         effects: IdpProvisioningEffects,
-    ) : this(shared, GroupGrantReconciler(grants, effects), effects.catalogue)
+    ) : this(shared, GroupGrantReconciler(grants, effects), effects.catalogue, IdpMappingAudit(effects.audit))
 
     fun handle(command: MapIdpGroupCommand): MapIdpGroupOutcome {
         val role = Role.ofWire(command.roleWire)
@@ -293,8 +295,17 @@ class MapIdpGroupUseCase private constructor(
         command: MapIdpGroupCommand,
         wanted: IdpGroupMapping,
     ): MapIdpGroupOutcome {
+        val prior = shared.mappings.listActive().filter { it.idpGroup == wanted.idpGroup }
         val existing = shared.mappings.findActive(wanted.idpGroup, wanted.role, wanted.scope)
-        if (existing != null) return MapIdpGroupOutcome.Mapped(existing, repeated = true)
+        val mapping = existing ?: insertAndProvision(command, wanted)
+        callAudit.record(command, wanted, prior)
+        return MapIdpGroupOutcome.Mapped(mapping, repeated = existing != null)
+    }
+
+    private fun insertAndProvision(
+        command: MapIdpGroupCommand,
+        wanted: IdpGroupMapping,
+    ): IdpGroupMapping {
         val mapping =
             shared.mappings.insert(
                 wanted.idpGroup,
@@ -304,7 +315,7 @@ class MapIdpGroupUseCase private constructor(
                 wanted.validTo,
             )
         reconciler.reconcile(command.actor, command.tenant, mapping, shared.members.members(wanted.idpGroup))
-        return MapIdpGroupOutcome.Mapped(mapping, repeated = false)
+        return mapping
     }
 }
 

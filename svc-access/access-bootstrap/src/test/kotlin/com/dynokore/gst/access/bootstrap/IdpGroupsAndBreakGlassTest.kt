@@ -27,6 +27,7 @@ import com.dynokore.gst.access.domain.grant.Scope
 import com.dynokore.gst.access.domain.grant.TenantRef
 import com.dynokore.gst.access.domain.role.Role
 import com.dynokore.gst.access.domain.role.RoleCatalogue
+import com.dynokore.platform.auditlog.AuditWriteFailed
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.outboxandqueue.EnvelopeJson
 import com.dynokore.platform.productruntime.PlatformEventCatalogue
@@ -734,4 +735,191 @@ class OperatorRoleRefusalBoundaryTest {
             assertThat(byMapping.code).isEqualTo(ClosedErrorCode.ACCESS_DENIED)
             assertThat(byMapping.detail).isNotEqualTo(operatorDetail)
         }
+}
+
+private const val AUDIT_EVENT = "com.dynokore.gst.platform.AuditEntryRecorded.v1"
+private const val FORCED_FAILURE = "forced failure of the mapIdpGroup audit row"
+
+/** The column limit of `access.idp_group_mapping.idp_group`. */
+private const val GROUP_LIMIT = 128
+
+/**
+ * INV-AC-2589 (INV-T-29956): the audit entry `mapIdpGroup` records for the call, at the service boundary over a real
+ * PostgreSQL, written and refused by the database in the command transaction.
+ */
+class IdpGroupMappingAuditBoundaryTest {
+    private val tenant = TenantId(UUID.randomUUID())
+    private val admin = "user:tenant-admin"
+    private val directory = MovableDirectory()
+    private val json =
+        tools.jackson.databind.json.JsonMapper
+            .builder()
+            .build()
+
+    private fun run(block: (Env) -> Unit) {
+        BoundaryFixture
+            .runner()
+            .withBean(DirectoryGroupMembers::class.java, { directory })
+            .run { context ->
+                context.startupFailure?.let { throw it }
+                block(Env(context))
+            }
+    }
+
+    private inner class Env(
+        context: AssertableWebApplicationContext,
+    ) {
+        val tenants = context.getBean(TenantContext::class.java)
+        val idpApi = context.getBean(IdpGroupController::class.java)
+        val captured = context.getBean(CapturedEvents::class.java)
+
+        init {
+            Seeds.grant(context, tenant, SeedSpec(admin, Role.TENANT_ADMIN))
+            context
+                .getBean(StructureReplica::class.java)
+                .accept(
+                    OrganisationStructureChanged(
+                        tenant,
+                        "ENT-1",
+                        StructureChange.CREATED,
+                        BoundaryFixture.entityNode(),
+                    ),
+                )
+        }
+
+        fun map(
+            group: String,
+            role: String,
+            from: LocalDate? = null,
+            to: LocalDate? = null,
+        ) = tenants.bind(tenant, admin) {
+            idpApi.mapIdpGroup(UUID.randomUUID(), IdpGroupMappingRequest(group, role, "entity:ENT-1", from, to))
+        }
+
+        fun events(type: String) = captured.envelopes.filter { it.type == type }
+    }
+
+    @Test
+    fun `INV-AC-2589 mapIdpGroup records one entry of the call with the prior mappings of that group only`() =
+        run { env ->
+            directory.set("acme-audit", "IDN-AU1")
+            val from = LocalDate.now(ZoneOffset.UTC).minusDays(1)
+            val to = from.plusDays(30)
+            val first = env.map("acme-audit", "tax.operator", from = from, to = to).body!!
+            env.map("acme-other", "tax.operator")
+            env.captured.envelopes.clear()
+            env.map("acme-audit", "auditor")
+            val entries =
+                env.events(AUDIT_EVENT).map { json.readTree(it.dataJson) }.filter {
+                    it.path("action").asString() == "mapIdpGroup"
+                }
+            assertThat(entries).hasSize(1)
+            val entry = entries.single()
+            assertThat(entry.path("actor").asString()).isEqualTo(admin)
+            assertThat(entry.path("scope").asString()).isEqualTo("tenant:$tenant idpGroup:acme-audit")
+            assertThat(entry.path("reason").asString())
+                .isEqualTo("tenant:$tenant role:auditor scope:ENTITY:ENT-1 idpGroup:acme-audit")
+            val prior =
+                """{"mappings":[{"ref":"${first.mappingRef}","role":"tax.operator","scope":"ENTITY:ENT-1",""" +
+                    """"validFrom":"$from","validTo":"$to"}]}"""
+            assertThat(entry.path("priorState")).isEqualTo(json.readTree(prior))
+            // the per-grant entry of the member is recorded besides the entry of the call
+            assertThat(env.events(AUDIT_EVENT).filter { "\"idpGroupGrant\"" in it.dataJson }).hasSize(1)
+        }
+
+    @Test
+    fun `INV-AC-2589 a failed audit write of mapIdpGroup leaves no mapping and no entry`() =
+        run { env ->
+            val group = "acme-atomic"
+            failingMapAudit {
+                assertThatThrownBy { env.map(group, "tax.operator") }
+                    .isInstanceOf(AuditWriteFailed::class.java)
+                    .hasStackTraceContaining(FORCED_FAILURE)
+                assertThat(storedMappings(group)).isZero()
+                assertThat(storedMapAudits()).isEmpty()
+            }
+            // the control: without the trigger the same call commits both
+            assertThat(env.map(group, "tax.operator").statusCode.value()).isEqualTo(201)
+            assertThat(storedMappings(group)).isEqualTo(1)
+            assertThat(storedMapAudits()).hasSize(1)
+        }
+
+    @Test
+    fun `INV-AC-2589 a group name of 128 characters with a space, a quote and a backslash is audited`() =
+        run { env ->
+            val group = "acme \"tax\" \\ ".padEnd(GROUP_LIMIT, 'g')
+            assertThat(group).hasSize(GROUP_LIMIT).contains(" ", "\"", "\\")
+            val first = env.map(group, "tax.operator").body!!
+            assertThat(storedMapAudits()).hasSize(1)
+            env.map(group, "auditor")
+            val entries = storedMapAudits()
+            assertThat(entries).hasSize(2)
+            assertThat(entries.map { it.path("scope").asString() })
+                .containsOnly("tenant:$tenant idpGroup:$group")
+            assertThat(entries.last().path("reason").asString())
+                .isEqualTo("tenant:$tenant role:auditor scope:ENTITY:ENT-1 idpGroup:$group")
+            val prior = entries.last().path("priorState").path("mappings")
+            assertThat(prior.size()).isEqualTo(1)
+            assertThat(prior.get(0).path("ref").asString()).isEqualTo(first.mappingRef)
+            assertThat(prior.get(0).path("validTo").isNull).isTrue()
+        }
+
+    /** The stored `mapIdpGroup` audit entries of the test tenant, in the order written, read as the owner. */
+    private fun storedMapAudits() =
+        BoundaryFixture.asSuperuser { connection ->
+            connection
+                .prepareStatement(
+                    "select data::text from access.outbox where tenant_id = ? and type = ? " +
+                        "and data->>'action' = 'mapIdpGroup' order by seq",
+                ).use { statement ->
+                    statement.setObject(1, UUID.fromString(tenant.toString()))
+                    statement.setString(2, AUDIT_EVENT)
+                    statement.executeQuery().use { rows ->
+                        generateSequence { if (rows.next()) json.readTree(rows.getString(1)) else null }.toList()
+                    }
+                }
+        }
+
+    private fun storedMappings(group: String): Int =
+        BoundaryFixture.asSuperuser { connection ->
+            connection
+                .prepareStatement(
+                    "select count(*) from access.idp_group_mapping where tenant_id = ? and idp_group = ?",
+                ).use { statement ->
+                    statement.setObject(1, UUID.fromString(tenant.toString()))
+                    statement.setString(2, group)
+                    statement.executeQuery().use { rows ->
+                        check(rows.next())
+                        rows.getInt(1)
+                    }
+                }
+        }
+
+    /** Runs [block] while the database refuses the `mapIdpGroup` audit row of the test tenant, and no other row. */
+    private fun failingMapAudit(block: () -> Unit) {
+        val trigger = "t29956_" + UUID.randomUUID().toString().take(8)
+        try {
+            BoundaryFixture.asSuperuser { connection ->
+                connection.createStatement().use {
+                    it.execute(
+                        "create function access.${trigger}_fn() returns trigger language plpgsql as " +
+                            "\$\$ begin raise exception '$FORCED_FAILURE'; end \$\$",
+                    )
+                    it.execute(
+                        "create trigger $trigger before insert on access.outbox for each row " +
+                            "when (new.tenant_id = '$tenant' and new.type = '$AUDIT_EVENT' " +
+                            "and new.data->>'action' = 'mapIdpGroup') execute function access.${trigger}_fn()",
+                    )
+                }
+            }
+            block()
+        } finally {
+            BoundaryFixture.asSuperuser { connection ->
+                connection.createStatement().use {
+                    it.execute("drop trigger if exists $trigger on access.outbox")
+                    it.execute("drop function if exists access.${trigger}_fn()")
+                }
+            }
+        }
+    }
 }
