@@ -29,3 +29,6 @@ masterdata	diffIdentityTripleBundle	entity-config.manage
 masterdata	exportIdentityTriples	entity-config.manage
 service-runtime	rebuildConsumer	consumer.rebuild
 submission	checkSubmissionBoundary	submission.view-status
+aggregation	listAggregationIntake	submission.view-status
+canonical	listIngestedDocuments	submission.view-status
+canonical	releaseHeldDocument	held-document.release

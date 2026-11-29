@@ -73,7 +73,7 @@ probe row-width "operation-permissions.tsv: line 2 has 2 fields, expected 3" "v 
 probe no-data-row "operation-permissions.tsv: the table has no data row" "v = 'directory\toperationId\tpermission\n'"
 probe permission-not-in-catalogue "(c) permission 'adapter.nothing'" "t = t.replace('permission: adapter.failover\n', 'permission: adapter.nothing\n', 1); v = v.replace('adapter.failover\n', 'adapter.nothing\n', 1)"
 probe covered-directory-last-row-removed "service-runtime rebuildConsumer: (d) x-operation carries a permission and the operation has no row" "v = v.replace('service-runtime\trebuildConsumer\tconsumer.rebuild\n', '', 1)"
-probe row-uncovered-directory "aggregation: (f)" "v += 'aggregation\tlistAggregationIntake\tsubmission.view-status\n'"
+probe row-uncovered-directory "evidence: (f)" "v += 'evidence\tintakeCertificationReport\tsubmission.view-status\n'"
 
 # Machine route key cover of rule (d) (INV-AC-29610): the positive case is one machine-keyed operation without a table
 # row, added to the sandbox transport contract, with its machine row added to the sandbox route table.

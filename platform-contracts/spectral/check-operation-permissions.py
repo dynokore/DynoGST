@@ -43,7 +43,7 @@ METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 HEADER = ["directory", "operationId", "permission"]
 TABLE = Path("spectral") / "operation-permissions.tsv"
 CATALOGUE = Path("catalogue") / "role-permissions" / "role-permissions.yaml"
-COVERED = ("masterdata", "rules", "service-runtime", "submission", "tenancy", "transport")
+COVERED = ("aggregation", "canonical", "masterdata", "rules", "service-runtime", "submission", "tenancy", "transport")
 ROUTE_TABLE = Path("route-scopes") / "machine-route-keys.tsv"
 ROUTE_HEADER = ["method", "path_template", "permission", "permission_also", "decided_by"]
 

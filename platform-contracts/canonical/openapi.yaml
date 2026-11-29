@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: canonical API
-  version: 2.7.0
+  version: 2.8.0
   description: >-
     Contract-first source of truth for canonical (API-01, STK-44). The
     `canonical-contract` module generates its server interfaces and DTOs
@@ -429,8 +429,8 @@ paths:
       x-error-codes: []
       x-requirements: [INV-REQ-1315]
       x-operation:
+        kind: PERMISSION
         permission: held-document.release
-        role: tax.approver
         scope: entity
         precondition: The document is held with a MANUAL code (ING-017 or ING-024).
         reversibility: IRREVERSIBLE
