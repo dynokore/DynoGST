@@ -19,6 +19,7 @@ import com.dynokore.platform.serviceruntime.replica.OperationRoleMap
 import com.dynokore.platform.serviceruntime.replica.RoleGrant
 import com.dynokore.platform.serviceruntime.replica.RoleGrantState
 import com.dynokore.platform.tenancykernel.TenantId
+import com.dynokore.platform.tenancykernel.TransactionRunner
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -158,6 +159,8 @@ class PortfolioEntityListReadTest {
             Supplier { store },
             BeanDefinitionCustomizer { it.isPrimary = true },
         )
+        // the configuration wraps the store in a transaction; this pass-through runner runs the block as is
+        context.registerBean("transactions", TransactionRunner::class.java, Supplier { PortfolioListReadPassThrough })
         context.register(PortfolioConfiguration::class.java)
         context.refresh()
     }
@@ -234,4 +237,9 @@ class PortfolioEntityListReadTest {
         const val OTHER_KEY = "U-other-key"
         const val NO_GRANT = "U-no-grant"
     }
+}
+
+/** Runs each block as is: these cases wire the portfolio beans with no database and no tenant binding. */
+private object PortfolioListReadPassThrough : TransactionRunner {
+    override fun <T> inTransaction(block: () -> T): T = block()
 }

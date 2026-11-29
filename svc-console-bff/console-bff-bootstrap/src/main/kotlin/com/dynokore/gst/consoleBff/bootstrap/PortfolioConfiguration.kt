@@ -6,17 +6,22 @@ import com.dynokore.gst.consoleBff.application.authz.ReadPermissions
 import com.dynokore.gst.consoleBff.application.exceptions.EntityScope
 import com.dynokore.gst.consoleBff.application.portfolio.GetPortfolio
 import com.dynokore.gst.consoleBff.application.portfolio.PortfolioStore
+import com.dynokore.gst.consoleBff.application.portfolio.StoredFact
+import com.dynokore.gst.consoleBff.application.portfolio.StoredPeriod
+import com.dynokore.gst.consoleBff.application.portfolio.StoredReadiness
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.serviceruntime.replica.AuthorizationRequest
 import com.dynokore.platform.serviceruntime.replica.Principal
 import com.dynokore.platform.serviceruntime.replica.PrincipalKind
 import com.dynokore.platform.serviceruntime.resilience.Deadline
 import com.dynokore.platform.tenancykernel.TenantId
+import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 
 /**
  * The getPortfolio read (INV-REQ-904): the use case over the jOOQ read model and the replica scope, and its
@@ -27,7 +32,10 @@ import java.time.Duration
 @Configuration(proxyBeanMethods = false)
 class PortfolioConfiguration {
     @Bean
-    fun portfolioStore(dsl: DSLContext): PortfolioStore = JooqPortfolioStore(dsl)
+    fun portfolioStore(
+        dsl: DSLContext,
+        transactions: TransactionRunner,
+    ): PortfolioStore = transactional(JooqPortfolioStore(dsl), transactions)
 
     @Bean
     fun getPortfolio(
@@ -42,6 +50,28 @@ class PortfolioConfiguration {
 
     @Bean
     fun portfolioController(getPortfolio: GetPortfolio) = PortfolioController(getPortfolio)
+
+    /** Each store call runs in one transaction: the tenant binding is set on its connection (INV-REQ-854). */
+    private fun transactional(
+        store: PortfolioStore,
+        transactions: TransactionRunner,
+    ) = object : PortfolioStore {
+        override fun putPeriods(
+            tenantId: String,
+            rows: List<StoredPeriod>,
+        ) = transactions.inTransaction { store.putPeriods(tenantId, rows) }
+
+        override fun putReadiness(
+            tenantId: String,
+            row: StoredReadiness,
+            observedAt: Instant,
+        ): Boolean = transactions.inTransaction { store.putReadiness(tenantId, row, observedAt) }
+
+        override fun facts(
+            tenantId: String,
+            entityRefs: Set<String>,
+        ): List<StoredFact> = transactions.inTransaction { store.facts(tenantId, entityRefs) }
+    }
 
     companion object {
         /** The `maximum` of the getPortfolio limit parameter in the pinned contract (the generated validation too). */

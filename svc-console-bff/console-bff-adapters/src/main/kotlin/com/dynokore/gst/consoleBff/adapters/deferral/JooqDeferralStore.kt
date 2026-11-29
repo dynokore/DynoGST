@@ -6,6 +6,7 @@ import com.dynokore.gst.consoleBff.domain.deferral.Deferral
 import com.dynokore.gst.consoleBff.domain.deferral.DeferralKind
 import com.dynokore.gst.consoleBff.domain.deferral.DeferralState
 import com.dynokore.gst.consoleBff.domain.deferral.DeferralTarget
+import com.dynokore.platform.tenancykernel.TenantContext
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
@@ -21,6 +22,7 @@ import java.util.UUID
  */
 class JooqDeferralStore(
     private val dsl: DSLContext,
+    private val tenants: TenantContext,
 ) : DeferralStore {
     // The exact sub-select form of the platform predicate (INV-Q-4121); evaluated once per statement.
     // Built from jOOQ's typed name and function API, not a SQL string (the raw-SQL placement gate refuses strings).
@@ -31,7 +33,7 @@ class JooqDeferralStore(
     override fun deferIfAbsent(candidate: Deferral): Deferral {
         dsl
             .insertInto(DEFERRAL)
-            .set(DEFERRAL.TENANT_ID, boundTenant)
+            .set(DEFERRAL.TENANT_ID, tenants.current().value)
             .set(DEFERRAL.DEFERRAL_ID, candidate.deferralId)
             .set(DEFERRAL.ENTITY_REF, candidate.entityRef)
             .set(DEFERRAL.TARGET_KIND, candidate.target.kind.name)

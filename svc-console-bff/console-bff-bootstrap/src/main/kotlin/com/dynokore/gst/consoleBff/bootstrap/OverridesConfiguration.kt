@@ -3,9 +3,11 @@ package com.dynokore.gst.consoleBff.bootstrap
 import com.dynokore.gst.consoleBff.adapters.override.JooqOverrideTargets
 import com.dynokore.gst.consoleBff.adapters.override.ReplicaOverrideAuthority
 import com.dynokore.gst.consoleBff.application.override.OverrideException
+import com.dynokore.gst.consoleBff.application.override.OverrideTargets
 import com.dynokore.gst.consoleBff.application.override.PayloadOverrides
 import com.dynokore.gst.consoleBff.application.override.SubmissionOverrides
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
+import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -21,14 +23,18 @@ import java.time.Duration
 @Configuration(proxyBeanMethods = false)
 class OverridesConfiguration {
     @Bean
+    @Suppress("LongParameterList") // one parameter per collaborator of the use case
     fun overrideException(
         authorityReplica: AuthorityReplica,
         dsl: DSLContext,
+        transactions: TransactionRunner,
         clock: Clock,
         payload: PayloadOverrides,
         submission: SubmissionOverrides,
     ) = OverrideException(
-        JooqOverrideTargets(dsl),
+        OverrideTargets { exceptionId ->
+            transactions.inTransaction { JooqOverrideTargets(dsl).find(exceptionId) }
+        },
         ReplicaOverrideAuthority(authorityReplica, clock, Duration.ofSeconds(1)),
         payload,
         submission,

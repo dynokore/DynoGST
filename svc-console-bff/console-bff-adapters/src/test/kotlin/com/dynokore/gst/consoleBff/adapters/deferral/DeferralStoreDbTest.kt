@@ -8,6 +8,8 @@ import com.dynokore.gst.consoleBff.domain.deferral.Deferral
 import com.dynokore.gst.consoleBff.domain.deferral.DeferralKind
 import com.dynokore.gst.consoleBff.domain.deferral.DeferralState
 import com.dynokore.gst.consoleBff.domain.deferral.DeferralTarget
+import com.dynokore.platform.tenancykernel.TenantContext
+import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TenantRlsMigration
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
@@ -44,7 +46,7 @@ class DeferralStoreDbTest {
         ConsoleDb.connect(ConsoleDb.RUNTIME, ConsoleDb.RUNTIME_PASSWORD).use { c ->
             c.autoCommit = false
             if (tenant != null) SignedBindings.bind(c, tenant)
-            val result = block(JooqDeferralStore(DSL.using(c, SQLDialect.POSTGRES)), c)
+            val result = block(JooqDeferralStore(DSL.using(c, SQLDialect.POSTGRES), TenantStub(tenant)), c)
             c.commit()
             result
         }
@@ -275,7 +277,7 @@ class DeferralStoreDbTest {
         ConsoleDb.superuser().use { c ->
             c.autoCommit = false
             SignedBindings.bind(c, b)
-            val store = JooqDeferralStore(DSL.using(c, SQLDialect.POSTGRES))
+            val store = JooqDeferralStore(DSL.using(c, SQLDialect.POSTGRES), TenantStub(b))
             store.findDeferred("entity-1", rowA.target) shouldBe null
             store.undo("entity-1", rowA.deferralId) shouldBe null
             c.rollback()
@@ -337,7 +339,7 @@ class DeferralStoreDbTest {
             rows = c
             c.autoCommit = false
             SignedBindings.bind(c, tenant)
-            return JooqDeferralStore(DSL.using(c, SQLDialect.POSTGRES))
+            return JooqDeferralStore(DSL.using(c, SQLDialect.POSTGRES), TenantStub(tenant))
         }
 
         override fun rowCount(store: DeferralStore): Int =
@@ -358,4 +360,19 @@ class DeferralStoreDbTest {
         // The text PostgreSQL prints for the sub-select predicate; recorded from pg_policies (see the MR).
         const val PRINTED_PREDICATE = "(tenant_id = ( SELECT console_bff.bound_tenant() AS bound_tenant))"
     }
+}
+
+/** Fixed request tenant of a case; `null` binds nothing, so `current()` throws as the real bean does. */
+private class TenantStub(
+    private val tenant: UUID?,
+) : TenantContext {
+    override fun current(): TenantId = TenantId(checkNotNull(tenant) { "no tenant bound" })
+
+    override fun currentActor(): String? = null
+
+    override fun <T> bind(
+        tenant: TenantId,
+        actor: String,
+        block: () -> T,
+    ): T = error("not used")
 }

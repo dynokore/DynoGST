@@ -20,16 +20,12 @@ import java.util.UUID
  * The exception queue read over `console_bff.exception` with the due date of `console_bff.period_due_date` joined at
  * read time by (tenant, entity, period) and the deferral marker of `console_bff.deferral` matched by whole-key
  * equality (keyset pagination with a seek condition, never an offset). Isolation is the forced row level security of
- * the tables under the caller's signed tenant binding; the statement also names `e.tenant_id` (defence in depth,
- * NIST SP 800-53 AC-3). It reads stored rows only and writes nothing.
+ * the tables under the caller's signed tenant binding; the statement also names `exception.tenant_id` (defence in
+ * depth, NIST SP 800-53 AC-3). It reads stored rows only and writes nothing.
  */
 class JooqExceptionQueue(
     private val dsl: DSLContext,
 ) : ExceptionQueue {
-    private val e = EXCEPTION.`as`("e")
-    private val d = PERIOD_DUE_DATE.`as`("d")
-    private val f = DEFERRAL.`as`("f")
-
     @Suppress("LongParameterList") // port shape fixed by INV-T-21104
     override fun page(
         tenantId: String,
@@ -54,74 +50,81 @@ class JooqExceptionQueue(
         after: ExceptionSortKey?,
         limit: Int,
     ): Select<out Record> {
-        val covered = DSL.selectOne().from(f).where(deferralMatch())
+        val covered = DSL.selectOne().from(DEFERRAL).where(deferralMatch())
         return dsl
-            .select(e.fields().toList())
-            .select(d.DUE_DATE)
-            .from(e)
-            .leftJoin(d)
-            .on(d.TENANT_ID.eq(e.TENANT_ID))
-            .and(d.ENTITY_REF.eq(e.ENTITY_REF))
-            .and(d.PERIOD_REF.eq(e.PERIOD_REF))
-            .and(e.PERIOD_REF.ne(""))
-            .where(e.TENANT_ID.eq(tenant))
-            .and(e.ENTITY_REF.eq(DSL.any(*entityRefs.toTypedArray())))
-            .and(if (state == null) DSL.noCondition() else e.STATE.eq(state.name))
+            .select(EXCEPTION.fields().toList())
+            .select(PERIOD_DUE_DATE.DUE_DATE)
+            .from(EXCEPTION)
+            .leftJoin(PERIOD_DUE_DATE)
+            .on(PERIOD_DUE_DATE.TENANT_ID.eq(EXCEPTION.TENANT_ID))
+            .and(PERIOD_DUE_DATE.ENTITY_REF.eq(EXCEPTION.ENTITY_REF))
+            .and(PERIOD_DUE_DATE.PERIOD_REF.eq(EXCEPTION.PERIOD_REF))
+            .and(EXCEPTION.PERIOD_REF.ne(""))
+            .where(EXCEPTION.TENANT_ID.eq(tenant))
+            .and(EXCEPTION.ENTITY_REF.eq(DSL.any(*entityRefs.toTypedArray())))
+            .and(if (state == null) DSL.noCondition() else EXCEPTION.STATE.eq(state.name))
             .and(if (deferred) DSL.exists(covered) else DSL.notExists(covered))
             .and(if (after == null) DSL.noCondition() else seek(after))
-            .orderBy(d.DUE_DATE.asc().nullsLast(), e.RAISED_AT.asc(), e.EXCEPTION_ID.asc())
-            .limit(limit)
+            .orderBy(
+                PERIOD_DUE_DATE.DUE_DATE.asc().nullsLast(),
+                EXCEPTION.RAISED_AT.asc(),
+                EXCEPTION.EXCEPTION_ID.asc(),
+            ).limit(limit)
     }
 
     /** A deferral of the same tenant and entity, still DEFERRED, whose whole target key equals the row's. */
     private fun deferralMatch(): Condition =
-        f.TENANT_ID
-            .eq(e.TENANT_ID)
-            .and(f.ENTITY_REF.eq(e.ENTITY_REF))
-            .and(f.STATE.eq("DEFERRED"))
+        DEFERRAL.TENANT_ID
+            .eq(EXCEPTION.TENANT_ID)
+            .and(DEFERRAL.ENTITY_REF.eq(EXCEPTION.ENTITY_REF))
+            .and(DEFERRAL.STATE.eq("DEFERRED"))
             .and(
-                f.TARGET_KIND
+                DEFERRAL.TARGET_KIND
                     .eq("DOCUMENT")
-                    .and(f.TARGET_REF.eq(e.DOC_UUID))
+                    .and(DEFERRAL.TARGET_REF.eq(EXCEPTION.DOC_UUID))
                     .or(
-                        f.TARGET_KIND
+                        DEFERRAL.TARGET_KIND
                             .eq("GROUP")
-                            .and(f.TARGET_REF.eq(DSL.concat(e.REMEDIATION_OWNER, DSL.inline("/"), e.CODE))),
+                            .and(
+                                DEFERRAL.TARGET_REF.eq(
+                                    DSL.concat(EXCEPTION.REMEDIATION_OWNER, DSL.inline("/"), EXCEPTION.CODE),
+                                ),
+                            ),
                     ),
             )
 
     private fun seek(after: ExceptionSortKey): Condition {
         val rest =
             DSL
-                .row(e.RAISED_AT, e.EXCEPTION_ID)
+                .row(EXCEPTION.RAISED_AT, EXCEPTION.EXCEPTION_ID)
                 .gt(DSL.row(after.raisedAt.atOffset(ZoneOffset.UTC), UUID.fromString(after.exceptionId)))
         val due = after.dueDate
         return if (due == null) {
-            d.DUE_DATE.isNull.and(rest)
+            PERIOD_DUE_DATE.DUE_DATE.isNull.and(rest)
         } else {
-            d.DUE_DATE
+            PERIOD_DUE_DATE.DUE_DATE
                 .gt(due)
-                .or(d.DUE_DATE.isNull)
-                .or(d.DUE_DATE.eq(due).and(rest))
+                .or(PERIOD_DUE_DATE.DUE_DATE.isNull)
+                .or(PERIOD_DUE_DATE.DUE_DATE.eq(due).and(rest))
         }
     }
 
     private fun Record.toQueued() =
         QueuedException(
             ExceptionRow(
-                tenantId = req(e.TENANT_ID).toString(),
-                exceptionId = req(e.EXCEPTION_ID),
-                entityRef = req(e.ENTITY_REF),
-                docUuid = req(e.DOC_UUID),
-                code = req(e.CODE),
-                remediationOwner = req(e.REMEDIATION_OWNER),
-                disposition = req(e.DISPOSITION),
-                state = ItemState.valueOf(req(e.STATE)),
-                raisedAt = req(e.RAISED_AT).toInstant(),
-                periodRef = req(e.PERIOD_REF),
-                docsequence = req(e.DOCSEQUENCE),
+                tenantId = req(EXCEPTION.TENANT_ID).toString(),
+                exceptionId = req(EXCEPTION.EXCEPTION_ID),
+                entityRef = req(EXCEPTION.ENTITY_REF),
+                docUuid = req(EXCEPTION.DOC_UUID),
+                code = req(EXCEPTION.CODE),
+                remediationOwner = req(EXCEPTION.REMEDIATION_OWNER),
+                disposition = req(EXCEPTION.DISPOSITION),
+                state = ItemState.valueOf(req(EXCEPTION.STATE)),
+                raisedAt = req(EXCEPTION.RAISED_AT).toInstant(),
+                periodRef = req(EXCEPTION.PERIOD_REF),
+                docsequence = req(EXCEPTION.DOCSEQUENCE),
             ),
-            get(d.DUE_DATE),
+            get(PERIOD_DUE_DATE.DUE_DATE),
         )
 
     private fun <T : Any> Record.req(field: org.jooq.Field<T?>): T =
