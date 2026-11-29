@@ -73,7 +73,7 @@ class PintSgPayloadProjector(
                         literal?.takeIf { it == "POS" || it == "STI" },
                     ),
                 )
-            projection(result, pack.version)
+            projection(result, pack)
         }
     }
 
@@ -114,11 +114,15 @@ class PintSgPayloadProjector(
 
     private fun projection(
         result: BuildResult,
-        packVersion: String,
+        pack: ActivePackRead,
     ): Projection =
         when (result) {
             is BuildResult.Built -> {
-                Projection.Built(result.xml.toByteArray(Charsets.UTF_8), packVersion = packVersion)
+                Projection.Built(
+                    result.xml.toByteArray(Charsets.UTF_8),
+                    packVersion = pack.version,
+                    packContents = pack.contents,
+                )
             }
 
             is BuildResult.Refused -> {

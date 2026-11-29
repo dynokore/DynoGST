@@ -39,9 +39,11 @@ data class FamilyRequest(
 
 /** The result of projecting a canonical document: the payload bytes, or a blocking validation trace. */
 sealed interface Projection {
+    /** [packContents] is the contents text of the MDE pack read that [packVersion] names; null when none is named. */
     class Built(
         val bytes: ByteArray,
         val packVersion: String? = null,
+        val packContents: String? = null,
     ) : Projection
 
     /** [packVersion] is the version of the active MDE pack the projection read; null when it read none. */
