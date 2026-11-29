@@ -89,7 +89,7 @@ class AccessBreakGlassReporterTest {
             .withPropertyValues(*listOfNotNull(property?.let { "$URL_PROPERTY=$it" }).toTypedArray())
 
     private companion object {
-        const val URL_PROPERTY = "product-runtime.fallback.access-svc-url"
+        const val URL_PROPERTY = "service-runtime.peers.access-svc.base-url"
     }
 
     private val target = "GET /v1/entities/{entityRef}/periods/{periodRef}/readiness"

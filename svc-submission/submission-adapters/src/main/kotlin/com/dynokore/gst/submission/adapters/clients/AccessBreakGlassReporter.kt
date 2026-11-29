@@ -29,7 +29,7 @@ class BreakGlassReportFailedException(
  * as for every generated client of the service. The bean exists only when the property naming access-svc is set.
  */
 @Component
-@ConditionalOnProperty(prefix = "product-runtime.fallback", name = ["access-svc-url"])
+@ConditionalOnProperty(prefix = "service-runtime.peers.access-svc", name = ["base-url"])
 class AccessBreakGlassReporter(
     @Qualifier("internalRestClientBuilder") builder: RestClient.Builder,
     environment: Environment,
@@ -68,7 +68,7 @@ class AccessBreakGlassReporter(
     }
 
     private companion object {
-        const val URL_PROPERTY = "product-runtime.fallback.access-svc-url"
+        const val URL_PROPERTY = "service-runtime.peers.access-svc.base-url"
 
         /** `x-timeout` of `recordBreakGlassAction` in the access contract. */
         val READ_TIMEOUT: Duration = Duration.ofMillis(500)

@@ -72,7 +72,7 @@ class GateConfigurationTest {
         }
         SubmissionContext
             .offline(dir)
-            .withPropertyValues("product-runtime.fallback.access-svc-url=http://127.0.0.1:9")
+            .withPropertyValues("service-runtime.peers.access-svc.base-url=http://127.0.0.1:9")
             .run { context ->
                 context.startupFailure.shouldBeNull()
                 context.getBean(ReleaseDecisions::class.java).shouldBeInstanceOf<HttpReleaseDecisions>()

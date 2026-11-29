@@ -113,7 +113,7 @@ class GateConfiguration {
     ): FilingGateOverrides = FilingGateOverrides(request, approve, read, store, checks, audit)
 
     private companion object {
-        const val ACCESS_URL_PROPERTY = "product-runtime.fallback.access-svc-url"
+        const val ACCESS_URL_PROPERTY = "service-runtime.peers.access-svc.base-url"
 
         /** `x-timeout` of `decideOverrideRelease` in the access contract. */
         val DECISION_TIMEOUT: Duration = Duration.ofMillis(500)
