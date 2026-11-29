@@ -118,6 +118,56 @@ class MachineOperationsFilterTest {
         }
     }
 
+    private val heads = served.filter { it.method == "GET" }.map { it.copy(method = "HEAD") }
+
+    @Test
+    fun `INV-AC-29831 a HEAD request with no token is 401 and nothing is stored`(
+        @TempDir dir: Path,
+    ) {
+        serve(dir, ISSUER) { context, database ->
+            refused(context, database, heads.map { it to null }, 401, null)
+        }
+    }
+
+    @Test
+    fun `INV-AC-29831 a HEAD request with an end-user Authorization header is 401 and nothing is stored`(
+        @TempDir dir: Path,
+    ) {
+        serve(dir, ISSUER) { context, database ->
+            refused(context, database, heads.map { it to END_USER }, 401, null)
+        }
+    }
+
+    @Test
+    fun `INV-AC-29831 a HEAD request with a machine token of another scope is 403 and nothing is stored`(
+        @TempDir dir: Path,
+    ) {
+        serve(dir, ISSUER) { context, database ->
+            val calls =
+                heads.flatMap { operation ->
+                    (SCOPES - operation.scope).map { operation to "Bearer ${token(it)}" }
+                }
+            refused(context, database, calls, 403, null)
+        }
+    }
+
+    @Test
+    fun `INV-AC-29831 a HEAD request with a machine token of the scope of the operation is admitted`(
+        @TempDir dir: Path,
+    ) {
+        serve(dir, ISSUER) { context, _ ->
+            val problems =
+                heads.mapNotNull { operation ->
+                    val answer = send(context, operation, "Bearer ${token(operation.scope)}")
+                    val reached =
+                        answer.statusCode() !in NOT_ADMITTED &&
+                            (answer.statusCode() < SERVER_ERROR || answer.statusCode() == NOT_IMPLEMENTED)
+                    describe(operation, answer).takeUnless { reached }
+                }
+            problems.shouldBeEmpty()
+        }
+    }
+
     @Test
     fun `INV-AC-29694 with no configured issuer a valid token is 401 SRT-003 and nothing is stored`(
         @TempDir dir: Path,
@@ -133,14 +183,14 @@ class MachineOperationsFilterTest {
         database: Connection,
         calls: List<Pair<Served, String?>>,
         status: Int,
-        code: String,
+        code: String?,
     ) {
         val before = stored(database)
         before.isNotEmpty() shouldBe true
         val problems =
             calls.mapNotNull { (operation, authorization) ->
                 val answer = send(context, operation, authorization)
-                val good = answer.statusCode() == status && "\"$code\"" in answer.body()
+                val good = answer.statusCode() == status && (code == null || "\"$code\"" in answer.body())
                 describe(operation, answer).takeUnless { good }
             }
         problems.shouldBeEmpty()
