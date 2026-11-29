@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [14.2.0] - 2026-11-29
+### Changed
+- INV-T-29718 (INV-AC-29712, INV-REQ-827): wrong-typed JSON request values, accepted until now, are refused with 400 SRT-001. A servlet service reads request bodies with a strict copy of its `JsonMapper` (`StrictRequestJsonAutoConfiguration`): no number or boolean as a string, no string as a number or boolean, no fraction for an integer, no number as an enum; dates, date-times, URIs, UUIDs, byte arrays and enums only from an unpadded string (empty only for a byte array; a date-time needs `T`); a decimal marked `@JsonFormat(shape = STRING)` only from a plain decimal numeral string, any other decimal only from a number. The application's `JsonMapper` bean, outbound clients, event readers and stored data are not changed.
+
 ## [14.1.2] - 2026-11-28
 ### Changed
 - Version step only (G-DVS, INV-T-29181, INV-AC-29177): the published bytes change because the dependency `outbox-and-queue` steps to 6.32.0; no code change in this module.

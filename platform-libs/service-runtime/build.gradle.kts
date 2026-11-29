@@ -187,6 +187,10 @@ dependencies {
         add(config, libs.jakarta.servletApi)
         add(config, libs.springSecurity.oauth2Jose)
     }
+    // INV-T-29718: StrictRequestJsonAutoConfiguration names Spring Boot's server converter customizer; every servlet
+    // service has it through its web starter (the auto-configuration is guarded by @ConditionalOnClass; implTest gets it
+    // from spring-boot-starter-web). Version from the Spring Boot BOM.
+    add("implCompileOnly", "org.springframework.boot:spring-boot-http-converter")
     // INV-T-27821: RequestTooLargeAdvice reads the bean-validation violation; optional (the auto-configuration is guarded
     // by @ConditionalOnClass), the test runs a validator. Versions from the Spring Boot BOM.
     add("implCompileOnly", libs.jakarta.validationApi)
