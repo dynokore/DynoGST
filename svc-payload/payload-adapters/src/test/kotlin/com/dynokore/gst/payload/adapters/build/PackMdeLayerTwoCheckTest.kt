@@ -33,6 +33,9 @@ class PackMdeLayerTwoCheckTest {
 
     private fun pack(vararg rows: String) = """{"rows":[${rows.joinToString(",")}]}"""
 
+    /** A valid row with one more, unknown, member whose value is [extra]. */
+    private fun rowWithExtra(extra: String) = row().dropLast(1) + ""","extra":$extra}"""
+
     /** The bytes of a payload the projector builds, with [note] as the invoice note when it is not null. */
     private fun built(
         typeCode: String = "381",
@@ -191,6 +194,16 @@ class PackMdeLayerTwoCheckTest {
     fun `INV-AC-29976 a repeated JSON member is refused`() {
         shouldThrowAny { judge("""{"rows":[${row()}],"rows":[${row(term = "IBT-001")}]}""") }
             .message shouldContain "Duplicate"
+    }
+
+    @Test
+    fun `INV-AC-29976 a repeated JSON member inside an unknown member of a row is refused`() {
+        shouldThrowAny { judge(pack(rowWithExtra("""{"a":1,"a":2}"""))) }.message shouldContain "Duplicate"
+    }
+
+    @Test
+    fun `INV-AC-29976 member names that differ only in letter case are not a repeat`() {
+        judge(pack(rowWithExtra("""{"a":1,"A":2}"""))) shouldBe MdeResult.Complete
     }
 
     @Test
