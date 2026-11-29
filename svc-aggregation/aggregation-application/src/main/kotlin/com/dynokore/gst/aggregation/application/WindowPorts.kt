@@ -116,9 +116,12 @@ interface WindowRepository : ClosedPartAggregates {
     ) {}
 
     /**
-     * The closed parts whose sales aggregate has `transmitted_at` set and that hold transactions dated inside the part
-     * with no aggregate (they arrived after the part closed), one entry per part and kind (sales or credit note). A
-     * part whose aggregate is not transmitted is not listed (INV-REQ-439).
+     * The closed parts that hold transactions dated inside the part with no aggregate (they arrived after the part
+     * closed) and can be aggregated now, one entry per part and kind (sales or credit note), each with its
+     * [LateTarget] (INV-REQ-439). A part whose sales aggregate holds a line is listed, for both kinds, only once that
+     * aggregate has `transmitted_at` set. For a part whose sales aggregate holds no line, sales are listed only while
+     * that aggregate is not transmitted, not handed on and not superseded; refunds are listed once the credit-note
+     * aggregate the part names is transmitted, or at once when it names none.
      */
     fun closedPartsWithLateTransactions(): List<LatePart> = emptyList()
 
@@ -130,7 +133,9 @@ interface WindowRepository : ClosedPartAggregates {
 
     /**
      * Hands the unassigned late transactions of [late] (its kind only) to [aggregateId] and stores its lines, in one
-     * transaction. The transmitted aggregate, its lines and its transaction rows are never written.
+     * transaction. A transmitted aggregate, its lines and its transaction rows are never written. For
+     * [LateTarget.EmptySales], [aggregateId] is the target's: its row is locked in that transaction and nothing is
+     * written unless it still holds no line and is not transmitted, not handed on and not superseded.
      */
     fun assignLate(
         late: LatePart,
@@ -138,12 +143,27 @@ interface WindowRepository : ClosedPartAggregates {
     ) {}
 }
 
-/** A closed part of a transmitted aggregate that holds late transactions of one kind. */
+/** The one place the late transactions of a [LatePart] go (INV-REQ-439). */
+sealed interface LateTarget {
+    /** A new supplementary aggregate of the part and kind. */
+    data object Supplementary : LateTarget
+
+    /** The never-issued sales aggregate of the part, which holds no line: late sales fill it. */
+    data class EmptySales(
+        val aggregateId: UUID,
+    ) : LateTarget
+
+    /** The first credit-note aggregate of a part that names none: late refunds make it; it is not supplementary. */
+    data object FirstCreditNote : LateTarget
+}
+
+/** A closed part that holds late transactions of one kind. */
 data class LatePart(
     val window: OpenWindow,
     val part: WindowPart,
     /** True for the refunds and returns of the part, which are never netted with its sales (INV-REQ-438). */
     val isCreditNote: Boolean,
+    val target: LateTarget,
 )
 
 /** One state change of a window part, made by the closing run. */

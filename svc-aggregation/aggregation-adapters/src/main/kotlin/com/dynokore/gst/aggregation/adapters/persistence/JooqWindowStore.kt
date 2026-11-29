@@ -1,11 +1,13 @@
 package com.dynokore.gst.aggregation.adapters.persistence
 
 import com.dynokore.gst.aggregation.adapters.persistence.jooq.tables.Aggregate.Companion.AGGREGATE
+import com.dynokore.gst.aggregation.adapters.persistence.jooq.tables.AggregateLine.Companion.AGGREGATE_LINE
 import com.dynokore.gst.aggregation.adapters.persistence.jooq.tables.AggregateTransaction.Companion.AGGREGATE_TRANSACTION
 import com.dynokore.gst.aggregation.adapters.persistence.jooq.tables.AggregateWindow.Companion.AGGREGATE_WINDOW
 import com.dynokore.gst.aggregation.adapters.persistence.jooq.tables.AggregateWindowPart.Companion.AGGREGATE_WINDOW_PART
 import com.dynokore.gst.aggregation.adapters.persistence.jooq.tables.AggregateWindowPartLate.Companion.AGGREGATE_WINDOW_PART_LATE
 import com.dynokore.gst.aggregation.application.LatePart
+import com.dynokore.gst.aggregation.application.LateTarget
 import com.dynokore.gst.aggregation.application.OpenWindow
 import com.dynokore.gst.aggregation.application.Placement
 import com.dynokore.gst.aggregation.application.WindowRepository
@@ -214,8 +216,8 @@ class JooqWindowStore(
     }
 
     /**
-     * The closed parts whose sales aggregate is transmitted and that hold unassigned transactions dated inside the
-     * part, one row per part and kind. Read only: nothing of the transmitted aggregate is written (INV-REQ-439).
+     * The closed parts that hold unassigned transactions dated inside the part and have a target for them now, one row
+     * per part and kind (see [lateTargets]). Read only (INV-REQ-439).
      */
     override fun closedPartsWithLateTransactions(): List<LatePart> =
         runner.inTransaction {
@@ -235,6 +237,9 @@ class JooqWindowStore(
                 AGGREGATE_WINDOW_PART.PART_END,
                 AGGREGATE_WINDOW_PART.PERIOD_REF,
                 AGGREGATE_TRANSACTION.CREDIT_NOTE,
+                AGGREGATE_WINDOW_PART.AGGREGATE_ID,
+                AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID,
+                DSL.field(salesHasLine(tenant)).`as`(SALES_HAS_LINE),
             ).from(AGGREGATE_TRANSACTION)
             .join(AGGREGATE_WINDOW)
             .on(AGGREGATE_WINDOW.TENANT_ID.eq(AGGREGATE_TRANSACTION.TENANT_ID))
@@ -254,7 +259,7 @@ class JooqWindowStore(
             .and(AGGREGATE.AGGREGATE_ID.eq(AGGREGATE_WINDOW_PART.AGGREGATE_ID))
             .where(AGGREGATE_TRANSACTION.TENANT_ID.eq(tenant))
             .and(AGGREGATE_TRANSACTION.AGGREGATE_ID.isNull)
-            .and(AGGREGATE.TRANSMITTED_AT.isNotNull)
+            .and(lateTargets(tenant))
             .and(notReplaced(tenant))
             .orderBy(
                 AGGREGATE_WINDOW_PART.PART_START,
@@ -282,6 +287,7 @@ class JooqWindowStore(
                     checkNotNull(row.get(AGGREGATE_WINDOW_PART.PERIOD_REF)),
                 ),
             isCreditNote = checkNotNull(row.get(AGGREGATE_TRANSACTION.CREDIT_NOTE)),
+            target = targetOf(row),
         )
 
     /**
@@ -311,7 +317,8 @@ class JooqWindowStore(
     /**
      * Sets `aggregate_id` of the unassigned transactions of the part and kind to [aggregateId] and stores the lines
      * of that aggregate, in one transaction. Only `aggregate_transaction.aggregate_id` of rows with a null value and
-     * the new aggregate's own lines are written; the transmitted aggregate is not touched.
+     * that aggregate's own lines are written; a transmitted aggregate is not touched. The sales aggregate of a
+     * [LateTarget.EmptySales] is written only when [lockEmptySales] still allows it.
      */
     override fun assignLate(
         late: LatePart,
@@ -319,6 +326,11 @@ class JooqWindowStore(
     ) {
         runner.inTransaction {
             val tenant = tenants.current().value
+            val target = late.target
+            if (target is LateTarget.EmptySales) {
+                require(target.aggregateId == aggregateId) { "late sales fill the aggregate their target names" }
+                if (!dsl.lockEmptySales(tenant, aggregateId)) return@inTransaction
+            }
             dsl
                 .update(AGGREGATE_TRANSACTION)
                 .set(AGGREGATE_TRANSACTION.AGGREGATE_ID, aggregateId)
@@ -403,4 +415,100 @@ class JooqWindowStore(
                 .onConflictDoNothing()
                 .execute() == 1
         }
+}
+
+/** The column of the late listing that says whether the sales aggregate of the part holds a line. */
+private const val SALES_HAS_LINE = "sales_has_line"
+
+/**
+ * Which late rows have a target, over the sales aggregate of the part (the joined row). One that holds a line: both
+ * kinds once it is transmitted. One that holds no line: sales while it can still be filled; refunds once the
+ * credit-note aggregate the part names is transmitted, or when the part names none.
+ */
+private fun lateTargets(tenant: UUID): Condition {
+    val hasLine = salesHasLine(tenant)
+    val transmitted = hasLine.and(AGGREGATE.TRANSMITTED_AT.isNotNull)
+    val fill =
+        AGGREGATE_TRANSACTION.CREDIT_NOTE
+            .eq(false)
+            .and(DSL.not(hasLine))
+            .and(neverIssued())
+    val refunds =
+        AGGREGATE_TRANSACTION.CREDIT_NOTE
+            .eq(true)
+            .and(DSL.not(hasLine))
+            .and(AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID.isNull.or(creditNoteTransmitted(tenant)))
+    return transmitted.or(fill).or(refunds)
+}
+
+private fun salesHasLine(tenant: UUID): Condition =
+    DSL.exists(
+        DSL
+            .selectOne()
+            .from(AGGREGATE_LINE)
+            .where(AGGREGATE_LINE.TENANT_ID.eq(tenant))
+            .and(AGGREGATE_LINE.AGGREGATE_ID.eq(AGGREGATE.AGGREGATE_ID)),
+    )
+
+/** Not transmitted, not handed on and not superseded. */
+private fun neverIssued(): Condition =
+    AGGREGATE.TRANSMITTED_AT.isNull
+        .and(AGGREGATE.HANDED_ON_AT.isNull)
+        .and(AGGREGATE.SUPERSEDED_BY.isNull)
+
+/**
+ * The credit-note aggregate the part names is transmitted. The sub-select is uncorrelated and names the table without
+ * an alias: the tenant guard of the service refuses a table name that the generated schema does not hold.
+ */
+private fun creditNoteTransmitted(tenant: UUID): Condition =
+    AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID.`in`(
+        DSL
+            .select(AGGREGATE.AGGREGATE_ID)
+            .from(AGGREGATE)
+            .where(AGGREGATE.TENANT_ID.eq(tenant))
+            .and(AGGREGATE.TRANSMITTED_AT.isNotNull),
+    )
+
+private fun targetOf(row: Record): LateTarget =
+    when {
+        checkNotNull(row.get(SALES_HAS_LINE, Boolean::class.java)) -> {
+            LateTarget.Supplementary
+        }
+
+        !checkNotNull(row.get(AGGREGATE_TRANSACTION.CREDIT_NOTE)) -> {
+            LateTarget.EmptySales(checkNotNull(row.get(AGGREGATE_WINDOW_PART.AGGREGATE_ID)))
+        }
+
+        row.get(AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID) == null -> {
+            LateTarget.FirstCreditNote
+        }
+
+        else -> {
+            LateTarget.Supplementary
+        }
+    }
+
+/**
+ * Locks the row of [aggregateId] until the transaction ends; true when it is never issued and holds no line. The
+ * lines are read by a second statement, so lines committed while this one waited for the lock are seen.
+ */
+private fun DSLContext.lockEmptySales(
+    tenant: UUID,
+    aggregateId: UUID,
+): Boolean {
+    val locked =
+        select(AGGREGATE.AGGREGATE_ID)
+            .from(AGGREGATE)
+            .where(AGGREGATE.TENANT_ID.eq(tenant))
+            .and(AGGREGATE.AGGREGATE_ID.eq(aggregateId))
+            .and(neverIssued())
+            .forUpdate()
+            .fetchOne() != null
+    return locked &&
+        !fetchExists(
+            selectOne()
+                .from(AGGREGATE_LINE)
+                .where(AGGREGATE_LINE.TENANT_ID.eq(tenant))
+                .and(AGGREGATE_LINE.AGGREGATE_ID.eq(aggregateId)),
+        )
 }

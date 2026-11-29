@@ -155,7 +155,7 @@ class CloseWindowsBusinessUnitTest {
             parts.filter { it.value in transmitted }.keys.flatMap { (window, part) ->
                 listOf(false, true)
                     .filter { unassigned(window, part, it).isNotEmpty() }
-                    .map { LatePart(window, part, it) }
+                    .map { LatePart(window, part, it, LateTarget.Supplementary) }
             }
 
         /** The filled late supplementaries of the unit, under the keys of this release and of the one before. */

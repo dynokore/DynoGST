@@ -88,7 +88,7 @@ class CloseWindowsLateTest {
                 listOf(false, true)
                     .filter {
                         late.getValue(it) > 0
-                    }.map { LatePart(window, part, it) }
+                    }.map { LatePart(window, part, it, LateTarget.Supplementary) }
             }
 
         override fun lateSupplementaryCount(late: LatePart) =
@@ -229,5 +229,128 @@ class CloseWindowsLateTest {
         f.windows.late[false] = 1
         f.run.execute(tick)
         f.repo.rows[0].aggregate shouldBe a.aggregate
+    }
+
+    /** The fake with the listing given by the test, to run the targets of a part whose sales aggregate has no line. */
+    private class Listed(
+        inner: Windows,
+        vararg listed: LatePart,
+    ) : WindowRepository by inner {
+        private val pending = listed.toMutableList()
+        val assigned = mutableListOf<Pair<LatePart, UUID>>()
+        val creditNotes = mutableListOf<UUID>()
+
+        override fun closedPartsWithLateTransactions() = pending.toList()
+
+        override fun hasCreditNotes(
+            window: OpenWindow,
+            part: WindowPart,
+        ) = pending.any { it.isCreditNote }
+
+        override fun closeCreditNotes(
+            window: OpenWindow,
+            part: WindowPart,
+            aggregateId: UUID,
+        ) {
+            creditNotes += aggregateId
+            pending.removeAll { it.isCreditNote }
+        }
+
+        override fun assignLate(
+            late: LatePart,
+            aggregateId: UUID,
+        ) {
+            assigned += late to aggregateId
+            pending -= late
+        }
+    }
+
+    private class SwitchableCodes : ShortCodes {
+        var usable = true
+
+        override fun entityCode(entityRef: String) = "E".takeIf { usable }
+
+        override fun businessUnitCode(businessUnitRef: String) = "B"
+    }
+
+    private fun run(
+        repo: AggregateRepo,
+        listed: Listed,
+        codes: ShortCodes = Codes(),
+    ) = CloseWindows(listed, { _, _, _ -> PeriodSpans.Unknown }, IntakeAggregate(codes, repo)) { }.execute(tick)
+
+    private val creditKey = "window-credit:bu-1:POS:D:$day:$day"
+
+    private fun firstCreditNote() = LatePart(window, part, true, LateTarget.FirstCreditNote)
+
+    @Test
+    fun `INV-AC-29881 late sales fill the empty sales aggregate with no new aggregate and no number drawn`() {
+        val f = fixture()
+        val sales = f.original()
+        val late = LatePart(window, part, false, LateTarget.EmptySales(sales.aggregateId))
+        val listed = Listed(f.windows, late)
+
+        run(f.repo, listed)
+        run(f.repo, listed)
+
+        listed.assigned shouldBe listOf(late to sales.aggregateId)
+        listed.creditNotes shouldBe emptyList()
+        f.repo.rows shouldBe listOf(sales)
+        f.repo.nextSequence() shouldBe 1L
+    }
+
+    @Test
+    fun `INV-AC-29881 late refunds of a part with no credit note make its first one, not supplementary`() {
+        val f = fixture()
+        f.original()
+        val listed = Listed(f.windows, firstCreditNote())
+
+        run(f.repo, listed)
+        run(f.repo, listed)
+
+        f.repo.rows.size shouldBe 2
+        val made = f.repo.rows[1]
+        made.aggregate.sourceKey shouldBe creditKey
+        made.aggregate.sourceRevision shouldBe 1L
+        made.aggregate.isSupplementary shouldBe false
+        made.aggregate.isCreditNote shouldBe true
+        listed.creditNotes shouldBe listOf(made.aggregateId)
+        listed.assigned shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-29881 a first credit note left unfinished under the earlier key is reused`() {
+        val f = fixture()
+        f.original()
+        val earlier =
+            f.repo.store(
+                newOriginal().copy(sourceKey = "window-credit:ent-1:POS:$day:$day", isCreditNote = true, sequence = 9),
+            )
+        val listed = Listed(f.windows, firstCreditNote())
+
+        run(f.repo, listed)
+
+        f.repo.rows.size shouldBe 2
+        listed.creditNotes shouldBe listOf(earlier.aggregateId)
+    }
+
+    @Test
+    fun `INV-AC-29881 a first credit note that cannot be made changes nothing and a later run makes it`() {
+        val f = fixture()
+        val sales = f.original()
+        val codes = SwitchableCodes().apply { usable = false }
+        val listed = Listed(f.windows, firstCreditNote())
+
+        run(f.repo, listed, codes)
+
+        f.repo.rows shouldBe listOf(sales)
+        listed.creditNotes shouldBe emptyList()
+        listed.assigned shouldBe emptyList()
+
+        codes.usable = true
+        run(f.repo, listed, codes)
+
+        f.repo.rows.size shouldBe 2
+        listed.creditNotes shouldBe listOf(f.repo.rows[1].aggregateId)
     }
 }

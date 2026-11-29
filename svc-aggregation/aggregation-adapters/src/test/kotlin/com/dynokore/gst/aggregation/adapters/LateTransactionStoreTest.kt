@@ -9,6 +9,7 @@ import com.dynokore.gst.aggregation.adapters.persistence.JooqWindowStore
 import com.dynokore.gst.aggregation.application.CloseWindows
 import com.dynokore.gst.aggregation.application.DatedTransaction
 import com.dynokore.gst.aggregation.application.IntakeAggregate
+import com.dynokore.gst.aggregation.application.LateTarget
 import com.dynokore.gst.aggregation.application.PeriodSpans
 import com.dynokore.gst.aggregation.application.PlacedTransaction
 import com.dynokore.gst.aggregation.application.Placement
@@ -331,6 +332,25 @@ class LateTransactionStoreTest {
                 "select count(*)::text from aggregation.aggregate " +
                     "where tenant_id = '$other' and source_key like 'window-late%'",
             ) shouldBe listOf("0")
+        }
+    }
+
+    @Test
+    fun `INV-AC-29881 a part whose sales aggregate has a line lists nothing before it is transmitted`() {
+        val tenant = UUID.randomUUID()
+        val entity = "E-L6"
+        world(tenant) { w ->
+            w.store(entity, "S0", day, "100.00", false, WindowState.OPEN)
+            w.close.execute(tick)
+            w.store(entity, "L-S", day, "7.50", false, WindowState.CLOSED)
+            w.store(entity, "L-C", day, "-2.25", true, WindowState.CLOSED)
+
+            w.windows.closedPartsWithLateTransactions() shouldBe emptyList()
+
+            transmit(tenant)
+
+            w.windows.closedPartsWithLateTransactions().map { it.isCreditNote to it.target } shouldBe
+                listOf(false to LateTarget.Supplementary, true to LateTarget.Supplementary)
         }
     }
 }

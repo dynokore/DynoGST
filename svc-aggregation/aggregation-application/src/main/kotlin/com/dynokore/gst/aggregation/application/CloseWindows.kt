@@ -34,6 +34,10 @@ data class CloseResult(
  * A part that holds refunds or returns also gets a separate credit-note aggregate (INV-REQ-438); the sales aggregate
  * carries the sales only, and each aggregate has one line per distinct internal tax code (INV-REQ-437).
  *
+ * After the parts, the run places the late transactions of closed parts as each [LatePart.target] says (INV-REQ-439):
+ * in a supplementary aggregate, in the sales aggregate of the part that holds no line (no aggregate is made and no
+ * number drawn), or in the first credit-note aggregate of the part, made and recorded as at the close of a part.
+ *
  * [intake] must be an [IntakeAggregate] built without a window repository: the part is closed here, not placed again.
  */
 class CloseWindows(
@@ -61,44 +65,58 @@ class CloseWindows(
             if (unclosed.isNotEmpty()) held += open
             missed += unclosed.map { MissedPart(open, it) }
         }
-        lateSupplementaries()
+        lateTransactions()
         return CloseResult(closed, held, missed)
     }
 
-    /**
-     * Late transactions of a closed part whose aggregate is transmitted (INV-REQ-439): one supplementary aggregate per
-     * part and kind, sales and credit note apart (INV-REQ-438). The source key ends in k, 1 plus the late
-     * supplementaries of the business unit's part that already hold transactions, so a second firing finds no late
-     * transaction and creates nothing, and a supplementary made but not yet filled by a failed run is replayed and
-     * filled by the next.
-     */
-    private fun lateSupplementaries() {
+    /** Places the late transactions of each listed closed part in its target (INV-REQ-439). */
+    private fun lateTransactions() {
         for (late in windows.closedPartsWithLateTransactions()) {
-            val open = late.window
-            val part = late.part
-            val k = windows.lateSupplementaryCount(late) + 1
-            val command =
-                IntakeCommand(
-                    entityRef = open.entityRef,
-                    businessUnitRef = open.businessUnitRef,
-                    aggregateType = open.aggregateType,
-                    periodStart = part.start,
-                    periodEnd = part.end,
-                    sourceKey = "${lateKeyPrefix(late)}$k",
-                    sourceRevision = 1,
-                    isCreditNote = late.isCreditNote,
-                    isSupplementary = true,
-                )
-            when (
-                val outcome =
-                    intake.execute(
-                        intake.finishingUnder(command, "${earlierLateKeyPrefix(late)}$k", windows),
-                    )
-            ) {
-                is IntakeOutcome.Created -> windows.assignLate(late, outcome.aggregate.aggregateId)
-                is IntakeOutcome.Replayed -> windows.assignLate(late, outcome.aggregate.aggregateId)
-                else -> Unit
+            when (val target = late.target) {
+                LateTarget.Supplementary -> supplementary(late)
+                is LateTarget.EmptySales -> windows.assignLate(late, target.aggregateId)
+                LateTarget.FirstCreditNote -> firstCreditNote(late)
             }
+        }
+    }
+
+    /** A credit-note aggregate that cannot be made now changes nothing, so a later run tries again. */
+    private fun firstCreditNote(late: LatePart) {
+        val credit = creditNote(late.window, late.part)
+        if (credit is Credit.Made) windows.closeCreditNotes(late.window, late.part, credit.aggregateId)
+    }
+
+    /**
+     * One supplementary aggregate per part and kind, sales and credit note apart (INV-REQ-438). The source key ends in
+     * k, 1 plus the late supplementaries of the business unit's part that already hold transactions, so a second firing
+     * finds no late transaction and creates nothing, and a supplementary made but not yet filled by a failed run is
+     * replayed and filled by the next.
+     */
+    private fun supplementary(late: LatePart) {
+        val open = late.window
+        val part = late.part
+        val k = windows.lateSupplementaryCount(late) + 1
+        val command =
+            IntakeCommand(
+                entityRef = open.entityRef,
+                businessUnitRef = open.businessUnitRef,
+                aggregateType = open.aggregateType,
+                periodStart = part.start,
+                periodEnd = part.end,
+                sourceKey = "${lateKeyPrefix(late)}$k",
+                sourceRevision = 1,
+                isCreditNote = late.isCreditNote,
+                isSupplementary = true,
+            )
+        when (
+            val outcome =
+                intake.execute(
+                    intake.finishingUnder(command, "${earlierLateKeyPrefix(late)}$k", windows),
+                )
+        ) {
+            is IntakeOutcome.Created -> windows.assignLate(late, outcome.aggregate.aggregateId)
+            is IntakeOutcome.Replayed -> windows.assignLate(late, outcome.aggregate.aggregateId)
+            else -> Unit
         }
     }
 
