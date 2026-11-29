@@ -118,10 +118,12 @@ interface WindowRepository : ClosedPartAggregates {
     /**
      * The closed parts that hold transactions dated inside the part with no aggregate (they arrived after the part
      * closed) and can be aggregated now, one entry per part and kind (sales or credit note), each with its
-     * [LateTarget] (INV-REQ-439). A part whose sales aggregate holds a line is listed, for both kinds, only once that
-     * aggregate has `transmitted_at` set. For a part whose sales aggregate holds no line, sales are listed only while
-     * that aggregate is not transmitted, not handed on and not superseded; refunds are listed once the credit-note
-     * aggregate the part names is transmitted, or at once when it names none.
+     * [LateTarget] (INV-REQ-439). A part is on the credit-note side while its sales aggregate holds no line, and for
+     * good once late sales filled it (the part row stores that). Sales of a part whose sales aggregate holds no line
+     * are listed only while that aggregate is not transmitted, not handed on and not superseded; once it holds a line,
+     * only once it has `transmitted_at` set. Refunds of a part on the credit-note side are listed once the
+     * credit-note aggregate the part names is transmitted, or at once when it names none, whatever the state of the
+     * sales aggregate; refunds of any other part only once its sales aggregate has `transmitted_at` set.
      */
     fun closedPartsWithLateTransactions(): List<LatePart> = emptyList()
 
@@ -135,7 +137,8 @@ interface WindowRepository : ClosedPartAggregates {
      * Hands the unassigned late transactions of [late] (its kind only) to [aggregateId] and stores its lines, in one
      * transaction. A transmitted aggregate, its lines and its transaction rows are never written. For
      * [LateTarget.EmptySales], [aggregateId] is the target's: its row is locked in that transaction and nothing is
-     * written unless it still holds no line and is not transmitted, not handed on and not superseded.
+     * written unless it still holds no line and is not transmitted, not handed on and not superseded. A fill that
+     * hands it a transaction records, in that transaction, that the sales of the part were filled late.
      */
     fun assignLate(
         late: LatePart,

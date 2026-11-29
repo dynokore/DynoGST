@@ -239,6 +239,7 @@ class JooqWindowStore(
                 AGGREGATE_TRANSACTION.CREDIT_NOTE,
                 AGGREGATE_WINDOW_PART.AGGREGATE_ID,
                 AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID,
+                AGGREGATE_WINDOW_PART.SALES_FILLED_LATE,
                 DSL.field(salesHasLine(tenant)).`as`(SALES_HAS_LINE),
             ).from(AGGREGATE_TRANSACTION)
             .join(AGGREGATE_WINDOW)
@@ -259,8 +260,7 @@ class JooqWindowStore(
             .and(AGGREGATE.AGGREGATE_ID.eq(AGGREGATE_WINDOW_PART.AGGREGATE_ID))
             .where(AGGREGATE_TRANSACTION.TENANT_ID.eq(tenant))
             .and(AGGREGATE_TRANSACTION.AGGREGATE_ID.isNull)
-            .and(lateTargets(tenant))
-            .and(notReplaced(tenant))
+            .and(lateTargets(tenant).and(notReplaced(tenant)))
             .orderBy(
                 AGGREGATE_WINDOW_PART.PART_START,
                 AGGREGATE_TRANSACTION.ENTITY_REF,
@@ -318,7 +318,8 @@ class JooqWindowStore(
      * Sets `aggregate_id` of the unassigned transactions of the part and kind to [aggregateId] and stores the lines
      * of that aggregate, in one transaction. Only `aggregate_transaction.aggregate_id` of rows with a null value and
      * that aggregate's own lines are written; a transmitted aggregate is not touched. The sales aggregate of a
-     * [LateTarget.EmptySales] is written only when [lockEmptySales] still allows it.
+     * [LateTarget.EmptySales] is written only when [lockEmptySales] still allows it; a fill that hands it a
+     * transaction also sets `sales_filled_late` of its part row, which no other path writes.
      */
     override fun assignLate(
         late: LatePart,
@@ -331,12 +332,14 @@ class JooqWindowStore(
                 require(target.aggregateId == aggregateId) { "late sales fill the aggregate their target names" }
                 if (!dsl.lockEmptySales(tenant, aggregateId)) return@inTransaction
             }
-            dsl
-                .update(AGGREGATE_TRANSACTION)
-                .set(AGGREGATE_TRANSACTION.AGGREGATE_ID, aggregateId)
-                .where(lateTransactions(late, tenant))
-                .execute()
+            val assigned =
+                dsl
+                    .update(AGGREGATE_TRANSACTION)
+                    .set(AGGREGATE_TRANSACTION.AGGREGATE_ID, aggregateId)
+                    .where(lateTransactions(late, tenant))
+                    .execute()
             dsl.storeLinesOf(tenant, aggregateId)
+            if (target is LateTarget.EmptySales && assigned > 0) dsl.markSalesFilledLate(tenant, aggregateId)
         }
     }
 
@@ -421,24 +424,29 @@ class JooqWindowStore(
 private const val SALES_HAS_LINE = "sales_has_line"
 
 /**
- * Which late rows have a target, over the sales aggregate of the part (the joined row). One that holds a line: both
- * kinds once it is transmitted. One that holds no line: sales while it can still be filled; refunds once the
- * credit-note aggregate the part names is transmitted, or when the part names none.
+ * Which late rows have a target, over the part row and its sales aggregate (the joined rows). A part is on the
+ * credit-note side while that aggregate holds no line, and for good once late sales filled it. Sales: filled while
+ * the aggregate holds no line and was never issued; once it holds a line, once it is transmitted. Refunds on the
+ * credit-note side: once the credit-note aggregate the part names is transmitted, or when it names none; otherwise
+ * once the sales aggregate is transmitted.
  */
 private fun lateTargets(tenant: UUID): Condition {
     val hasLine = salesHasLine(tenant)
+    val creditNoteSide = DSL.not(hasLine).or(AGGREGATE_WINDOW_PART.SALES_FILLED_LATE.eq(true))
     val transmitted = hasLine.and(AGGREGATE.TRANSMITTED_AT.isNotNull)
-    val fill =
+    val sales =
         AGGREGATE_TRANSACTION.CREDIT_NOTE
             .eq(false)
-            .and(DSL.not(hasLine))
-            .and(neverIssued())
+            .and(transmitted.or(DSL.not(hasLine).and(neverIssued())))
+    val creditSideRefunds =
+        creditNoteSide.and(
+            AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID.isNull.or(creditNoteTransmitted(tenant)),
+        )
     val refunds =
         AGGREGATE_TRANSACTION.CREDIT_NOTE
             .eq(true)
-            .and(DSL.not(hasLine))
-            .and(AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID.isNull.or(creditNoteTransmitted(tenant)))
-    return transmitted.or(fill).or(refunds)
+            .and(creditSideRefunds.or(DSL.not(creditNoteSide).and(transmitted)))
+    return sales.or(refunds)
 }
 
 private fun salesHasLine(tenant: UUID): Condition =
@@ -469,24 +477,19 @@ private fun creditNoteTransmitted(tenant: UUID): Condition =
             .and(AGGREGATE.TRANSMITTED_AT.isNotNull),
     )
 
-private fun targetOf(row: Record): LateTarget =
-    when {
-        checkNotNull(row.get(SALES_HAS_LINE, Boolean::class.java)) -> {
+private fun targetOf(row: Record): LateTarget {
+    val hasLine = checkNotNull(row.get(SALES_HAS_LINE, Boolean::class.java))
+    if (!checkNotNull(row.get(AGGREGATE_TRANSACTION.CREDIT_NOTE))) {
+        return if (hasLine) {
             LateTarget.Supplementary
-        }
-
-        !checkNotNull(row.get(AGGREGATE_TRANSACTION.CREDIT_NOTE)) -> {
+        } else {
             LateTarget.EmptySales(checkNotNull(row.get(AGGREGATE_WINDOW_PART.AGGREGATE_ID)))
         }
-
-        row.get(AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID) == null -> {
-            LateTarget.FirstCreditNote
-        }
-
-        else -> {
-            LateTarget.Supplementary
-        }
     }
+    val creditNoteSide = !hasLine || checkNotNull(row.get(AGGREGATE_WINDOW_PART.SALES_FILLED_LATE))
+    val namesNone = row.get(AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID) == null
+    return if (creditNoteSide && namesNone) LateTarget.FirstCreditNote else LateTarget.Supplementary
+}
 
 /**
  * Locks the row of [aggregateId] until the transaction ends; true when it is never issued and holds no line. The
@@ -511,4 +514,16 @@ private fun DSLContext.lockEmptySales(
                 .where(AGGREGATE_LINE.TENANT_ID.eq(tenant))
                 .and(AGGREGATE_LINE.AGGREGATE_ID.eq(aggregateId)),
         )
+}
+
+/** Records on the part row of the filled sales aggregate that late sales filled it. */
+private fun DSLContext.markSalesFilledLate(
+    tenant: UUID,
+    aggregateId: UUID,
+) {
+    update(AGGREGATE_WINDOW_PART)
+        .set(AGGREGATE_WINDOW_PART.SALES_FILLED_LATE, true)
+        .where(AGGREGATE_WINDOW_PART.TENANT_ID.eq(tenant))
+        .and(AGGREGATE_WINDOW_PART.AGGREGATE_ID.eq(aggregateId))
+        .execute()
 }
