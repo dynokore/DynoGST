@@ -105,6 +105,21 @@ class JooqWindowStore(
             partClosed(tenants.current().value, windowId, part)
         }
 
+    override fun isClosedWith(aggregateId: UUID): Boolean =
+        runner.inTransaction {
+            dsl.fetchExists(
+                dsl
+                    .selectOne()
+                    .from(AGGREGATE_WINDOW_PART)
+                    .where(AGGREGATE_WINDOW_PART.TENANT_ID.eq(tenants.current().value))
+                    .and(
+                        AGGREGATE_WINDOW_PART.AGGREGATE_ID
+                            .eq(aggregateId)
+                            .or(AGGREGATE_WINDOW_PART.CREDIT_NOTE_AGGREGATE_ID.eq(aggregateId)),
+                    ),
+            )
+        }
+
     private fun partClosed(
         tenant: UUID,
         windowId: UUID,

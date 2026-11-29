@@ -48,6 +48,8 @@ class RefusalMappingTest {
             override fun openWindowsStartingOnOrBefore(date: LocalDate) =
                 emptyList<com.dynokore.gst.aggregation.application.OpenWindow>()
 
+            override fun isClosedWith(aggregateId: UUID) = false
+
             override fun isPartClosed(
                 window: com.dynokore.gst.aggregation.application.OpenWindow,
                 part: com.dynokore.gst.aggregation.domain.WindowPart,

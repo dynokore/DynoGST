@@ -66,6 +66,8 @@ class CloseWindowsMissedTest {
             cadence: Cadence,
         ) = Placement(AggregationWindow.containing(cadence, date), WindowState.OPEN)
 
+        override fun isClosedWith(aggregateId: UUID) = false
+
         override fun isPartClosed(
             window: OpenWindow,
             part: WindowPart,

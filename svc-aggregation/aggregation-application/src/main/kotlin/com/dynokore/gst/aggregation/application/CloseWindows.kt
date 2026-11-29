@@ -24,12 +24,12 @@ data class CloseResult(
  * of the window (D one day, W seven days, M otherwise), names the whole identity of the part (INV-REQ-434): a second
  * firing of the same tick replays, so nothing is created twice, and a part left open by a failed run is closed and
  * published by the next. An earlier release keyed `window:<entityRef>:<aggregateType>:<partStart>:<partEnd>`; an
- * unfilled aggregate of the same business unit stored under that key is finished under it. The same holds for the
- * prefixes `window-credit`, `window-late` and `window-late-credit`. A window with no known span, or with a date no
- * span covers, is held when its own end is on or before the tick; a window that ends after the tick and has no usable
- * spans is neither closed nor held. [CloseResult.missed]
- * lists each due part that this run could not close, and each window held for want of usable spans with a null part;
- * a later run lists it again while it stays unclosed.
+ * aggregate it left unfinished under that key is finished under it ([IntakeAggregate.finishingUnder]). The same holds
+ * for the prefixes `window-credit`, `window-late` and `window-late-credit`.
+ * A window with no known span, or with a date no span covers, is held when its own end is on or before the tick; a
+ * window that ends after the tick and has no usable spans is neither closed nor held. [CloseResult.missed] lists each
+ * due part that this run could not close, and each window held for want of usable spans with a null part; a later run
+ * lists it again while it stays unclosed.
  *
  * A part that holds refunds or returns also gets a separate credit-note aggregate (INV-REQ-438); the sales aggregate
  * carries the sales only, and each aggregate has one line per distinct internal tax code (INV-REQ-437).
@@ -89,7 +89,12 @@ class CloseWindows(
                     isCreditNote = late.isCreditNote,
                     isSupplementary = true,
                 )
-            when (val outcome = intake.execute(intake.finishingUnder(command, "${earlierLateKeyPrefix(late)}$k"))) {
+            when (
+                val outcome =
+                    intake.execute(
+                        intake.finishingUnder(command, "${earlierLateKeyPrefix(late)}$k", windows),
+                    )
+            ) {
                 is IntakeOutcome.Created -> windows.assignLate(late, outcome.aggregate.aggregateId)
                 is IntakeOutcome.Replayed -> windows.assignLate(late, outcome.aggregate.aggregateId)
                 else -> Unit
@@ -118,7 +123,12 @@ class CloseWindows(
                 sourceRevision = 1,
             )
         val aggregate =
-            when (val outcome = intake.execute(intake.finishingUnder(command, earlierPartKey(SALES, open, part)))) {
+            when (
+                val outcome =
+                    intake.execute(
+                        intake.finishingUnder(command, earlierPartKey(SALES, open, part), windows),
+                    )
+            ) {
                 is IntakeOutcome.Created -> outcome.aggregate
 
                 // made by an earlier run that may have failed before closing or publishing: finish it below
@@ -167,7 +177,7 @@ class CloseWindows(
                 isCreditNote = true,
             )
         val earlierKey = earlierPartKey(CREDIT, open, part)
-        return when (val outcome = intake.execute(intake.finishingUnder(command, earlierKey))) {
+        return when (val outcome = intake.execute(intake.finishingUnder(command, earlierKey, windows))) {
             is IntakeOutcome.Created -> Credit.Made(outcome.aggregate.aggregateId)
             is IntakeOutcome.Replayed -> Credit.Made(outcome.aggregate.aggregateId)
             else -> Credit.Refused

@@ -7,11 +7,13 @@ import com.dynokore.gst.aggregation.domain.Cadence
 import com.dynokore.gst.aggregation.domain.PeriodSpan
 import com.dynokore.gst.aggregation.domain.WindowPart
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -70,9 +72,14 @@ class CloseWindowsBusinessUnitTest {
         fun fill(
             id: UUID,
             lines: List<AggregateLine>,
+        ) = change(id) { it.copy(aggregate = it.aggregate.copy(lines = lines)) }
+
+        fun change(
+            id: UUID,
+            edit: (StoredAggregate) -> StoredAggregate,
         ) {
             val at = rows.indexOfFirst { it.aggregateId == id }
-            rows[at] = rows[at].copy(aggregate = rows[at].aggregate.copy(lines = lines))
+            rows[at] = edit(rows[at])
         }
     }
 
@@ -93,6 +100,9 @@ class CloseWindowsBusinessUnitTest {
         val transactions = mutableListOf<Transaction>()
         val parts = mutableMapOf<Pair<OpenWindow, WindowPart>, UUID>()
         val transmitted = mutableSetOf<UUID>()
+        private val creditParts = mutableMapOf<Pair<OpenWindow, WindowPart>, UUID>()
+
+        override fun isClosedWith(aggregateId: UUID) = aggregateId in parts.values || aggregateId in creditParts.values
 
         /** Lists a window with closed parts as open again, as a run that raced another one would see it. */
         var listClosed = false
@@ -136,7 +146,10 @@ class CloseWindowsBusinessUnitTest {
             window: OpenWindow,
             part: WindowPart,
             aggregateId: UUID,
-        ) = assign(window, part, true, aggregateId)
+        ) {
+            creditParts[window to part] = aggregateId
+            assign(window, part, true, aggregateId)
+        }
 
         override fun closedPartsWithLateTransactions() =
             parts.filter { it.value in transmitted }.keys.flatMap { (window, part) ->
@@ -360,6 +373,55 @@ class CloseWindowsBusinessUnitTest {
         f.amounts(earlier) shouldBe listOf("2.00")
         f.amounts(next.aggregateId) shouldBe listOf("3.00")
         f.keys().last() shouldBe "window-late:BU-02:POS:D:$day:$day:2"
+    }
+
+    /** An empty aggregate of BU-01 under the earlier key that is issued in the way [issue] marks it is left alone. */
+    private fun issuedEarlierAggregateIsNotReused(issue: (StoredAggregate) -> StoredAggregate) {
+        val f = Fixture()
+        f.windows.open += one
+        val stored = f.storedEarlier(one, "window:E-001:POS:$day:$day")
+        f.repo.change(stored, issue)
+        val sales = f.add(one, "100.00")
+
+        f.run()
+
+        sales.aggregateId shouldNotBe stored
+        f.amounts(sales.aggregateId) shouldBe listOf("100.00")
+        f.amounts(stored).shouldBeEmpty()
+        f.keys().last() shouldBe "window:BU-01:POS:D:$day:$day"
+    }
+
+    @Test
+    fun `INV-AC-29423 an empty aggregate under the earlier key that is transmitted is not reused`() {
+        issuedEarlierAggregateIsNotReused { it.copy(transmittedAt = Instant.parse("2027-03-30T00:00:00Z")) }
+    }
+
+    @Test
+    fun `INV-AC-29423 an empty aggregate under the earlier key that is handed on is not reused`() {
+        issuedEarlierAggregateIsNotReused { it.copy(handedOn = true) }
+    }
+
+    @Test
+    fun `INV-AC-29423 the empty sales aggregate of a closed credit-only part is not reused by another part`() {
+        val f = Fixture(listOf(PeriodSpan(march.start, day, "A"), PeriodSpan(day.plusDays(1), april.end, "B")))
+        // the earlier release closed the daily part, which held only a credit note
+        val sales = f.storedEarlier(one, "window:E-001:POS:$day:$day")
+        val credit = f.storedEarlier(one, "window-credit:E-001:POS:$day:$day", credit = true)
+        val refund = f.add(one, "-10.00", credit = true)
+        val closed = WindowPart(day, day, "A")
+        f.windows.closePart(one, closed, sales)
+        f.windows.closeCreditNotes(one, closed, credit)
+        val weekly = window("BU-01", Cadence.WEEKLY)
+        f.windows.open += weekly
+        val oneDay = f.add(weekly, "50.00")
+
+        f.run()
+
+        refund.aggregateId shouldBe credit
+        oneDay.aggregateId shouldNotBe sales
+        f.amounts(oneDay.aggregateId) shouldBe listOf("50.00")
+        f.amounts(sales).shouldBeEmpty()
+        f.keys() shouldContain "window:BU-01:POS:W:$day:$day"
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.dynokore.gst.aggregation.application.DatedTransaction
 import com.dynokore.gst.aggregation.application.IntakeAggregate
 import com.dynokore.gst.aggregation.application.IntakeCommand
 import com.dynokore.gst.aggregation.application.IntakeOutcome
+import com.dynokore.gst.aggregation.application.OpenWindow
 import com.dynokore.gst.aggregation.application.PeriodSpans
 import com.dynokore.gst.aggregation.application.PlacedTransaction
 import com.dynokore.gst.aggregation.application.Placement
@@ -19,6 +20,7 @@ import com.dynokore.gst.aggregation.domain.AggregateType
 import com.dynokore.gst.aggregation.domain.AggregationWindow
 import com.dynokore.gst.aggregation.domain.Cadence
 import com.dynokore.gst.aggregation.domain.PeriodSpan
+import com.dynokore.gst.aggregation.domain.WindowPart
 import com.dynokore.gst.aggregation.domain.WindowState
 import com.dynokore.platform.outboxandqueue.CatalogueEntry
 import com.dynokore.platform.outboxandqueue.EventCatalogue
@@ -60,6 +62,7 @@ class BusinessUnitCloseDbTest {
     private inner class World(
         private val tenant: UUID,
         connection: java.sql.Connection,
+        spans: PeriodSpans,
     ) {
         private val runner =
             object : TransactionRunner {
@@ -100,7 +103,7 @@ class BusinessUnitCloseDbTest {
                 ),
                 Clock.systemUTC(),
             )
-        private val windows = JooqWindowStore(dsl, runner, tenants)
+        val windows = JooqWindowStore(dsl, runner, tenants)
         private val used = JooqUsedShortCodes(dsl, tenants, ShortCodeUsedOutbox(writer, tenants))
         private val intake = IntakeAggregate(Codes(), JooqAggregateStore(dsl, runner, tenants, used))
         private val transactions = JooqTransactionStore(dsl, runner, tenants)
@@ -113,9 +116,10 @@ class BusinessUnitCloseDbTest {
             ref: String,
             amount: String,
             state: WindowState = WindowState.OPEN,
+            cadence: Cadence = Cadence.DAILY,
         ) {
-            val placement = Placement(AggregationWindow.containing(Cadence.DAILY, day), state)
-            windows.place(entity, unit, AggregateType.POS, day, Cadence.DAILY)
+            val placement = Placement(AggregationWindow.containing(cadence, day), state)
+            windows.place(entity, unit, AggregateType.POS, day, cadence)
             val transaction = DatedTransaction(ref, day, "SR-STD", amount, isCreditNote = amount.startsWith("-"))
             transactions
                 .scoped(unit, AggregateType.POS)
@@ -148,6 +152,18 @@ class BusinessUnitCloseDbTest {
                     isSupplementary = supplementary,
                 )
             return (intake.execute(command) as IntakeOutcome.Created).aggregate.aggregateId.toString()
+        }
+
+        /** An earlier release closing the daily part of [unit], with the aggregates it made under its own keys. */
+        fun closedEarlier(
+            unit: String,
+            sales: String,
+            credit: String,
+        ) {
+            val window = OpenWindow(entity, unit, AggregateType.POS, AggregationWindow.containing(Cadence.DAILY, day))
+            val part = WindowPart(day, day, "2027-03")
+            windows.closePart(window, part, UUID.fromString(sales))
+            windows.closeCreditNotes(window, part, UUID.fromString(credit))
         }
 
         /** A late supplementary the earlier release made and filled under [key]. */
@@ -218,11 +234,14 @@ class BusinessUnitCloseDbTest {
             )
     }
 
-    private fun world(block: (World) -> Unit) {
+    private fun world(
+        spans: PeriodSpans = this.spans,
+        block: (World) -> Unit,
+    ) {
         val tenant = UUID.randomUUID()
         AggregationDb.connect(AggregationDb.RUNTIME, AggregationDb.RUNTIME_PASSWORD).use { connection ->
             connection.autoCommit = false
-            block(World(tenant, connection))
+            block(World(tenant, connection, spans))
         }
     }
 
@@ -346,6 +365,49 @@ class BusinessUnitCloseDbTest {
             w.described(w.aggregateOf("LAST1")) shouldBe "BU-01|${key("window-late", "BU-01")}:3|5.00"
             w.aggregateCount() shouldBe 7
             w.crossed() shouldBe 0
+        }
+    }
+
+    @Test
+    fun `INV-AC-29423 the empty sales aggregate of a closed credit-only part is not reused by another part`() {
+        // the day is a period of its own, so the week holding it has a part of exactly that day
+        val oneDay =
+            PeriodSpans.Known(
+                listOf(
+                    PeriodSpan(LocalDate.of(2027, 3, 1), day.minusDays(1), "A"),
+                    PeriodSpan(day, day, "B"),
+                    PeriodSpan(day.plusDays(1), LocalDate.of(2027, 3, 31), "C"),
+                ),
+            )
+        world(oneDay) { w ->
+            w.add("BU-01", "C1", "-10.00")
+            val sales = w.storedEarlier("BU-01", earlier("window"))
+            val credit = w.storedEarlier("BU-01", earlier("window-credit"), credit = true)
+            w.closedEarlier("BU-01", sales, credit)
+            w.add("BU-01", "S1", "50.00", cadence = Cadence.WEEKLY)
+
+            w.close()
+
+            w.aggregateOf("C1") shouldBe credit
+            w.described(w.aggregateOf("S1")) shouldBe "BU-01|window:BU-01:POS:W:$day:$day|50.00"
+            w.described(sales) shouldBe "BU-01|${earlier("window")}|"
+            w.crossed() shouldBe 0
+        }
+    }
+
+    @Test
+    fun `INV-AC-29423 a closed part names its sales and its credit-note aggregate, within its tenant only`() {
+        world { w ->
+            w.add("BU-01", "C1", "-10.00")
+            val sales = w.storedEarlier("BU-01", earlier("window"))
+            val credit = w.storedEarlier("BU-01", earlier("window-credit"), credit = true)
+            val unnamed = w.storedEarlier("BU-01", "unnamed")
+            w.closedEarlier("BU-01", sales, credit)
+
+            w.windows.isClosedWith(UUID.fromString(sales)) shouldBe true
+            w.windows.isClosedWith(UUID.fromString(credit)) shouldBe true
+            w.windows.isClosedWith(UUID.fromString(unnamed)) shouldBe false
+            world { other -> other.windows.isClosedWith(UUID.fromString(sales)) shouldBe false }
         }
     }
 }

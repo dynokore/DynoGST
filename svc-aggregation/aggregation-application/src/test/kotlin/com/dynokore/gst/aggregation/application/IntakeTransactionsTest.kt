@@ -29,6 +29,8 @@ class IntakeTransactionsTest {
             return Placement(AggregationWindow.containing(cadence, date), WindowState.OPEN)
         }
 
+        override fun isClosedWith(aggregateId: java.util.UUID) = false
+
         override fun isPartClosed(
             window: OpenWindow,
             part: com.dynokore.gst.aggregation.domain.WindowPart,

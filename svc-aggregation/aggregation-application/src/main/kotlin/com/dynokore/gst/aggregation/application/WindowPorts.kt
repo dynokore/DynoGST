@@ -51,7 +51,13 @@ data class OpenWindow(
     val window: AggregationWindow,
 )
 
-interface WindowRepository {
+/** Whether a closed part names an aggregate. */
+fun interface ClosedPartAggregates {
+    /** True when a closed part of the tenant names [aggregateId], as its sales or as its credit-note aggregate. */
+    fun isClosedWith(aggregateId: UUID): Boolean
+}
+
+interface WindowRepository : ClosedPartAggregates {
     /** Places an aggregate or transaction dated [date] in the window of [cadence] holding it; opens it when absent. */
     fun place(
         entityRef: String,

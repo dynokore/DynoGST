@@ -56,6 +56,8 @@ class IntakeTransactionsLateTest {
 
             override fun openWindowsStartingOnOrBefore(date: LocalDate) = emptyList<OpenWindow>()
 
+            override fun isClosedWith(aggregateId: UUID) = false
+
             override fun isPartClosed(
                 window: OpenWindow,
                 part: WindowPart,

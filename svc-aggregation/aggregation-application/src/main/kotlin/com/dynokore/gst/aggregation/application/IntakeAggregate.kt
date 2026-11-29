@@ -229,18 +229,22 @@ class IntakeAggregate(
         }
 
     /**
-     * [command] under [earlierKey], the key an earlier release built, when the aggregate stored under it at the
-     * command's revision is of the command's business unit and holds no line yet, so what that release left half done
-     * is finished. Otherwise [command] as it is: the earlier key does not name the business unit, and a filled
-     * aggregate takes no further transaction (INV-REQ-434).
+     * [command] under [earlierKey], the key an earlier release built, so that what that release left half done is
+     * finished. Only when an aggregate is stored under that key at the command's revision and all five hold:
+     * (1) it is of the command's business unit, as the earlier key names none; (2) it holds no line; (3) its
+     * `transmittedAt` is null; (4) it is not `handedOn`; (5) no closed part of the tenant names it ([closedParts]),
+     * as sales or as credit-note aggregate. Otherwise [command] as it is (INV-REQ-434).
      */
     fun finishingUnder(
         command: IntakeCommand,
         earlierKey: String,
+        closedParts: ClosedPartAggregates,
     ): IntakeCommand {
-        val stored = repository.findByIntakeKey(command.entityRef, earlierKey, command.sourceRevision)?.aggregate
+        val stored = repository.findByIntakeKey(command.entityRef, earlierKey, command.sourceRevision)
         val unfinished =
-            stored != null && stored.businessUnitRef == command.businessUnitRef && stored.lines.isEmpty()
+            stored != null &&
+                isEmptyAndUnissued(stored, command.businessUnitRef) &&
+                !closedParts.isClosedWith(stored.aggregateId)
         return if (unfinished) command.copy(sourceKey = earlierKey) else command
     }
 
@@ -409,6 +413,15 @@ class IntakeAggregate(
     }
 
     private companion object {
+        /** Conditions (1) to (4) of [finishingUnder]. */
+        private fun isEmptyAndUnissued(
+            stored: StoredAggregate,
+            businessUnitRef: String,
+        ): Boolean {
+            val unissued = stored.transmittedAt == null && !stored.handedOn
+            return stored.aggregate.businessUnitRef == businessUnitRef && stored.aggregate.lines.isEmpty() && unissued
+        }
+
         val CODE = Regex("^[A-Z0-9]{1,10}$")
 
         fun validCode(code: String?): String? = code?.takeIf { CODE.matches(it) }

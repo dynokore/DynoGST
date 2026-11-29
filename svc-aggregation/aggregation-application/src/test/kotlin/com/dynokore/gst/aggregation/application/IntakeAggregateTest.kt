@@ -264,6 +264,8 @@ class IntakeAggregateTest {
             )
         }
 
+        override fun isClosedWith(aggregateId: UUID) = false
+
         override fun isPartClosed(
             window: OpenWindow,
             part: com.dynokore.gst.aggregation.domain.WindowPart,

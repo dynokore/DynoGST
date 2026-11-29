@@ -52,6 +52,7 @@ class CloseWindowsTest {
         val open: MutableList<OpenWindow>,
     ) : WindowRepository {
         val closedParts = mutableListOf<Pair<OpenWindow, WindowPart>>()
+        private val closedWith = mutableSetOf<UUID>()
 
         override fun place(
             entityRef: String,
@@ -60,6 +61,8 @@ class CloseWindowsTest {
             date: LocalDate,
             cadence: Cadence,
         ) = Placement(AggregationWindow.containing(cadence, date), WindowState.OPEN)
+
+        override fun isClosedWith(aggregateId: UUID) = aggregateId in closedWith
 
         override fun isPartClosed(
             window: OpenWindow,
@@ -83,6 +86,7 @@ class CloseWindowsTest {
             aggregateId: UUID,
         ) {
             closedParts += window to part
+            closedWith += aggregateId
         }
 
         override fun recordLate(
@@ -221,6 +225,8 @@ class CloseWindowsTest {
             date: LocalDate,
             cadence: Cadence,
         ) = error("not used")
+
+        override fun isClosedWith(aggregateId: UUID) = false
 
         override fun isPartClosed(
             window: OpenWindow,
