@@ -1,6 +1,13 @@
 package com.dynokore.gst.submission.bootstrap
 
+import com.dynokore.gst.submission.adapters.http.OperationalReportsController
+import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
+import com.dynokore.platform.serviceruntime.replica.OperationRoleMap
+import com.dynokore.platform.tenancykernel.TransactionRunner
 import io.kotest.matchers.shouldBe
+import org.jooq.DSLContext
+import org.jooq.SQLDialect
+import org.jooq.impl.DSL
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.boot.context.properties.bind.Bindable
@@ -8,7 +15,9 @@ import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.context.properties.source.ConfigurationPropertySource
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
 import org.springframework.boot.env.YamlPropertySourceLoader
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.core.io.ClassPathResource
+import java.time.Clock
 
 class ComplianceConfigurationTest {
     private val prefix = "inv.compliance-metrics"
@@ -60,5 +69,25 @@ class ComplianceConfigurationTest {
             }
         }
         bindings shouldBe 7
+    }
+
+    @Test
+    fun `INV-AC-29778 the context of ComplianceConfiguration holds exactly one OperationalReportsController bean`() {
+        val runner =
+            object : TransactionRunner {
+                override fun <T> inTransaction(block: () -> T): T = block()
+            }
+        ApplicationContextRunner()
+            .withBean(DSLContext::class.java, { DSL.using(SQLDialect.POSTGRES) })
+            .withBean(TransactionRunner::class.java, { runner })
+            .withBean(AuthorityReplica::class.java, {
+                AuthorityReplica(Clock.systemUTC(), OperationRoleMap { emptyMap() })
+            })
+            .withPropertyValues(*shipped().map { (key, value) -> "$key=$value" }.toTypedArray())
+            .withUserConfiguration(ComplianceConfiguration::class.java)
+            .run { context ->
+                context.startupFailure shouldBe null
+                context.getBeansOfType(OperationalReportsController::class.java).size shouldBe 1
+            }
     }
 }

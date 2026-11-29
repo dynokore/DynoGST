@@ -1,9 +1,13 @@
 package com.dynokore.gst.submission.bootstrap
 
+import com.dynokore.gst.submission.adapters.http.OperationalReportsController
 import com.dynokore.gst.submission.adapters.persistence.JooqObligationRowSource
+import com.dynokore.gst.submission.adapters.persistence.JooqPackActivationHistory
 import com.dynokore.gst.submission.application.compliance.ComplianceMetricsConfig
 import com.dynokore.gst.submission.application.compliance.ComplianceMetricsQuery
 import com.dynokore.gst.submission.application.compliance.ObligationRowSource
+import com.dynokore.gst.submission.application.compliance.PackActivationHistoryQuery
+import com.dynokore.gst.submission.application.compliance.PackActivationHistorySource
 import com.dynokore.gst.submission.domain.metrics.Ratio
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.tenancykernel.TransactionRunner
@@ -37,7 +41,10 @@ data class ComplianceMetricsProperties(
     }
 }
 
-/** TPL-18 wiring of the compliance-metrics read (INV-REQ-1069, INV-REQ-1070): row source, use case and its config. */
+/**
+ * TPL-18 wiring of the compliance-metrics read (INV-REQ-1069, INV-REQ-1070): row source, use case and its config; and
+ * of the pack activation history report (INV-REQ-980): source, use case and delegate, which serves no operation yet.
+ */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ComplianceMetricsProperties::class)
 class ComplianceConfiguration {
@@ -62,4 +69,20 @@ class ComplianceConfiguration {
                 properties.trendPeriods,
             ),
         )
+
+    @Bean
+    fun packActivationHistorySource(
+        dsl: DSLContext,
+        runner: TransactionRunner,
+    ): PackActivationHistorySource = JooqPackActivationHistory(dsl, runner)
+
+    @Bean
+    fun packActivationHistory(
+        replica: AuthorityReplica,
+        source: PackActivationHistorySource,
+    ): PackActivationHistoryQuery = PackActivationHistoryQuery(replica, source)
+
+    @Bean
+    fun operationalReports(history: PackActivationHistoryQuery): OperationalReportsController =
+        OperationalReportsController(history)
 }
