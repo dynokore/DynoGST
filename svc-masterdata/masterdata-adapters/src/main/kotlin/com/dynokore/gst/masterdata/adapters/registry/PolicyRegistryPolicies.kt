@@ -105,8 +105,8 @@ class PolicyRegistryPolicies(
 
 /**
  * VP-30 as `PolicyReader.resolve` gives it for the bound tenant on the installation's business date
- * (`BusinessDate.today(clock)`), read on every send (INV-REQ-1291, INV-Q-9649 A). The use case refuses a key it does not
- * know, so an unknown option is never guessed.
+ * (`BusinessDate.today(clock)`), read on every send (INV-REQ-1291, INV-Q-9649 A). The use case refuses a key it
+ * does not know, so an unknown option is never guessed.
  *
  * Outside the SaaS form, unless [signedLinkEndpointExposed] (the installation fact as the environment holds it) is
  * exactly `true`, `SIGNED_LINK` and `BOTH` are answered as `CSV_ONLY`, so no signed link is sent (INV-REQ-1291
