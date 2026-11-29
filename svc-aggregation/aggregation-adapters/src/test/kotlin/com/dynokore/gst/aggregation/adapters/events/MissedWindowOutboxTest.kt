@@ -77,6 +77,30 @@ class MissedWindowOutboxTest {
             null,
         )
 
+    private val knownPartMembers =
+        listOf(
+            "aggregateType",
+            "businessUnitRef",
+            "entityRef",
+            "findingCode",
+            "prescribedPeriod",
+            "state",
+            "stateVersion",
+            "window",
+        )
+    private val unknownSpanMembers =
+        listOf(
+            "aggregateType",
+            "businessUnitRef",
+            "entityRef",
+            "findingCode",
+            "prescribedPeriod",
+            "spanKnown",
+            "state",
+            "stateVersion",
+            "window",
+        )
+
     private fun bodies(): List<JsonNode> = appended.map { mapper.readTree(it.first.dataJson) }
 
     private fun members(body: JsonNode) = body.propertyNames().toList().sorted()
@@ -92,17 +116,7 @@ class MissedWindowOutboxTest {
 
         appended shouldHaveSize 2
         val (known, unknown) = bodies()
-        members(known) shouldBe
-            listOf(
-                "aggregateType",
-                "businessUnitRef",
-                "entityRef",
-                "findingCode",
-                "prescribedPeriod",
-                "state",
-                "stateVersion",
-                "window",
-            )
+        members(known) shouldBe knownPartMembers
         known["entityRef"].asString() shouldBe "E-001"
         known["prescribedPeriod"].asString() shouldBe "2027-03"
         members(known["window"]) shouldBe listOf("from", "to")
@@ -112,18 +126,7 @@ class MissedWindowOutboxTest {
         known["findingCode"].asString() shouldBe "ING-027"
         known["stateVersion"].asLong() shouldBe 2L
 
-        members(unknown) shouldBe
-            listOf(
-                "aggregateType",
-                "businessUnitRef",
-                "entityRef",
-                "findingCode",
-                "prescribedPeriod",
-                "spanKnown",
-                "state",
-                "stateVersion",
-                "window",
-            )
+        members(unknown) shouldBe unknownSpanMembers
         unknown["entityRef"].asString() shouldBe "E-002"
         unknown["prescribedPeriod"].asString() shouldBe "UNKNOWN-SPAN"
         members(unknown["window"]) shouldBe listOf("from", "to")
