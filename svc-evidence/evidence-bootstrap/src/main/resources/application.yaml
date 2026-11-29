@@ -26,6 +26,12 @@ inv:
     platform-scoped-tables:
       - evidence.config_purge_tenant
       - evidence.write_installation_setting
+    # The breach terms pack replica (V33): REFERENCE, so every tenant reads the platform rows and only the definer
+    # functions write them (INV-ADR-3968 item 4a, INV-T-29321).
+    reference-tables:
+      - evidence.breach_terms_pack_type
+      - evidence.breach_terms_pack_version
+      - evidence.breach_terms_pack_activation
 management:
   server.port: 8081 # API-33: health, metrics and diagnostics only on the management port, no token
   endpoints.web:

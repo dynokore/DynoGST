@@ -1,5 +1,6 @@
 package com.dynokore.gst.evidence.bootstrap
 
+import com.dynokore.gst.evidence.adapters.events.RulePackEventsHandler
 import com.dynokore.platform.outboxandqueue.CatalogueEntry
 import com.dynokore.platform.outboxandqueue.EventCatalogue
 import com.dynokore.platform.productruntime.PlatformEventCatalogue
@@ -42,7 +43,8 @@ object EvidenceEvents {
      * any type the catalogue lacks (INV-Q-12992 A, INV-Q-10922 A). `AuditEntryRecorded` is already a record entry, so
      * it is left out here, and `PolicyChanged` and `TenantWideEvidenceIntegrityFailed` are the hand-written entries of
      * [platformEntries] (the latter with evidence-svc as its only producer), and so is
-     * `TenantWideArchiveVolumeMeasured`.
+     * `TenantWideArchiveVolumeMeasured`. `RulePackStaged` and `RulePackActivated` are left out too: they are the
+     * subscribed entries of [rulePackEntries].
      */
     private val jobEntries: List<CatalogueEntry> =
         PlatformEventCatalogue.ALL
@@ -50,12 +52,40 @@ object EvidenceEvents {
                 it == PlatformEventCatalogue.AUDIT_ENTRY_RECORDED ||
                     it == PlatformEventCatalogue.POLICY_CHANGED ||
                     it == PlatformEventCatalogue.TENANT_WIDE_EVIDENCE_INTEGRITY_FAILED ||
-                    it == PlatformEventCatalogue.TENANT_WIDE_ARCHIVE_VOLUME_MEASURED
+                    it == PlatformEventCatalogue.TENANT_WIDE_ARCHIVE_VOLUME_MEASURED ||
+                    it == PlatformEventCatalogue.RULE_PACK_STAGED ||
+                    it == PlatformEventCatalogue.RULE_PACK_ACTIVATED
             }.mapNotNull { event ->
                 event.topic?.let {
                     CatalogueEntry(event.eventType, it, setOf(CatalogueEntry.EVERY_SERVICE), contentTopic = false)
                 }
             }
+
+    /**
+     * `RulePackStaged` and `RulePackActivated` (INV-REQ-1385, platform-contracts `event-log/topics.yaml`): platform
+     * topics of rules-svc that evidence-svc subscribes to for the breach terms replica. rules-svc is their only
+     * producer, so the emission guard refuses evidence-svc to emit them. Declared before [platformEntries], which
+     * holds them.
+     */
+    private val rulePackEntries: List<CatalogueEntry> =
+        listOf(
+            CatalogueEntry(
+                RulePackEventsHandler.STAGED_TYPE,
+                BreachTermsReplicaConfiguration.STAGED_TOPIC,
+                setOf(BreachTermsReplicaConfiguration.PRODUCER),
+                contentTopic = false,
+                recordTopic = false,
+                retainedWhileResolvable = true,
+            ),
+            CatalogueEntry(
+                RulePackEventsHandler.ACTIVATED_TYPE,
+                BreachTermsReplicaConfiguration.ACTIVATED_TOPIC,
+                setOf(BreachTermsReplicaConfiguration.PRODUCER),
+                contentTopic = false,
+                recordTopic = false,
+                retainedWhileResolvable = false,
+            ),
+        )
 
     val entries: List<CatalogueEntry> =
         topicByType.map { (type, topic) ->
@@ -179,6 +209,7 @@ object EvidenceEvents {
      */
     val platformEntries: List<CatalogueEntry> =
         jobEntries +
+            rulePackEntries +
             CatalogueEntry(
                 "com.dynokore.gst.platform.PolicyChanged.v1",
                 "gst.platform.policy-changed.v1",
