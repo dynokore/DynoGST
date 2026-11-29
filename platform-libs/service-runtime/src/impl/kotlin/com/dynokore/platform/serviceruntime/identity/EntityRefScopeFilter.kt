@@ -41,7 +41,8 @@ import java.util.UUID
  * Refuses a request whose body entity reference is outside the principal's entity set (the end-user's, or a verified
  * machine token's `principal_scope` left by [MachineTokenFilter], INV-AC-9148) (API-24; coordinator
  * ruling INV-Q-8513 A; owner ruling INV-Q-3716), for the operations the contract marks with `x-entity-ref` and for no
- * other (API-25: a system-flow callee has no entity-set check). The principal is the one
+ * other (API-25: a system-flow callee has no entity-set check). The operation is found with [OperationLines.checking], so
+ * a `HEAD` request that no line serves is checked as the `GET` of its path. The principal is the one
  * [EndUserPrincipalBindingFilter] left in [EndUserPrincipalBindingFilter.PRINCIPAL_ATTRIBUTE]; without it the answer
  * is 401 SRT-003. A body that is not one JSON object, is over [MAX_BODY_BYTES], repeats a named property, or holds one as
  * neither a string nor an array of strings is 400 SRT-001; an absent property continues (the service refuses a missing required entity itself);
@@ -62,7 +63,7 @@ class EntityRefScopeFilter private constructor(
     ) {
         val http = request as HttpServletRequest
         val path = PathContainer.parsePath(http.requestURI.removePrefix(http.contextPath.orEmpty()))
-        val serving = operations.serving(http.method, path)
+        val serving = operations.checking(http.method, path)
         if (serving == null) {
             chain.doFilter(request, response)
             return

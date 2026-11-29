@@ -8,8 +8,8 @@ import java.nio.charset.StandardCharsets
  * The operations the contract marks `x-flow-context: required`, read from every classpath resource
  * `META-INF/gst/flow-context-operations.tsv` (INV-T-9255, INV-T-19978): the header line exactly
  * `operationId<TAB>method<TAB>path`, then one row per marked operation. A request or an outbound call is listed when
- * [OperationLines.serving] (the one matcher of this module: a concrete segment beats a templated one) returns a row for
- * its method and path. No resource lists nothing. A first line other than the header, a malformed row or a repeated
+ * [OperationLines.checking] (the one matcher of this module: a concrete segment beats a templated one) returns a row for
+ * its method and path; a `HEAD` one that no row serves is listed by the `GET` row of its path. No resource lists nothing. A first line other than the header, a malformed row or a repeated
  * operationId stops the start-up; the message names the resource and the line number, never the line.
  */
 class FlowContextOperations internal constructor(
@@ -18,11 +18,14 @@ class FlowContextOperations internal constructor(
     /** True when no operation is listed, i.e. no flow entry exists in this service. */
     fun isEmpty(): Boolean = lines.isEmpty()
 
-    /** The operation key ("METHOD template") of the row that serves [method] and [path], or null when none does. */
+    /**
+     * The operation key ("METHOD template") of the row that serves [method] and [path] ([OperationLines.checking]: for
+     * `HEAD` without a row of its own, the `GET` row and its key), or null when none does.
+     */
     fun serving(
         method: String,
         path: String,
-    ): String? = lines.serving(method, PathContainer.parsePath(path))?.let { "${it.method} ${it.template}" }
+    ): String? = lines.checking(method, PathContainer.parsePath(path))?.let { "${it.method} ${it.template}" }
 
     companion object {
         const val RESOURCE = "META-INF/gst/flow-context-operations.tsv"

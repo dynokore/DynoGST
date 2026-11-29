@@ -27,7 +27,8 @@ internal data class MachineOperation(
 /**
  * Verifies the machine access token of a machine operation (coordinator rulings INV-Q-9028 A, INV-Q-9040 A, INV-Q-9032 A):
  * a request whose method and path match a line of `META-INF/gst/machine-principal-operations.tsv`
- * (`<METHOD><TAB><path template><TAB><scope><TAB><also>`, written by `gst.contract-server`) is verified here by
+ * (`<METHOD><TAB><path template><TAB><scope><TAB><also>`, written by `gst.contract-server`) is verified here, a `HEAD`
+ * request that no line serves like the `GET` of its path ([OperationLines.checking]), by
  * [MachineTokenVerifier] and never reaches the end-user resolver. A bad token is 401 SRT-003, a valid token of the
  * wrong scope or a certification token outside SANDBOX 403 SRT-004; the handler is then not called. A verified
  * [Principal] (kind MACHINE) is left in [PRINCIPAL_ATTRIBUTE] and the matched [OperationKey] in [OperationKey.ATTRIBUTE], and its tenant is bound to [TenantContext] for the
@@ -49,7 +50,7 @@ class MachineTokenFilter internal constructor(
         http.removeAttribute(PRINCIPAL_ATTRIBUTE)
         http.removeAttribute(OperationKey.ATTRIBUTE)
         val path = PathContainer.parsePath(http.requestURI.removePrefix(http.contextPath.orEmpty()))
-        val line = operations.serving(http.method, path)
+        val line = operations.checking(http.method, path)
         if (line == null) {
             chain.doFilter(request, response)
             return

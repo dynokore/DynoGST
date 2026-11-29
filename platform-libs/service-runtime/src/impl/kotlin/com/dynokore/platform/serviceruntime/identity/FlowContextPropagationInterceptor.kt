@@ -8,7 +8,7 @@ import org.springframework.http.client.ClientHttpResponse
 /**
  * INV-REQ-1202, owner answer on INV-Q-9241 option B: while the thread holds a [FlowContext] (a verified inbound
  * context, or one a flow entry opened with [FlowContext.begin] and [FlowContext.runWith]), the outbound call to an
- * operation [FlowContextOperations] lists (matched by the method and path of the call with [OperationLines.serving], as
+ * operation [FlowContextOperations] lists (matched by the method and path of the call with [OperationLines.checking], as
  * the filter matches) carries its signed form unchanged in `X-Flow-Context`. Any other call carries none, and a header a
  * caller set by hand on such a call is removed, so a context is only ever the one the thread holds.
  */

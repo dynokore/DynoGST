@@ -22,7 +22,7 @@ import java.util.UUID
 /**
  * Verifies the signed flow context of a system-flow call (owner answer on INV-Q-9241, option B; API-25; INV-REQ-1202;
  * INV-AC-8251), immediately after [SyncEdgeCallerFilter]. For an operation [FlowContextOperations] lists (matched by
- * method and path with [OperationLines.serving]; any other request is untouched) the request is refused with 403
+ * method and path with [FlowContextOperations.serving]; any other request is untouched) the request is refused with 403
  * SRT-004, the chain not called and nothing stored, unless the one `X-Flow-Context` header holds a context that
  *  1. verifies as a JWS against [FlowContextKeys] (no keys: refused),
  *  2. is inside `iat` (inclusive) and `exp` (exclusive) at the injected clock,

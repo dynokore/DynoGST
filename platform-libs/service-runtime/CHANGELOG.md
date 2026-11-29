@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [14.2.1] - 2026-11-29
+### Fixed
+- INV-T-29832 (INV-AC-29830, INV-REQ-1202), security: HEAD is now checked as GET. Spring MVC runs the GET handler for a HEAD request, but no GET line matched it, so it skipped the machine-token check, the high-risk live authorise, the entity-reference check and the flow-context check (and the outbound call carried no flow context). These now use the GET line of a HEAD request's path when no HEAD line serves it; its operation key, log and meter values name the GET operation. The sync-edge callers, the break-glass lists and the operations the end-user filter leaves alone still match the method by equality, so they admit no HEAD through a GET line.
+
 ## [14.2.0] - 2026-11-29
 ### Changed
 - INV-T-29718 (INV-AC-29712, INV-REQ-827): wrong-typed JSON request values, accepted until now, are refused with 400 SRT-001. A servlet service reads request bodies with a strict copy of its `JsonMapper` (`StrictRequestJsonAutoConfiguration`): no number or boolean as a string, no string as a number or boolean, no fraction for an integer, no number as an enum; dates, date-times, URIs, UUIDs, byte arrays and enums only from an unpadded string (empty only for a byte array; a date-time needs `T`); a decimal marked `@JsonFormat(shape = STRING)` only from a plain decimal numeral string, any other decimal only from a number. The application's `JsonMapper` bean, outbound clients, event readers and stored data are not changed.

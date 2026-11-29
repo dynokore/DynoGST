@@ -29,7 +29,10 @@ internal class OperationLines<P> private constructor(
 ) {
     fun isEmpty(): Boolean = lines.isEmpty()
 
-    /** The line of the operation that serves [path] for [method], or null when no line matches. */
+    /**
+     * The line of the operation that serves [path] for [method], or null when no line matches. The method is compared by
+     * equality, so this is the lookup of a caller where a match admits a request or skips a check.
+     */
     fun serving(
         method: String,
         path: PathContainer,
@@ -37,7 +40,21 @@ internal class OperationLines<P> private constructor(
         // Equal-specificity lines cannot both exist (start-up check), so the most concrete segments identify the line.
         lines.filter { it.method == method && it.pattern.matches(path) }.maxByOrNull { it.concrete.size }
 
+    /**
+     * The lookup of a caller where a match imposes a check: the line [serving] returns for [method] and [path]; when
+     * there is none and [method] equals `HEAD` (case-sensitive), the line [serving] returns for `GET`, because Spring
+     * MVC runs the GET handler for a HEAD request (RFC 9110 section 9.3.2). The returned line of such a request is the
+     * GET line, so what is derived from it names `GET`. Never used where a match admits a request or skips a check.
+     */
+    fun checking(
+        method: String,
+        path: PathContainer,
+    ): OperationLine<P>? = serving(method, path) ?: if (method == HEAD) serving(GET, path) else null
+
     companion object {
+        private const val HEAD = "HEAD"
+        private const val GET = "GET"
+
         /**
          * One line per operation. Same method and same template up to variable names: payloads equal by [same] are
          * one line, different ones stop the start-up (the message says "different [what]"). Different templates that

@@ -43,7 +43,8 @@ internal data class HighRiskLiveCall(
  * is 503 (SRT-013), for every principal kind; in both the handler is not called, so nothing is stored. The permission
  * key is [livePermissionKey] of the row's key and the principal kind; the entity is the path variable `entityRef`;
  * the tenant is the bound principal's. Every other request passes untouched. The operation is found by method and
- * path with [OperationLines.serving] (equality, never a prefix, and never a controller name).
+ * path with [OperationLines.checking] (equality, never a prefix, and never a controller name; a `HEAD` request that no
+ * row serves is decided by the `GET` row of its path).
  *
  * Counts each call in `high_risk_live_authorise_total` (`operation`, `result` in ALLOW, DENY, UNREACHABLE) and logs one
  * line with operation, principalKind and result, never a principal id or an entity value.
@@ -64,7 +65,7 @@ internal class HighRiskLiveAuthoriseFilter(
     ) {
         val http = request as HttpServletRequest
         val path = PathContainer.parsePath(http.requestURI.removePrefix(http.contextPath.orEmpty()))
-        val line = operations.serving(http.method, path)
+        val line = operations.checking(http.method, path)
         if (line == null) {
             chain.doFilter(request, response)
             return
