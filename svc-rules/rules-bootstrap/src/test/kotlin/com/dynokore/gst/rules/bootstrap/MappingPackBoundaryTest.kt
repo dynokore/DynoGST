@@ -9,6 +9,8 @@ import com.dynokore.gst.rules.adapters.persistence.ArmedPackLookup
 import com.dynokore.gst.rules.adapters.persistence.JooqMappingPackStore
 import com.dynokore.gst.rules.adapters.persistence.JooqRateSourceAcceptanceStore
 import com.dynokore.gst.rules.adapters.persistence.jooq.tables.references.RATE_SOURCE_ACCEPTANCE
+import com.dynokore.gst.rules.application.AcceptanceWithdrawal
+import com.dynokore.gst.rules.application.AcceptanceWithdrawalAudit
 import com.dynokore.gst.rules.application.HolderCopyPort
 import com.dynokore.gst.rules.application.HolderCopyRequest
 import com.dynokore.gst.rules.application.HolderCopyResult
@@ -20,6 +22,7 @@ import com.dynokore.gst.rules.application.PackEvent
 import com.dynokore.gst.rules.application.PackEventEmitter
 import com.dynokore.gst.rules.application.RateSourceAcceptance
 import com.dynokore.gst.rules.application.RateSourcePort
+import com.dynokore.gst.rules.application.WithdrawalOutcome
 import com.dynokore.gst.rules.served.TENANT_A
 import com.dynokore.gst.rules.served.USER_A_TOKEN
 import com.dynokore.gst.rules.served.workloadToken
@@ -52,6 +55,7 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -797,48 +801,6 @@ class MappingPackBoundaryTest(
     }
 
     @Test
-    fun `INV-AC-28443 submitForApproval stores and returns a clientNote, and a body without a note stores none`() {
-        fun freshDraft(): String {
-            val version = "cn-${UUID.randomUUID().toString().take(8)}"
-            val packId = seedPack(version)
-            deltaRow(TENANT_A, version, "COMPLETE")
-            return packId
-        }
-
-        fun submitWith(
-            packId: String,
-            body: String?,
-        ) = call("POST", "$PACKS/$packId/submissions?entityRef=$ENTITY", body)
-
-        fun storedNote(packId: String) =
-            value(TENANT_A, "select client_note from rules.pack_registry where pack_id = ?", packId)
-
-        fun answeredNote(answer: HttpResponse<String>) = json(answer).get("clientNote")?.takeUnless { it.isNull }
-
-        fun readBack(packId: String) = call("GET", "$PACKS/$packId?entityRef=$ENTITY", null)
-
-        val noted = freshDraft()
-        val answer = submitWith(noted, """{"clientNote":"please review"}""")
-        answer.statusCode() shouldBe 200
-        json(answer).get("status").asString() shouldBe "SUBMITTED"
-        answeredNote(answer)?.asString() shouldBe "please review"
-        answeredNote(readBack(noted))?.asString() shouldBe "please review"
-        storedNote(noted) shouldBe "please review"
-
-        listOf(null, "{}", """{"clientNote":null}""").forEach { body ->
-            val packId = freshDraft()
-            val accepted = submitWith(packId, body)
-            io.kotest.assertions.withClue("body $body: ${accepted.body()}") {
-                accepted.statusCode() shouldBe 200
-                json(accepted).get("status").asString() shouldBe "SUBMITTED"
-                answeredNote(accepted) shouldBe null
-                answeredNote(readBack(packId)) shouldBe null
-                storedNote(packId) shouldBe null
-            }
-        }
-    }
-
-    @Test
     fun `submitForApproval refuses a caller the edge does not name and leaves nothing stored`() {
         val packId = seedPack("rc-s")
         deltaRow(TENANT_A, "rc-s", "COMPLETE")
@@ -1007,6 +969,7 @@ class MappingPackClientNoteBoundaryTest(
     @Autowired private val tx: TransactionRunner,
     @Autowired private val db: org.jooq.DSLContext,
     @Autowired private val clock: java.time.Clock,
+    @Autowired private val audit: AuditWriter,
 ) : MappingPackSupport(port) {
     private var counter = 0
 
@@ -1051,6 +1014,48 @@ class MappingPackClientNoteBoundaryTest(
         noteOf(answer) shouldBe note
         noteOf(readPack(packId)) shouldBe note
         storedNote(packId) shouldBe note
+    }
+
+    @Test
+    fun `INV-AC-28443 submitForApproval stores and returns a clientNote, and a body without a note stores none`() {
+        fun freshDraft(): String {
+            val version = "cn-${UUID.randomUUID().toString().take(8)}"
+            val packId = seedPack(version)
+            deltaRow(TENANT_A, version, "COMPLETE")
+            return packId
+        }
+
+        fun submitWith(
+            packId: String,
+            body: String?,
+        ) = call("POST", "$PACKS/$packId/submissions?entityRef=$ENTITY", body)
+
+        fun storedNote(packId: String) =
+            value(TENANT_A, "select client_note from rules.pack_registry where pack_id = ?", packId)
+
+        fun answeredNote(answer: HttpResponse<String>) = json(answer).get("clientNote")?.takeUnless { it.isNull }
+
+        fun readBack(packId: String) = call("GET", "$PACKS/$packId?entityRef=$ENTITY", null)
+
+        val noted = freshDraft()
+        val answer = submitWith(noted, """{"clientNote":"please review"}""")
+        answer.statusCode() shouldBe 200
+        json(answer).get("status").asString() shouldBe "SUBMITTED"
+        answeredNote(answer)?.asString() shouldBe "please review"
+        answeredNote(readBack(noted))?.asString() shouldBe "please review"
+        storedNote(noted) shouldBe "please review"
+
+        listOf(null, "{}", """{"clientNote":null}""").forEach { body ->
+            val packId = freshDraft()
+            val accepted = submitWith(packId, body)
+            io.kotest.assertions.withClue("body $body: ${accepted.body()}") {
+                accepted.statusCode() shouldBe 200
+                json(accepted).get("status").asString() shouldBe "SUBMITTED"
+                answeredNote(accepted) shouldBe null
+                answeredNote(readBack(packId)) shouldBe null
+                storedNote(packId) shouldBe null
+            }
+        }
     }
 
     @Test
@@ -1172,7 +1177,7 @@ class MappingPackClientNoteBoundaryTest(
     private fun store(
         dsl: org.jooq.DSLContext,
         context: TenantContext,
-    ) = JooqMappingPackStore(dsl, context, EngineVersion(null), clock)
+    ) = JooqMappingPackStore(dsl, context, EngineVersion(null), clock, audit)
 
     /** The store's read as the superuser, whom row-level security does not bind: only its own filter is left. */
     private fun noteReadWithoutRowSecurity(
@@ -1659,6 +1664,354 @@ class MappingPackOutcomesTest(
     }
 
     companion object {
+        @DynamicPropertySource
+        @JvmStatic
+        fun props(registry: DynamicPropertyRegistry) = registerCatalogue(registry)
+    }
+}
+
+/**
+ * The withdrawal of an acceptance before the pack is approved, over HTTP and on the real store (INV-T-28440,
+ * INV-REQ-729 behaviour 4, owner ruling UI-14 A): `user-b` accepts and withdraws, `user-a` is the other user of the
+ * same tenant. Same configuration as [MappingPackBoundaryTest], so Spring's test context cache gives one service.
+ */
+@SpringBootTest(
+    classes = [MappingDoubles::class, MappingAllowingPorts::class, RulesApplication::class],
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = [
+        "service-runtime.idempotency.schema=rules",
+        "service-runtime.workload-identity.callers[0].service=$CONSOLE",
+        "service-runtime.workload-identity.callers[0].subject=subject-of-$CONSOLE",
+        "service-runtime.workload-identity.callers[1].service=$CONSOLE$ALT",
+        "service-runtime.workload-identity.callers[1].subject=subject-of-$CONSOLE$ALT",
+    ],
+)
+class MappingPackWithdrawalTest(
+    @org.springframework.boot.test.web.server.LocalServerPort port: Int,
+    @Autowired private val tenants: TenantContext,
+    @Autowired private val tx: TransactionRunner,
+    @Autowired private val db: org.jooq.DSLContext,
+    @Autowired private val clock: java.time.Clock,
+    @Autowired private val audit: AuditWriter,
+) : MappingPackSupport(port) {
+    private var counter = 0
+
+    @org.junit.jupiter.api.BeforeEach
+    fun resetProbe() = MappingPortProbe.reset()
+
+    private fun label() = "2026.${++counter}-${UUID.randomUUID().toString().take(6)}"
+
+    private fun codeOf(response: HttpResponse<String>): String = json(response).get("code").asString()
+
+    private fun accept(
+        packId: String,
+        entryId: String,
+        user: String = USER_B_TOKEN,
+    ) = call(
+        "POST",
+        "$PACKS/$packId/entries/$entryId/source-class-acceptance",
+        """{"rationale":"seen","expiresOn":"2099-01-01","entityRef":"$ENTITY"}""",
+        user,
+    )
+
+    private fun withdraw(
+        packId: String,
+        entryId: String,
+        user: String = USER_B_TOKEN,
+        body: String = """{"entityRef":"$ENTITY"}""",
+    ) = call("POST", "$PACKS/$packId/entries/$entryId/source-class-acceptance/withdrawal", body, user)
+
+    /** A DRAFT pack with the given SECONDARY entries, each accepted by `user-b`; returns the pack id and its label. */
+    private fun accepted(vararg entries: String): Pair<String, String> {
+        val label = label()
+        val packId = draft(label)
+        entries.forEach {
+            ok(mapCode(packId, it, "SR", "SECONDARY"), 201)
+            ok(accept(packId, it)).get("accepted").asBoolean() shouldBe true
+        }
+        return packId to label
+    }
+
+    private fun withdrawals(label: String) =
+        rows(
+            TENANT_A,
+            "select * from rules.mapping_acceptance_withdrawal where pack_version = '$label' order by entry_id",
+        )
+
+    private fun acceptanceRows(
+        label: String,
+        columns: String,
+    ) = rows(TENANT_A, "select $columns from rules.mapping_entry_acceptance where pack_version = '$label'")
+
+    private fun audits(packId: String) =
+        rows(
+            TENANT_A,
+            "select data::text as payload, entity_ref, doc_uuid, subject from rules.outbox where tenant_id = " +
+                "'$TENANT_A' and type = '${PlatformEventCatalogue.AUDIT_ENTRY_RECORDED.eventType}' order by seq",
+        ).filter {
+            mapper.readTree(it["payload"] as String).let { e ->
+                e.get("action").asString() == WITHDRAWN && e.get("scope").asString().startsWith("$packId:")
+            }
+        }
+
+    private fun items(packId: String): List<JsonNode> =
+        ok(call("GET", "$PACKS/$packId/entries?entityRef=$ENTITY")).get("items").let { all ->
+            (0 until all.size()).map { all.get(it) }
+        }
+
+    private fun acceptedIds(packId: String): List<String> =
+        items(packId).filter { it.get("accepted").asBoolean() }.map { it.get("entryId").asString() }
+
+    private fun unaccepted(packId: String): Int =
+        ok(call("GET", "$PACKS/$packId?entityRef=$ENTITY")).get("unacceptedNonPrimaryCount").asInt()
+
+    private fun refusal(
+        response: HttpResponse<String>,
+        status: Int,
+        code: String,
+    ) {
+        io.kotest.assertions.withClue(response.body()) {
+            response.statusCode() shouldBe status
+            codeOf(response) shouldBe code
+        }
+    }
+
+    private fun directStore(writer: AuditWriter) = JooqMappingPackStore(db, tenants, EngineVersion(null), clock, writer)
+
+    private fun direct(
+        writer: AuditWriter,
+        packId: String,
+        entryId: String,
+        acceptedBy: String,
+    ): WithdrawalOutcome =
+        tenants.bind(TENANT_A, "user-b") {
+            tx.inTransaction {
+                directStore(writer).withdrawAcceptance(
+                    AcceptanceWithdrawal(packId, entryId, acceptedBy, "user-b", java.time.Instant.now()),
+                    AcceptanceWithdrawalAudit(WITHDRAWN, "user-b", packId, entryId, java.time.Instant.now()),
+                )
+            }
+        }
+
+    @Test
+    fun `INV-AC-28444 the accepting user withdraws, the entry leaves the accepted set, approve gives RUL-007`() {
+        val (packId, label) = accepted("S1", "S2")
+        deltaRow(TENANT_A, label, "COMPLETE")
+        ok(submit(packId))
+        acceptedIds(packId) shouldBe listOf("S1", "S2")
+        val answer = ok(withdraw(packId, "S1"))
+        answer.get("entryId").asString() shouldBe "S1"
+        answer.get("accepted").asBoolean() shouldBe false
+        acceptedIds(packId) shouldBe listOf("S2")
+        withdrawals(label).map { it["entry_id"] to it["withdrawn_by"] } shouldBe listOf("S1" to "user-b")
+        acceptanceRows(label, "entry_id").size shouldBe 2
+        refusal(approve(packId), 422, "RUL-007")
+    }
+
+    @Test
+    fun `INV-AC-28444 the audit entry holds the user ID, the references and the prior acceptance, and no role`() {
+        val (packId, label) = accepted("S1")
+        audits(packId) shouldBe emptyList()
+        ok(withdraw(packId, "S1"))
+        val row = audits(packId).single()
+        val entry = mapper.readTree(row["payload"] as String)
+        entry.get("actor").asString() shouldBe "user-b"
+        entry.get("action").asString() shouldBe WITHDRAWN
+        entry.get("scope").asString() shouldBe "$packId:S1"
+        entry.get("reason").asString() shouldBe "$packId:S1"
+        val prior = entry.get("priorState")
+        prior.get("acceptedBy").asString() shouldBe "user-b"
+        val priorAt = java.time.Instant.parse(prior.get("acceptedAt").asString())
+        val storedMicros = acceptanceRows(label, "(extract(epoch from accepted_at) * 1000000)::bigint as micros")
+        (priorAt.epochSecond * MICROS + priorAt.nano / NANOS_PER_MICRO).toString() shouldBe
+            storedMicros.single()["micros"].toString()
+        row["entity_ref"] shouldBe ENTITY
+        row["doc_uuid"] shouldBe null
+        row["subject"].toString() shouldContain "$packId:S1"
+        entry.toString() shouldNotContain "tax.approver"
+    }
+
+    @Test
+    fun `INV-AC-28444 another user of the tenant who holds the key is refused 403 SRT-004 and nothing changes`() {
+        val (packId, _) = accepted("S1")
+        val before = snapshot()
+        val answer = withdraw(packId, "S1", USER_A_TOKEN)
+        refusal(answer, 403, "SRT-004")
+        answer.body() shouldNotContain "user-b"
+        snapshot() shouldBe before
+        audits(packId) shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-28444 a pack in APPROVED answers 409 SRT-008 and nothing changes`() {
+        val (packId, label) = accepted("S1")
+        deltaRow(TENANT_A, label, "COMPLETE")
+        ok(submit(packId))
+        ok(approve(packId))
+        val before = snapshot()
+        refusal(withdraw(packId, "S1"), 409, "SRT-008")
+        snapshot() shouldBe before
+    }
+
+    @Test
+    fun `INV-AC-28444 a repeat of the withdrawal answers 200, writes no second row and one audit entry in total`() {
+        val (packId, label) = accepted("S1")
+        ok(withdraw(packId, "S1"))
+        val before = snapshot()
+        ok(withdraw(packId, "S1")).get("accepted").asBoolean() shouldBe false
+        snapshot() shouldBe before
+        withdrawals(label).size shouldBe 1
+        audits(packId).size shouldBe 1
+    }
+
+    @Test
+    fun `INV-AC-28444 a withdrawal with no acceptance in force answers 200 and changes nothing`() {
+        val label = label()
+        val packId = draft(label)
+        ok(mapCode(packId, "S1", "SR", "SECONDARY"), 201)
+        val before = snapshot()
+        ok(withdraw(packId, "S1")).get("accepted").asBoolean() shouldBe false
+        snapshot() shouldBe before
+    }
+
+    @Test
+    fun `INV-AC-28444 an accept after a withdrawal puts the entry back into the accepted set`() {
+        val (packId, label) = accepted("S1", "S2")
+        ok(withdraw(packId, "S1"))
+        acceptedIds(packId) shouldBe listOf("S2")
+        ok(accept(packId, "S1")).get("accepted").asBoolean() shouldBe true
+        acceptedIds(packId) shouldBe listOf("S1", "S2")
+        withdrawals(label).size shouldBe 1
+        // and the new acceptance is itself in force: it can be withdrawn again, as a second withdrawal of its own
+        ok(withdraw(packId, "S1"))
+        withdrawals(label).size shouldBe 2
+        audits(packId).size shouldBe 2
+    }
+
+    @Test
+    fun `INV-AC-28444 the entry list shows the withdrawn entry unaccepted and the unaccepted count one higher`() {
+        val (packId, _) = accepted("S1", "S2")
+        unaccepted(packId) shouldBe 0
+        ok(withdraw(packId, "S1"))
+        unaccepted(packId) shouldBe 1
+        items(packId).associate { it.get("entryId").asString() to it.get("accepted").asBoolean() } shouldBe
+            mapOf("S1" to false, "S2" to true)
+        ok(accept(packId, "S1"))
+        unaccepted(packId) shouldBe 0
+        items(packId).all { it.get("accepted").asBoolean() } shouldBe true
+    }
+
+    @Test
+    fun `INV-AC-28444 an unexpired acceptance of a replaced entry with another IRAS code is stored anew`() {
+        val (packId, label) = accepted("S1")
+        val first = acceptanceRows(label, "accepted_at")
+        ok(mapCode(packId, "S1", "ZR", "SECONDARY"), 201)
+        ok(accept(packId, "S1")).get("accepted").asBoolean() shouldBe true
+        val stored = acceptanceRows(label, "accepted_iras_code, accepted_at")
+        stored.single()["accepted_iras_code"] shouldBe "ZR"
+        stored.single()["accepted_at"] shouldNotBe first.single()["accepted_at"]
+        acceptedIds(packId) shouldBe listOf("S1")
+    }
+
+    @Test
+    fun `INV-AC-28444 the real store records a withdrawal and the controller answers 200, one row each time`() {
+        val (packId, label) = accepted("S1", "S2")
+        direct(audit, packId, "S1", "user-b") shouldBe WithdrawalOutcome.RECORDED
+        withdrawals(label).size shouldBe 1
+        direct(audit, packId, "S1", "user-b") shouldBe WithdrawalOutcome.RECORDED
+        withdrawals(label).size shouldBe 1
+        audits(packId).size shouldBe 1
+        ok(withdraw(packId, "S2")).get("accepted").asBoolean() shouldBe false
+        withdrawals(label).map { it["entry_id"] } shouldBe listOf("S1", "S2")
+    }
+
+    @Test
+    fun `INV-AC-28491 the port has no default body and the adapter path no longer answers UNAVAILABLE`() {
+        val defaults =
+            runCatching { Class.forName("com.dynokore.gst.rules.application.MappingPackStore\$DefaultImpls") }
+                .getOrNull()
+                ?.declaredMethods
+                ?.map { it.name }
+                .orEmpty()
+        defaults.contains("withdrawAcceptance") shouldBe false
+        val (packId, _) = accepted("S1")
+        direct(audit, packId, "S1", "user-b") shouldBe WithdrawalOutcome.RECORDED
+    }
+
+    @Test
+    fun `INV-AC-28444 a store call naming another acceptedBy than the row's answers UNAVAILABLE and changes nothing`() {
+        val (packId, _) = accepted("S1")
+        val before = snapshot()
+        direct(audit, packId, "S1", "user-a") shouldBe WithdrawalOutcome.UNAVAILABLE
+        direct(audit, packId, "S9", "user-b") shouldBe WithdrawalOutcome.UNAVAILABLE
+        snapshot() shouldBe before
+    }
+
+    @Test
+    fun `INV-AC-28444 a failing audit writer leaves no withdrawal row and the accepted flag true`() {
+        val (packId, label) = accepted("S1")
+        val failing =
+            object : AuditWriter {
+                override fun record(
+                    entry: AuditEntry,
+                    context: EventContext,
+                ): Envelope = throw AuditWriteFailed(IllegalStateException("down"))
+            }
+        val before = snapshot()
+        shouldThrow<AuditWriteFailed> { direct(failing, packId, "S1", "user-b") }
+        snapshot() shouldBe before
+        withdrawals(label) shouldBe emptyList()
+        acceptedIds(packId) shouldBe listOf("S1")
+    }
+
+    @Test
+    fun `INV-AC-28444 a permission answer DENY, no entityRef, an unknown pack or entry are refusals`() {
+        val (packId, _) = accepted("S1")
+        val before = snapshot()
+        MappingPortProbe.denyAuthority = true
+        refusal(withdraw(packId, "S1"), 403, "SRT-004")
+        MappingPortProbe.denyAuthority = false
+        refusal(withdraw(packId, "S1", body = "{}"), 403, "SRT-004")
+        refusal(withdraw("MAP-none", "S1"), 404, "SRT-005")
+        refusal(withdraw(packId, "S9"), 404, "SRT-005")
+        snapshot() shouldBe before
+    }
+
+    @Test
+    fun `INV-AC-28444 the withdrawal grants are select and insert, its key is unique, update and delete fail`() {
+        val (packId, label) = accepted("S1")
+        ok(withdraw(packId, "S1"))
+        rows(
+            TENANT_A,
+            "select privilege_type from information_schema.role_table_grants where table_schema = 'rules' and " +
+                "table_name = 'mapping_acceptance_withdrawal' and grantee = 'rules_runtime'",
+        ).map { it["privilege_type"] }.toSet() shouldBe setOf("SELECT", "INSERT")
+        val existing = withdrawals(label).single()
+        shouldThrow<Exception> {
+            value(
+                TENANT_A,
+                "insert into rules.mapping_acceptance_withdrawal (tenant_id, pack_type, pack_version, entry_id, " +
+                    "accepted_at, withdrawn_by) values (?::uuid, 'MAPPING', ?, 'S1', ?::timestamptz, 'user-b') " +
+                    "returning entry_id",
+                TENANT_A.toString(),
+                label,
+                existing["accepted_at"].toString(),
+            )
+        }
+        shouldThrow<Exception> {
+            value(TENANT_A, "update rules.mapping_acceptance_withdrawal set withdrawn_by = 'x' returning entry_id")
+        }
+        shouldThrow<Exception> {
+            value(TENANT_A, "delete from rules.mapping_acceptance_withdrawal returning entry_id")
+        }
+        withdrawals(label).size shouldBe 1
+    }
+
+    companion object {
+        private const val WITHDRAWN = "MAPPING_ACCEPTANCE_WITHDRAWN"
+        private const val MICROS = 1_000_000L
+        private const val NANOS_PER_MICRO = 1_000L
+
         @DynamicPropertySource
         @JvmStatic
         fun props(registry: DynamicPropertyRegistry) = registerCatalogue(registry)

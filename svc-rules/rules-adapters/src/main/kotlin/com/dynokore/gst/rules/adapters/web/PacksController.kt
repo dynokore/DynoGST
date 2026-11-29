@@ -52,6 +52,7 @@ import com.dynokore.gst.rules.application.ReprocessingRunState
 import com.dynokore.gst.rules.application.RollbackPack
 import com.dynokore.gst.rules.application.RollbackPackResult
 import com.dynokore.gst.rules.application.TenantReviewPolicyReader
+import com.dynokore.gst.rules.application.WithdrawAcceptanceCommand
 import com.dynokore.gst.rules.contract.api.MappingPacksApi
 import com.dynokore.gst.rules.contract.api.RegulatoryPacksApi
 import com.dynokore.gst.rules.contract.model.AcceptRateSourceRequest
@@ -77,6 +78,7 @@ import com.dynokore.gst.rules.contract.model.RateSourceAcceptance
 import com.dynokore.gst.rules.contract.model.RegulatoryPack
 import com.dynokore.gst.rules.contract.model.ReprocessingRun
 import com.dynokore.gst.rules.contract.model.SubmitForApprovalRequest
+import com.dynokore.gst.rules.contract.model.WithdrawSourceClassAcceptanceRequest
 import com.dynokore.gst.rules.domain.pack.GraceEnd
 import com.dynokore.gst.rules.domain.pack.GraceWindow
 import com.dynokore.gst.rules.domain.pack.PackLayers.MAPPING_PACK_TYPE
@@ -299,6 +301,31 @@ open class PacksController(
                         entryId,
                         request.rationale,
                         request.expiresOn,
+                    ),
+                ),
+            )
+            ResponseEntity.ok(entryAnswer(packId, entryId))
+        }
+
+    /**
+     * The accepting user withdraws the acceptance of one entry before the pack is approved (INV-REQ-729 behaviour 4,
+     * owner ruling UI-14 A). The permission, the ownership check and every refusal are the use case's; a refusal stores
+     * nothing, and no acceptance in force answers 200 with the entry and changes nothing.
+     */
+    override fun withdrawSourceClassAcceptance(
+        packId: String,
+        entryId: String,
+        idempotencyKey: UUID,
+        withdrawSourceClassAcceptanceRequest: WithdrawSourceClassAcceptanceRequest,
+    ): ResponseEntity<MappingEntry> =
+        transactions.inTransaction {
+            done(
+                authoring.withdrawAcceptance(
+                    WithdrawAcceptanceCommand(
+                        actor(),
+                        withdrawSourceClassAcceptanceRequest.entityRef.orEmpty(),
+                        packId,
+                        entryId,
                     ),
                 ),
             )

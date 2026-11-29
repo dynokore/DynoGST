@@ -5,6 +5,7 @@ import com.dynokore.gst.rules.adapters.persistence.JooqMappingPackStore
 import com.dynokore.gst.rules.application.MappingActivation
 import com.dynokore.gst.rules.application.MappingPackDraft
 import com.dynokore.gst.rules.domain.pack.PackStatus
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.tenancyjooq.TenancyProbe
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TenantId
@@ -47,6 +48,7 @@ class MappingActivationPostgresIT(
     @Autowired private val tx: TransactionRunner,
     @Autowired private val tenants: TenantContext,
     @Autowired db: DSLContext,
+    @Autowired audit: AuditWriter,
 ) {
     private val migrate: TenancyProbe = TenancyProbe.connect(pg.jdbcUrl, "rules_migrate", "rules_migrate_pw")
     private val tenant = TenantId(UUID.randomUUID())
@@ -56,6 +58,7 @@ class MappingActivationPostgresIT(
             tenants,
             EngineVersion(BuildProperties(Properties().apply { setProperty("version", "1.0.0") })),
             Clock.systemUTC(),
+            audit,
         )
 
     private fun <T> asTenant(block: JooqMappingPackStore.() -> T): T =

@@ -44,6 +44,8 @@ internal object SchemaInspection {
             "pack_entry_source",
             "mapping_entry_acceptance",
             "mapping_pack_approval",
+            // the insert-only withdrawal records of the acceptances, INV-T-28440, relational
+            "mapping_acceptance_withdrawal",
             // the acceptances of the rate sources of INV-T-24951, relational
             "rate_source_acceptance",
             "dry_run_delta",

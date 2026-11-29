@@ -12,6 +12,7 @@ import com.dynokore.gst.rules.domain.dryrun.DryRunComputation
 import com.dynokore.gst.rules.domain.dryrun.DryRunDelta
 import com.dynokore.gst.rules.domain.dryrun.SampledDocument
 import com.dynokore.gst.rules.domain.pack.PackStatus
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.tenancyjooq.TenancyProbe
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TenantId
@@ -54,6 +55,7 @@ class DryRunDeltaStoreIT(
     @Autowired private val tx: TransactionRunner,
     @Autowired private val tenants: TenantContext,
     @Autowired private val db: DSLContext,
+    @Autowired private val audit: AuditWriter,
 ) {
     private val runtime: TenancyProbe = TenancyProbe.connect(pg.jdbcUrl, "rules_runtime", "rules_runtime_pw")
     private val tenant = TenantId(UUID.randomUUID())
@@ -242,6 +244,7 @@ class DryRunDeltaStoreIT(
                 tenants,
                 EngineVersion(BuildProperties(Properties().apply { setProperty("version", ENGINE) })),
                 Clock.systemUTC(),
+                audit,
             )
         asTenant { packs.draft(MappingPackDraft(packId, tenant, "E-1", packId, "rules-actor", PackStatus.DRAFT)) }
         val version = runtime.inTenant(tenant) { fetchValue(PACK_VERSION, tenant.toString(), packId) } as String

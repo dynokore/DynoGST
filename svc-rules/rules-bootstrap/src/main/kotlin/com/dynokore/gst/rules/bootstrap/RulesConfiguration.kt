@@ -1141,7 +1141,8 @@ class RulesConfiguration {
         tenants: TenantContext,
         engineVersion: EngineVersion,
         clock: Clock,
-    ): JooqMappingPackStore = JooqMappingPackStore(dsl, tenants, engineVersion, clock)
+        audit: AuditWriter,
+    ): JooqMappingPackStore = JooqMappingPackStore(dsl, tenants, engineVersion, clock, audit)
 
     /** The build's own version from the `BuildProperties` that `buildInfo()` generates (absent in a bare context). */
     @Bean

@@ -130,13 +130,12 @@ interface MappingPackStore : MappingPackStatusStore {
 
     /**
      * Records the withdrawal, drops the acceptance of that entry from [acceptances] and stores [audit], in one unit of
-     * work. The default writes nothing and the use case refuses it (fail closed); the adapter change, INV-T-28440,
-     * overrides this method and removes the default.
+     * work. An answer of [WithdrawalOutcome.UNAVAILABLE] writes nothing and the use case refuses it (fail closed).
      */
     fun withdrawAcceptance(
         withdrawal: AcceptanceWithdrawal,
         audit: AcceptanceWithdrawalAudit,
-    ): WithdrawalOutcome = WithdrawalOutcome.UNAVAILABLE
+    ): WithdrawalOutcome
 
     fun approvals(packId: String): List<MappingApproval>
 
