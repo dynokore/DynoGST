@@ -91,10 +91,7 @@ class OutcomeFixture(
     private val jitter = JitterSource { 0.0 }
 
     init {
-        while (true) {
-            val item = workQueue.claimNext() ?: break
-            tenants.bind(item.tenant, actor) { runner.inTransaction { workQueue.complete(item) } }
-        }
+        resetWorkQueue()
     }
 
     fun applier(

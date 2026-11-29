@@ -165,10 +165,7 @@ class PayloadReadyDbTest {
 
         /** `claimNext` is cross-tenant: drops the items other tests left. */
         private fun drainQueue() {
-            while (true) {
-                val item = workQueue.claimNext() ?: break
-                tenants.bind(item.tenant, actor) { runner.inTransaction { workQueue.complete(item) } }
-            }
+            resetWorkQueue()
         }
 
         fun envelope(

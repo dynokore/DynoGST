@@ -127,10 +127,7 @@ class DocUuidIndependenceDbTest {
 
     /** Drops the items earlier tests left: `claimNext` is cross-tenant, so a leftover would be claimed here. */
     private fun Boundary.drain() {
-        while (true) {
-            val item = workQueue.claimNext() ?: break
-            tenants.bind(item.tenant, actor) { runner.inTransaction { workQueue.complete(item) } }
-        }
+        resetWorkQueue()
     }
 
     private fun Boundary.sentOrFail(result: SentResult?): SentResult.Sent =

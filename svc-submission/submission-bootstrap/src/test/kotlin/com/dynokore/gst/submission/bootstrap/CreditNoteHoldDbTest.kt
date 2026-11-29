@@ -203,10 +203,7 @@ class CreditNoteHoldDbTest {
 
         /** Drops every queued item: `claimNext` is cross-tenant, so left-overs would be claimed by the polls. */
         fun drain() {
-            while (true) {
-                val item = workQueue.claimNext() ?: break
-                tenants.bind(item.tenant, actor) { runner.inTransaction { workQueue.complete(item) } }
-            }
+            resetWorkQueue()
         }
 
         fun acknowledge(
