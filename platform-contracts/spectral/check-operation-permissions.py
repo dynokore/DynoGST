@@ -10,11 +10,24 @@ mapping. It fails, naming the directory and operationId, when:
       role property;
   (c) a row's permission is not a `key` of `permissions` in catalogue/role-permissions/role-permissions.yaml;
   (d) in a directory of COVERED or a directory that has a row, an operation whose x-operation has kind PERMISSION
-      or a permission property has no row; <directory>/openapi.yaml of each is read, and an unreadable file fails;
+      or a permission property has no row, unless the machine route key cover below accepts it;
+      <directory>/openapi.yaml of each is read, and an unreadable file fails;
   (e) the header differs, a row has another number of fields, a (directory, operationId) pair occurs twice, or the
       table has no data row;
   (f) a row's directory is not a member of COVERED, the fixed set of directories whose coverage does not depend on
       the rows the table has.
+
+Machine route key cover of (d) (INV-T-29611, INV-Q-29407 A): an operation without a row is accepted only when all
+of these hold:
+  - a data row of <root>/route-scopes/machine-route-keys.tsv has decided_by `machine`, method equal to the
+    operation's method key and path_template equal to its path key;
+  - that row's permission equals x-operation.permission;
+  - x-operation.kind is PERMISSION;
+  - x-operation has no role property;
+  - the operation object has the property x-principal.
+(d) also fails, naming the route table, when that table is missing or unreadable, its header is not method,
+path_template, permission, permission_also, decided_by, or a data row has another number of fields. This script does
+not check the content of the table otherwise; spectral/check-machine-route-keys.py does.
 
 All comparisons are by equality: no trimming, case folding, prefix or glob.
 Prints `operation-permissions-check: N rows` and exits 0 only when nothing fails.
@@ -31,6 +44,8 @@ HEADER = ["directory", "operationId", "permission"]
 TABLE = Path("spectral") / "operation-permissions.tsv"
 CATALOGUE = Path("catalogue") / "role-permissions" / "role-permissions.yaml"
 COVERED = ("masterdata", "rules", "service-runtime", "tenancy", "transport")
+ROUTE_TABLE = Path("route-scopes") / "machine-route-keys.tsv"
+ROUTE_HEADER = ["method", "path_template", "permission", "permission_also", "decided_by"]
 
 
 def read_tsv(path: Path, errors: list) -> list:
@@ -59,8 +74,40 @@ def read_tsv(path: Path, errors: list) -> list:
     return rows
 
 
+def read_machine_routes(root: Path, errors: list) -> set:
+    """(method, path_template, permission) of every data row of the route table whose decided_by is `machine`."""
+    try:
+        # read as bytes: no newline translation, so a carriage return stays part of its cell
+        lines = (root / ROUTE_TABLE).read_bytes().decode("utf-8").split("\n")
+    except (OSError, UnicodeDecodeError) as ex:
+        errors.append(f"{ROUTE_TABLE}: (d) unreadable: {ex}")
+        return set()
+    if lines and lines[-1] == "":
+        lines.pop()
+    if not lines or lines[0].split("\t") != ROUTE_HEADER:
+        errors.append(f"{ROUTE_TABLE}: (d) the header line must be {chr(9).join(ROUTE_HEADER)}")
+        return set()
+    routes = set()
+    for n, line in enumerate(lines[1:], 2):
+        fields = line.split("\t")
+        if len(fields) != len(ROUTE_HEADER):
+            errors.append(f"{ROUTE_TABLE}: (d) line {n} has {len(fields)} fields, expected {len(ROUTE_HEADER)}")
+            continue
+        method, path_template, permission, _, decided_by = fields
+        if decided_by == "machine":
+            routes.add((method, path_template, permission))
+    return routes
+
+
+def covered_by_route(method: str, path, op: dict, routes: set) -> bool:
+    """The machine route key cover of rule (d)."""
+    xo = op.get("x-operation")
+    return (isinstance(xo, dict) and xo.get("kind") == "PERMISSION" and "role" not in xo and "x-principal" in op
+            and isinstance(xo.get("permission"), str) and (method, path, xo["permission"]) in routes)
+
+
 def operations(root: Path, directory: str, errors: list) -> list:
-    """All operation objects of <directory>/openapi.yaml."""
+    """(method key, path key, operation object) of every operation of <directory>/openapi.yaml."""
     f = root / directory / "openapi.yaml"
     try:
         doc = yaml.safe_load(f.read_text(encoding="utf-8"))
@@ -69,10 +116,10 @@ def operations(root: Path, directory: str, errors: list) -> list:
         return []
     paths = doc.get("paths") if isinstance(doc, dict) else None
     ops = []
-    for item in (paths.values() if isinstance(paths, dict) else ()):
+    for path, item in (paths.items() if isinstance(paths, dict) else ()):
         for m in METHODS:
             if isinstance(item, dict) and isinstance(item.get(m), dict):
-                ops.append(item[m])
+                ops.append((m, path, item[m]))
     return ops
 
 
@@ -89,6 +136,7 @@ def main(argv) -> int:
     except (yaml.YAMLError, OSError, UnicodeDecodeError, KeyError, TypeError) as ex:
         errors.append(f"{CATALOGUE}: unreadable or without permissions: {ex}")
         keys = set()
+    routes = read_machine_routes(root, errors)
     cache: dict = {}
     for d, op_id, perm in rows:
         who = f"{d} {op_id}"
@@ -96,7 +144,7 @@ def main(argv) -> int:
             errors.append(f"{who}: (c) permission {perm!r} is not a key of the role-permissions catalogue")
         if d not in cache:
             cache[d] = operations(root, d, errors)
-        found = [o for o in cache[d] if o.get("operationId") == op_id]
+        found = [o for _, _, o in cache[d] if o.get("operationId") == op_id]
         if len(found) != 1:
             errors.append(f"{who}: (a) {len(found)} operations with this operationId in {d}/openapi.yaml, expected exactly 1")
             continue
@@ -115,10 +163,11 @@ def main(argv) -> int:
     for d in sorted(set(COVERED) | {r[0] for r in rows}):
         if d not in cache:
             cache[d] = operations(root, d, errors)
-        for o in cache[d]:
+        for method, path, o in cache[d]:
             xo = o.get("x-operation")
             if isinstance(xo, dict) and (xo.get("kind") == "PERMISSION" or "permission" in xo) \
-                    and (d, o.get("operationId")) not in listed:
+                    and (d, o.get("operationId")) not in listed \
+                    and not covered_by_route(method, path, o, routes):
                 errors.append(f"{d} {o.get('operationId')}: (d) x-operation carries a permission and the operation has no row")
     if errors:
         print("operation-permissions-check FAILED:")
