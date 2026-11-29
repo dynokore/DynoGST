@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: masterdata API
-  version: 1.30.0
+  version: 1.30.1
   description: >-
     Contract-first source of truth for masterdata (API-01, STK-44). The
     `masterdata-contract` module generates its server interfaces and DTOs
@@ -2905,8 +2905,9 @@ components:
             `scheme:effectiveFrom/effectiveTo` (nothing after the slash without
             an end date), sorted by effectiveFrom, then scheme, then
             effectiveTo, joined by `;`, without `evidenceRef`; `oldValue` is
-            absent when no item is held. A value longer than 500 characters is
-            cut to its first 497 followed by `...`.
+            absent when no item is held. In that order an item without an end
+            date counts as later than every end date. A value longer than 500
+            characters is cut to its first 497 followed by `...`.
           items:
             $ref: '#/components/schemas/ApprovedScheme'
     CounterpartyDryRunRequest:
