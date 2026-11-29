@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 import org.springframework.web.method.annotation.HandlerMethodValidationException
+import org.springframework.web.util.UriUtils
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -164,7 +165,9 @@ open class DocumentSearchController(
             ResponseEntity
                 .ok()
                 .header(HttpHeaders.CONTENT_TYPE, DocumentSearchCsv.CONTENT_TYPE)
-                .body(DocumentSearchCsv.render(items)) as ResponseEntity<DocumentSearchPage>
+                .headers { headers ->
+                    nextCursor?.let { headers.add(HttpHeaders.LINK, DocumentSearchCsv.nextLink(request, it)) }
+                }.body(DocumentSearchCsv.render(items)) as ResponseEntity<DocumentSearchPage>
         } else {
             ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(DocumentSearchPage(items, nextCursor))
         }
@@ -187,9 +190,10 @@ open class DocumentSearchController(
 internal object DocumentSearchCsv {
     const val CONTENT_TYPE = "text/csv;charset=UTF-8"
     private const val CRLF = "\r\n"
-    private const val FORMULA_STARTS = "=+-@"
+    private const val FORMULA_STARTS = "=+-@\t\r"
     private const val QUOTED = ",\"\r\n"
     private const val EXACT = 2
+    private const val CURSOR = "cursor"
     private val CSV = MediaType("text", "csv")
     private val HEADER =
         listOf("docUuid", "entityRef", "documentNumber", "version", "state", "acknowledgementId", "issueDate")
@@ -229,6 +233,25 @@ internal object DocumentSearchCsv {
             range.isWildcardSubtype -> 1
             else -> EXACT
         }
+
+    /**
+     * The next page of a CSV answer, whose body has no member for it: an RFC 8288 link whose target is a query-only
+     * RFC 3986 reference. It repeats the request's query with `cursor` set to [nextCursor]. Every character outside the
+     * unreserved set of each name and value is percent-encoded, so none of them can end the target or the header.
+     */
+    fun nextLink(
+        request: HttpServletRequest,
+        nextCursor: String,
+    ): String {
+        val kept =
+            request.parameterMap
+                .filterKeys { it != CURSOR }
+                .flatMap { (name, values) -> values.map { name to it } }
+        val query = (kept + (CURSOR to nextCursor)).joinToString("&") { "${encode(it.first)}=${encode(it.second)}" }
+        return "<?$query>; rel=\"next\""
+    }
+
+    private fun encode(part: String): String = UriUtils.encode(part, Charsets.UTF_8)
 
     /** RFC 4180: a header of the contract member names in contract order, CRLF lines, an absent member empty. */
     fun render(items: List<HitItem>): String {

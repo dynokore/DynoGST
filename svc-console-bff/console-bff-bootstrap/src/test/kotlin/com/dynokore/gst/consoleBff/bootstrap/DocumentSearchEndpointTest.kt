@@ -60,8 +60,11 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.validation.beanvalidation.MethodValidationPostProcessor
+import org.springframework.web.util.UriUtils
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.net.URI
+import java.net.URLDecoder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
@@ -712,5 +715,156 @@ class DocumentSearchAnswersTest {
         )) {
             generateSequence(checkNotNull(start(without(line)))) { it.cause }.last().message shouldBe name
         }
+    }
+}
+
+/**
+ * INV-AC-29815: the CSV answer names its next page in a Link header, and every formula-leading cell is prefixed. The
+ * requests carry their parameters in the query string of the URI, so a Link target is followed as it was written.
+ */
+class DocumentSearchCsvLinkTest {
+    /** Two pages for one set of criteria; [queries] records what the controller asked for. */
+    private class TwoPages : DocumentSearch {
+        val first = listOf(fakeHit("INV-1"), fakeHit("INV-2"))
+        val second = listOf(fakeHit("INV-3"))
+        val queries = mutableListOf<SearchDocumentsQuery>()
+
+        override fun search(query: SearchDocumentsQuery): SearchDocumentsResult {
+            queries += query
+            val page =
+                when (query.criteria.cursor) {
+                    null -> DocumentSearchPage(first, NEXT)
+                    NEXT -> DocumentSearchPage(second, null)
+                    else -> error("unknown cursor ${query.criteria.cursor}")
+                }
+            return SearchDocumentsResult.Found(page)
+        }
+    }
+
+    private fun read(
+        search: DocumentSearch,
+        target: String,
+        accept: String? = "text/csv",
+    ): MockHttpServletResponse {
+        val request =
+            get(URI.create(PATH + target))
+                .requestAttr(ConsoleSessionFilter.PRINCIPAL_ATTRIBUTE, ALLOWED)
+                .requestAttr(ConsoleSessionFilter.TENANT_ATTRIBUTE, TENANT.toString())
+        if (accept != null) request.header("Accept", accept)
+        val response = mvcOf(search).perform(request).andReturn().response
+        response.status shouldBe 200
+        return response
+    }
+
+    /** The target of the only Link header, which has the one link form and no raw delimiter inside the target. */
+    private fun target(response: MockHttpServletResponse): String {
+        val links = response.getHeaders("Link")
+        links.size shouldBe 1
+        val link = checkNotNull(Regex("<(\\?[A-Za-z0-9._~%=&-]*)>; rel=\"next\"").matchEntire(links.single())) { links }
+        return link.groupValues[1]
+    }
+
+    /** The name and value pairs of a query-only reference, decoded. */
+    private fun parameters(target: String): List<Pair<String, String>> =
+        target.removePrefix("?").split('&').map { pair ->
+            val parts = pair.split('=')
+            parts.size shouldBe 2
+            decode(parts[0]) to decode(parts[1])
+        }
+
+    private fun decode(part: String) = URLDecoder.decode(part, Charsets.UTF_8)
+
+    private fun encode(part: String) = UriUtils.encode(part, Charsets.UTF_8)
+
+    private fun uuidsOfCsv(response: MockHttpServletResponse): List<String> {
+        val lines = response.contentAsString.removeSuffix("\r\n").split("\r\n")
+        lines.first() shouldBe HEADER
+        return lines.drop(1).map { it.substringBefore(',') }
+    }
+
+    @Test
+    fun `INV-AC-29815 following the Link target of the first CSV page gives the second page with no hit lost`() {
+        val search = TwoPages()
+        val first = read(search, "?counterparty=Buyer&limit=2&state=READY")
+        val next = target(first)
+        parameters(next) shouldBe
+            listOf("counterparty" to "Buyer", "limit" to "2", "state" to "READY", "cursor" to NEXT)
+
+        val second = read(search, next)
+        uuidsOfCsv(first) shouldBe search.first.map { it.docUuid }
+        uuidsOfCsv(second) shouldBe search.second.map { it.docUuid }
+        val asked = DocumentSearchCriteria(counterparty = "Buyer", limit = 2, state = IndexState.READY)
+        search.queries.map { it.criteria } shouldBe listOf(asked, asked.copy(cursor = NEXT))
+    }
+
+    @Test
+    fun `INV-AC-29815 the last CSV page has no Link header`() {
+        val last = read(TwoPages(), "?cursor=${encode(NEXT)}")
+        last.contentType shouldBe "text/csv;charset=UTF-8"
+        last.getHeaders("Link") shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-29815 no JSON answer has a Link header`() {
+        val search = TwoPages()
+        for (accept in listOf(null, "application/json")) {
+            val first = read(search, "?counterparty=Buyer", accept)
+            body(first).get("nextCursor").asString() shouldBe NEXT
+            first.getHeaders("Link") shouldBe emptyList()
+            val second = read(search, "?counterparty=Buyer&cursor=${encode(NEXT)}", accept)
+            body(second).has("nextCursor") shouldBe false
+            second.getHeaders("Link") shouldBe emptyList()
+            (body(first).get("items").toList() + body(second).get("items").toList())
+                .map { it.get("docUuid").asString() } shouldBe (search.first + search.second).map { it.docUuid }
+        }
+    }
+
+    @Test
+    fun `INV-AC-29815 a hostile value comes back unchanged from the target and adds no link or header`() {
+        val hostile = "x>; rel=\"prev\", &=%\r\nLink: <y+z #\u00e9"
+        val name = "u>; ,\"&=\r\n"
+        val nextCursor = "n>;, &cursor=%\r\n+"
+        val queries = mutableListOf<SearchDocumentsQuery>()
+        val search =
+            DocumentSearch {
+                queries += it
+                SearchDocumentsResult.Found(DocumentSearchPage(listOf(fakeHit("n")), nextCursor))
+            }
+        val given = listOf("counterparty" to hostile, name to "1", "extra" to "a", "extra" to "", "cursor" to "old")
+        val query = given.joinToString("&", prefix = "?") { "${encode(it.first)}=${encode(it.second)}" }
+
+        val first = read(search, query)
+        val next = target(first)
+        parameters(next) shouldBe given.dropLast(1) + ("cursor" to nextCursor)
+        // the answer has the headers of the answer to a plain value, so the value added none
+        first.headerNames.sorted() shouldBe read(search, "?counterparty=plain").headerNames.sorted()
+
+        queries.clear()
+        read(search, query)
+        read(search, next)
+        queries.map { it.criteria } shouldBe
+            listOf("old", nextCursor).map { DocumentSearchCriteria(counterparty = hostile, cursor = it) }
+    }
+
+    @Test
+    fun `INV-AC-29815 a cell that starts with any of the six formula characters is prefixed with a single quote`() {
+        val cells =
+            listOf(
+                "=c" to "'=c",
+                "+c" to "'+c",
+                "-c" to "'-c",
+                "@c" to "'@c",
+                "\tc" to "'\tc",
+                // RFC 4180 quoting applies after the prefix
+                "\rc" to "\"'\rc\"",
+            )
+        val hits = cells.map { fakeHit(it.first) }
+        read(found(*hits.toTypedArray()), "").contentAsString shouldBe
+            "$HEADER\r\n" +
+            hits.indices.joinToString("") { "${hits[it].docUuid},E1,${cells[it].second},1,READY,,\r\n" }
+    }
+
+    private companion object {
+        const val NEXT = "page 2+/="
     }
 }
