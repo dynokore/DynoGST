@@ -87,8 +87,6 @@ class JooqMappingPackStore(
     private val clock: Clock,
     private val audit: AuditWriter,
 ) : MappingPackStore {
-    private val mapper = JsonMapper()
-
     private fun mine(packId: String): Condition =
         PACK_REGISTRY.PACK_ID
             .eq(packId)
@@ -310,45 +308,7 @@ class JooqMappingPackStore(
         )
     }
 
-    /**
-     * An acceptance is in force when its row has no withdrawal record for its own `accepted_at`, so a later acceptance
-     * of the same entry (a new `accepted_at`) is in force again (INV-T-28440).
-     */
-    private fun inForce(): Condition =
-        DSL.notExists(
-            DSL
-                .selectOne()
-                .from(MAPPING_ACCEPTANCE_WITHDRAWAL)
-                .where(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_TYPE.eq(MAPPING_ENTRY_ACCEPTANCE.PACK_TYPE))
-                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.TENANT_ID.eq(MAPPING_ENTRY_ACCEPTANCE.TENANT_ID))
-                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_VERSION.eq(MAPPING_ENTRY_ACCEPTANCE.PACK_VERSION))
-                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.ENTRY_ID.eq(MAPPING_ENTRY_ACCEPTANCE.ENTRY_ID))
-                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.ACCEPTED_AT.eq(MAPPING_ENTRY_ACCEPTANCE.ACCEPTED_AT)),
-        )
-
-    private fun acceptanceOf(
-        version: String,
-        entryId: String,
-    ): Condition =
-        MAPPING_ENTRY_ACCEPTANCE.PACK_TYPE
-            .eq(PACK_TYPE)
-            .and(MAPPING_ENTRY_ACCEPTANCE.TENANT_ID.eq(tenants.current().value))
-            .and(MAPPING_ENTRY_ACCEPTANCE.PACK_VERSION.eq(version))
-            .and(MAPPING_ENTRY_ACCEPTANCE.ENTRY_ID.eq(entryId))
-
-    /** The stored acceptance is a repeat of [acceptance]: unexpired, in force, and for the same code and class. */
-    private fun repeatOf(
-        version: String,
-        acceptance: MappingAcceptanceRecord,
-    ): Boolean =
-        dsl.fetchExists(
-            MAPPING_ENTRY_ACCEPTANCE,
-            acceptanceOf(version, acceptance.entryId)
-                .and(MAPPING_ENTRY_ACCEPTANCE.EXPIRES_ON.gt(LocalDate.now(clock.withZone(ZoneOffset.UTC))))
-                .and(inForce())
-                .and(MAPPING_ENTRY_ACCEPTANCE.ACCEPTED_IRAS_CODE.eq(acceptance.acceptedIrasCode))
-                .and(MAPPING_ENTRY_ACCEPTANCE.ACCEPTED_SOURCE_CLASS.eq(acceptance.acceptedSourceClass.name)),
-        )
+    private fun today(): LocalDate = LocalDate.now(clock.withZone(ZoneOffset.UTC))
 
     override fun recordAcceptance(
         packId: String,
@@ -357,7 +317,7 @@ class JooqMappingPackStore(
         val version = versionOf(packId)
         // a repeat of the acceptance in force (same code and class, not expired, not withdrawn) stores nothing
         // (contract repeatKey, INV-REQ-380); any other write is a new acceptance with a new accepted_at
-        if (repeatOf(version, acceptance)) return
+        if (repeatOfAcceptance(dsl, tenants.current().value, today(), version, acceptance)) return
         dsl
             .insertInto(MAPPING_ENTRY_ACCEPTANCE)
             .set(MAPPING_ENTRY_ACCEPTANCE.TENANT_ID, tenants.current().value)
@@ -398,7 +358,7 @@ class JooqMappingPackStore(
                     .eq(PACK_TYPE)
                     .and(MAPPING_ENTRY_ACCEPTANCE.TENANT_ID.eq(tenants.current().value))
                     .and(MAPPING_ENTRY_ACCEPTANCE.PACK_VERSION.eq(version))
-                    .and(inForce()),
+                    .and(acceptanceInForce()),
             ).orderBy(MAPPING_ENTRY_ACCEPTANCE.ENTRY_ID)
             .fetch()
             .map {
@@ -413,43 +373,13 @@ class JooqMappingPackStore(
             }
     }
 
-    /**
-     * Records the withdrawal of the acceptance of one entry (INV-REQ-729 behaviour 4, owner ruling UI-14 A) on the
-     * command's open transaction: the acceptance row is locked, the insert-only withdrawal record is written, the
-     * entry's accepted flag is reset and the audit entry is stored with the acting user ID (INV-REQ-1226). The
-     * acceptance row itself is kept. A failure of the audit writer propagates, so nothing commits.
-     */
+    /** Delegates to [AcceptanceWithdrawalWriter] on the open transaction of the command (INV-REQ-729 behaviour 4). */
     override fun withdrawAcceptance(
         withdrawal: AcceptanceWithdrawal,
         audit: AcceptanceWithdrawalAudit,
     ): WithdrawalOutcome {
         val pack = packHeader(withdrawal.packId) ?: return WithdrawalOutcome.UNAVAILABLE
-        val (version, entityRef) = pack
-        val row =
-            dsl
-                .selectFrom(MAPPING_ENTRY_ACCEPTANCE)
-                .where(acceptanceOf(version, withdrawal.entryId))
-                .forUpdate()
-                .fetchOne()
-        val outcome =
-            when {
-                row == null || row.acceptedBy != withdrawal.acceptedBy -> {
-                    WithdrawalOutcome.UNAVAILABLE
-                }
-
-                withdrawn(version, withdrawal.entryId, checkNotNull(row.acceptedAt)) -> {
-                    WithdrawalOutcome.RECORDED
-                }
-
-                else -> {
-                    val acceptedAt = checkNotNull(row.acceptedAt)
-                    insertWithdrawal(version, withdrawal, acceptedAt)
-                    resetAccepted(version, withdrawal.entryId)
-                    this.audit.record(auditEntry(audit, withdrawal, acceptedAt), auditContext(entityRef, audit))
-                    WithdrawalOutcome.RECORDED
-                }
-            }
-        return outcome
+        return AcceptanceWithdrawalWriter(dsl, tenants, this.audit).withdraw(pack.first, pack.second, withdrawal, audit)
     }
 
     private fun packHeader(packId: String): Pair<String, String>? =
@@ -459,85 +389,6 @@ class JooqMappingPackStore(
             .where(mine(packId))
             .fetchOne()
             ?.let { checkNotNull(it.value1()) to checkNotNull(it.value2()) }
-
-    private fun withdrawn(
-        version: String,
-        entryId: String,
-        acceptedAt: OffsetDateTime,
-    ): Boolean =
-        dsl.fetchExists(
-            MAPPING_ACCEPTANCE_WITHDRAWAL,
-            MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_TYPE
-                .eq(PACK_TYPE)
-                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.TENANT_ID.eq(tenants.current().value))
-                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_VERSION.eq(version))
-                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.ENTRY_ID.eq(entryId))
-                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.ACCEPTED_AT.eq(acceptedAt)),
-        )
-
-    private fun insertWithdrawal(
-        version: String,
-        withdrawal: AcceptanceWithdrawal,
-        acceptedAt: OffsetDateTime,
-    ) {
-        dsl
-            .insertInto(MAPPING_ACCEPTANCE_WITHDRAWAL)
-            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.TENANT_ID, tenants.current().value)
-            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_TYPE, PACK_TYPE)
-            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_VERSION, version)
-            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.ENTRY_ID, withdrawal.entryId)
-            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.ACCEPTED_AT, acceptedAt)
-            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.WITHDRAWN_BY, withdrawal.withdrawnBy)
-            .set(
-                MAPPING_ACCEPTANCE_WITHDRAWAL.WITHDRAWN_AT,
-                withdrawal.at.truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC),
-            ).execute()
-    }
-
-    private fun resetAccepted(
-        version: String,
-        entryId: String,
-    ) {
-        dsl
-            .update(PACK_ENTRY_SOURCE)
-            .set(PACK_ENTRY_SOURCE.ACCEPTED, false)
-            .where(entryOf(version).and(PACK_ENTRY_SOURCE.ENTRY_ID.eq(entryId)))
-            .execute()
-    }
-
-    private fun auditEntry(
-        audit: AcceptanceWithdrawalAudit,
-        withdrawal: AcceptanceWithdrawal,
-        acceptedAt: OffsetDateTime,
-    ): AuditEntry {
-        val reference = "${audit.packId}:${audit.entryId}"
-        val prior = mapOf("acceptedBy" to withdrawal.acceptedBy, "acceptedAt" to acceptedAt.toInstant().toString())
-        return AuditEntry(
-            actor = audit.actorUserId,
-            action = audit.action,
-            scope = reference,
-            reason = reference,
-            priorStateJson = mapper.writeValueAsString(prior),
-        )
-    }
-
-    private fun auditContext(
-        entityRef: String,
-        audit: AcceptanceWithdrawalAudit,
-    ): EventContext {
-        val correlation = CorrelationContext.currentCorrelationId()?.value ?: UUID.randomUUID().toString()
-        val causation = CorrelationContext.currentCausationId()?.value ?: correlation
-        return EventContext(
-            tenant = tenants.current(),
-            entity = EntityRef(entityRef),
-            docUuid = null,
-            transactionDate = null,
-            aggregateKey = "${audit.packId}:${audit.entryId}",
-            aggregateVersion = null,
-            correlation = CorrelationId(correlation),
-            causation = CausationId(causation),
-        )
-    }
 
     override fun approvals(packId: String): List<MappingApproval> {
         val version = versionOf(packId)
@@ -664,3 +515,187 @@ class JooqMappingPackStore(
         const val DRAFT_MIN_ENGINE_VERSION = "0.0.0"
     }
 }
+
+/**
+ * The withdrawal of one acceptance on the open transaction of the command (INV-REQ-729 behaviour 4, owner ruling
+ * UI-14 A): the acceptance row is locked, the insert-only withdrawal record is written, the entry's accepted flag is
+ * reset and the audit entry is stored with the acting user ID (INV-REQ-1226). The acceptance row itself is kept. A
+ * failure of the audit writer propagates, so nothing commits.
+ */
+internal class AcceptanceWithdrawalWriter(
+    private val dsl: DSLContext,
+    private val tenants: TenantContext,
+    private val writer: AuditWriter,
+) {
+    private val mapper = JsonMapper()
+
+    private fun entryOf(version: String): Condition =
+        PACK_ENTRY_SOURCE.PACK_TYPE
+            .eq(MAPPING_PACK_TYPE)
+            .and(PACK_ENTRY_SOURCE.TENANT_ID.eq(tenants.current().value))
+            .and(PACK_ENTRY_SOURCE.PACK_VERSION.eq(version))
+
+    /**
+     * Records the withdrawal of the acceptance of one entry (INV-REQ-729 behaviour 4, owner ruling UI-14 A) on the
+     * command's open transaction: the acceptance row is locked, the insert-only withdrawal record is written, the
+     * entry's accepted flag is reset and the audit entry is stored with the acting user ID (INV-REQ-1226). The
+     * acceptance row itself is kept. A failure of the audit writer propagates, so nothing commits.
+     */
+    fun withdraw(
+        version: String,
+        entityRef: String,
+        withdrawal: AcceptanceWithdrawal,
+        audit: AcceptanceWithdrawalAudit,
+    ): WithdrawalOutcome {
+        val row =
+            dsl
+                .selectFrom(MAPPING_ENTRY_ACCEPTANCE)
+                .where(acceptanceOf(tenants.current().value, version, withdrawal.entryId))
+                .forUpdate()
+                .fetchOne()
+        val outcome =
+            when {
+                row == null || row.acceptedBy != withdrawal.acceptedBy -> {
+                    WithdrawalOutcome.UNAVAILABLE
+                }
+
+                withdrawn(version, withdrawal.entryId, checkNotNull(row.acceptedAt)) -> {
+                    WithdrawalOutcome.RECORDED
+                }
+
+                else -> {
+                    val acceptedAt = checkNotNull(row.acceptedAt)
+                    insertWithdrawal(version, withdrawal, acceptedAt)
+                    resetAccepted(version, withdrawal.entryId)
+                    writer.record(auditEntry(audit, withdrawal, acceptedAt), auditContext(entityRef, audit))
+                    WithdrawalOutcome.RECORDED
+                }
+            }
+        return outcome
+    }
+
+    private fun withdrawn(
+        version: String,
+        entryId: String,
+        acceptedAt: OffsetDateTime,
+    ): Boolean =
+        dsl.fetchExists(
+            MAPPING_ACCEPTANCE_WITHDRAWAL,
+            MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_TYPE
+                .eq(MAPPING_PACK_TYPE)
+                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.TENANT_ID.eq(tenants.current().value))
+                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_VERSION.eq(version))
+                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.ENTRY_ID.eq(entryId))
+                .and(MAPPING_ACCEPTANCE_WITHDRAWAL.ACCEPTED_AT.eq(acceptedAt)),
+        )
+
+    private fun insertWithdrawal(
+        version: String,
+        withdrawal: AcceptanceWithdrawal,
+        acceptedAt: OffsetDateTime,
+    ) {
+        dsl
+            .insertInto(MAPPING_ACCEPTANCE_WITHDRAWAL)
+            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.TENANT_ID, tenants.current().value)
+            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_TYPE, MAPPING_PACK_TYPE)
+            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_VERSION, version)
+            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.ENTRY_ID, withdrawal.entryId)
+            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.ACCEPTED_AT, acceptedAt)
+            .set(MAPPING_ACCEPTANCE_WITHDRAWAL.WITHDRAWN_BY, withdrawal.withdrawnBy)
+            .set(
+                MAPPING_ACCEPTANCE_WITHDRAWAL.WITHDRAWN_AT,
+                withdrawal.at.truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC),
+            ).execute()
+    }
+
+    private fun resetAccepted(
+        version: String,
+        entryId: String,
+    ) {
+        dsl
+            .update(PACK_ENTRY_SOURCE)
+            .set(PACK_ENTRY_SOURCE.ACCEPTED, false)
+            .where(entryOf(version).and(PACK_ENTRY_SOURCE.ENTRY_ID.eq(entryId)))
+            .execute()
+    }
+
+    private fun auditEntry(
+        audit: AcceptanceWithdrawalAudit,
+        withdrawal: AcceptanceWithdrawal,
+        acceptedAt: OffsetDateTime,
+    ): AuditEntry {
+        val reference = "${audit.packId}:${audit.entryId}"
+        val prior = mapOf("acceptedBy" to withdrawal.acceptedBy, "acceptedAt" to acceptedAt.toInstant().toString())
+        return AuditEntry(
+            actor = audit.actorUserId,
+            action = audit.action,
+            scope = reference,
+            reason = reference,
+            priorStateJson = mapper.writeValueAsString(prior),
+        )
+    }
+
+    private fun auditContext(
+        entityRef: String,
+        audit: AcceptanceWithdrawalAudit,
+    ): EventContext {
+        val correlation = CorrelationContext.currentCorrelationId()?.value ?: UUID.randomUUID().toString()
+        val causation = CorrelationContext.currentCausationId()?.value ?: correlation
+        return EventContext(
+            tenant = tenants.current(),
+            entity = EntityRef(entityRef),
+            docUuid = null,
+            transactionDate = null,
+            aggregateKey = "${audit.packId}:${audit.entryId}",
+            aggregateVersion = null,
+            correlation = CorrelationId(correlation),
+            causation = CausationId(causation),
+        )
+    }
+}
+
+private const val MAPPING_PACK_TYPE = "MAPPING"
+
+/**
+ * An acceptance is in force when its row has no withdrawal record for its own `accepted_at`, so a later acceptance
+ * of the same entry (a new `accepted_at`) is in force again (INV-T-28440).
+ */
+internal fun acceptanceInForce(): Condition =
+    DSL.notExists(
+        DSL
+            .selectOne()
+            .from(MAPPING_ACCEPTANCE_WITHDRAWAL)
+            .where(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_TYPE.eq(MAPPING_ENTRY_ACCEPTANCE.PACK_TYPE))
+            .and(MAPPING_ACCEPTANCE_WITHDRAWAL.TENANT_ID.eq(MAPPING_ENTRY_ACCEPTANCE.TENANT_ID))
+            .and(MAPPING_ACCEPTANCE_WITHDRAWAL.PACK_VERSION.eq(MAPPING_ENTRY_ACCEPTANCE.PACK_VERSION))
+            .and(MAPPING_ACCEPTANCE_WITHDRAWAL.ENTRY_ID.eq(MAPPING_ENTRY_ACCEPTANCE.ENTRY_ID))
+            .and(MAPPING_ACCEPTANCE_WITHDRAWAL.ACCEPTED_AT.eq(MAPPING_ENTRY_ACCEPTANCE.ACCEPTED_AT)),
+    )
+
+internal fun acceptanceOf(
+    tenant: UUID,
+    version: String,
+    entryId: String,
+): Condition =
+    MAPPING_ENTRY_ACCEPTANCE.PACK_TYPE
+        .eq("MAPPING")
+        .and(MAPPING_ENTRY_ACCEPTANCE.TENANT_ID.eq(tenant))
+        .and(MAPPING_ENTRY_ACCEPTANCE.PACK_VERSION.eq(version))
+        .and(MAPPING_ENTRY_ACCEPTANCE.ENTRY_ID.eq(entryId))
+
+/** The stored acceptance is a repeat of [acceptance]: unexpired, in force, and for the same code and class. */
+internal fun repeatOfAcceptance(
+    dsl: DSLContext,
+    tenant: UUID,
+    today: LocalDate,
+    version: String,
+    acceptance: MappingAcceptanceRecord,
+): Boolean =
+    dsl.fetchExists(
+        MAPPING_ENTRY_ACCEPTANCE,
+        acceptanceOf(tenant, version, acceptance.entryId)
+            .and(MAPPING_ENTRY_ACCEPTANCE.EXPIRES_ON.gt(today))
+            .and(acceptanceInForce())
+            .and(MAPPING_ENTRY_ACCEPTANCE.ACCEPTED_IRAS_CODE.eq(acceptance.acceptedIrasCode))
+            .and(MAPPING_ENTRY_ACCEPTANCE.ACCEPTED_SOURCE_CLASS.eq(acceptance.acceptedSourceClass.name)),
+    )
