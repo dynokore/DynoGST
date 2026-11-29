@@ -332,6 +332,69 @@ class ReadPermissionContractTest {
         }
     }
 
+    /** Every table entry whose contract operation has no `x-operation.permission` equal to the entry key. */
+    private fun permissionFindings(
+        spec: String,
+        table: List<CatalogueReadPermissions.Entry>,
+    ): List<String> {
+        val paths = (Yaml().load<Map<String, Any?>>(spec)["paths"] as? Map<*, *>).orEmpty()
+        val operations =
+            paths.values
+                .flatMap { (it as? Map<*, *>).orEmpty().values }
+                .filterIsInstance<Map<*, *>>()
+                .filter { it["operationId"] is String }
+        return table.mapNotNull { e ->
+            val permission =
+                operations
+                    .singleOrNull { it["operationId"] == e.operationId }
+                    ?.let { (it["x-operation"] as? Map<*, *>)?.get("permission") }
+            if (permission == e.permissionKey) {
+                null
+            } else {
+                "x-operation.permission of ${e.operationId} is $permission, the table key is ${e.permissionKey}"
+            }
+        }
+    }
+
+    @Test
+    fun `INV-AC-26979 every table key equals the x-operation permission of its operation in the pinned contract`() {
+        check(CatalogueReadPermissions.ENTRIES.isNotEmpty()) { "the table is empty" }
+        val offences = permissionFindings(openapi, CatalogueReadPermissions.ENTRIES)
+        check(offences.isEmpty()) { offences.joinToString("; ") }
+    }
+
+    @Test
+    fun `INV-AC-26979 a changed key, a missing x-operation and a missing permission fail the comparison`() {
+        val e = CatalogueReadPermissions.ENTRIES.single { it.operationId == "getOverridePreview" }
+        for (key in listOf("exception.views", "validation.override", "Exception.view", "exception.view ", "")) {
+            val offences = permissionFindings(openapi, listOf(e.copy(permissionKey = key)))
+            check(offences.size == 1) { "key '$key' passed: $offences" }
+        }
+        val operation = "paths:\n  /p:\n    get:\n      operationId: getOverridePreview\n"
+        for (spec in listOf(
+            operation,
+            "$operation      x-operation:\n        kind: PERMISSION\n",
+            "paths: {}\n",
+        )) {
+            check(permissionFindings(spec, listOf(e)).size == 1) { "passed: $spec" }
+        }
+    }
+
+    @Test
+    fun `INV-AC-26979 getOverridePreview is one entry of exception view and is no longer unmapped`() {
+        val template = "/bff/exceptions/{id}/override-preview"
+        val e =
+            CatalogueReadPermissions.ENTRIES
+                .single { it.operationId == "getOverridePreview" || it.pathTemplate == template }
+        check(e == CatalogueReadPermissions.Entry("GET", template, "getOverridePreview", "exception.view")) {
+            "entry: $e"
+        }
+        check(EXPECTED_UNMAPPED == setOf("getExceptionDecisionTrace", "compareDocumentVersions")) {
+            "unmapped: $EXPECTED_UNMAPPED"
+        }
+        check(real().isEmpty()) { "${real()}" }
+    }
+
     private companion object {
         val DOMAINS: List<CatalogueReadPermissions.DomainEntry> = CatalogueReadPermissions.DOMAIN_ENTRIES
 
@@ -339,7 +402,6 @@ class ReadPermissionContractTest {
         val EXPECTED_UNMAPPED: Set<String> =
             setOf(
                 "getExceptionDecisionTrace",
-                "getOverridePreview",
                 "compareDocumentVersions",
             )
     }

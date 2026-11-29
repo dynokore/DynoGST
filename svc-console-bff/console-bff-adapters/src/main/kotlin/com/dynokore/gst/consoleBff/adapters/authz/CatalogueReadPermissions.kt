@@ -6,8 +6,8 @@ import com.dynokore.gst.consoleBff.application.authz.ReadPermissions
  * The permission-key source of the read authorisation filter: one table of the reads console-bff serves, each with the
  * `x-operation.permission` of its operation in the console-bff contract (the key the generated operation-to-roles map
  * is asked about). No role name is held (INV-Q-10027). The method is compared by equality and the path by segment
- * equality (a `{name}` segment takes one non-blank segment); any other route is unmapped
- * (null), so the filter refuses it (OWASP ASVS V4.1.1, deny by default).
+ * equality (a `{name}` segment takes one non-blank segment); any other route, and a request that two or more entries
+ * match, is unmapped (null), so the filter refuses it (OWASP ASVS V4.1.1, deny by default).
  */
 class CatalogueReadPermissions(
     private val domainEntries: List<DomainEntry> = DOMAIN_ENTRIES,
@@ -54,13 +54,30 @@ class CatalogueReadPermissions(
         method: String,
         path: String,
         queryValue: (String) -> String?,
+    ): String? {
+        val matched = entriesMatching(method, path)
+        // an ambiguous match is refused here too: it never falls through to the domain-keyed routes
+        return if (matched.isNotEmpty()) {
+            matched.singleOrNull()?.permissionKey
+        } else {
+            domainKeyOf(
+                method,
+                path,
+                queryValue,
+            )
+        }
+    }
+
+    private fun domainKeyOf(
+        method: String,
+        path: String,
+        queryValue: (String) -> String?,
     ): String? =
-        entryOf(method, path)?.permissionKey
-            ?: domainEntries
-                .firstOrNull { it.method == method && matches(it.pathTemplate, path) }
-                ?.let { entry ->
-                    queryValue(entry.domainParameter)?.takeIf { it.isNotBlank() }?.let { entry.keysByDomain[it] }
-                }
+        domainEntries
+            .firstOrNull { it.method == method && matches(it.pathTemplate, path) }
+            ?.let { entry ->
+                queryValue(entry.domainParameter)?.takeIf { it.isNotBlank() }?.let { entry.keysByDomain[it] }
+            }
 
     override fun entityParameterFor(
         method: String,
@@ -89,7 +106,12 @@ class CatalogueReadPermissions(
     private fun entryOf(
         method: String,
         pathTemplate: String,
-    ): Entry? = entries.firstOrNull { it.method == method && matchesSegments(it.pathTemplate, pathTemplate) }
+    ): Entry? = entriesMatching(method, pathTemplate).singleOrNull()
+
+    private fun entriesMatching(
+        method: String,
+        path: String,
+    ): List<Entry> = entries.filter { it.method == method && matchesSegments(it.pathTemplate, path) }
 
     companion object {
         /**
@@ -168,6 +190,8 @@ class CatalogueReadPermissions(
                     "submission.view-status",
                     entityListRead = true,
                 ),
+                // the entity-scope decision of validation.override stays in the use case, so a caller needs both
+                Entry("GET", "/bff/exceptions/{id}/override-preview", "getOverridePreview", "exception.view"),
             )
     }
 }

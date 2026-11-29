@@ -707,6 +707,7 @@ class ConsoleReadAuthorisationEntityPathTest {
                 "/bff/entities/{entityRef}/rendition-evidence",
                 "/bff/entities/{entityRef}/rendition-sample-checks/{checkId}/content",
                 "/bff/document-search",
+                "/bff/exceptions/{id}/override-preview",
             )
         table.entityPathVariableFor("GET", "/bff/entities/{entityRef}/rendition-evidence") shouldBe "entityRef"
     }
@@ -875,5 +876,136 @@ class ConsoleReadAuthorisationDocumentSearchTest {
         const val PATH = "/bff/document-search"
         const val SEARCH_ROLE = "fixture-search-viewer"
         const val OTHER_ROLE = "fixture-other-holder"
+    }
+}
+
+/** INV-AC-26979: the override preview route is decided by the read filter with the production table. */
+class ConsoleReadAuthorisationOverridePreviewTest {
+    private class FixedClock : Clock() {
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = this
+
+        override fun instant(): Instant = Instant.parse("2026-11-10T10:00:00Z")
+    }
+
+    private class Outcome(
+        val response: MockHttpServletResponse,
+        val chain: MockFilterChain,
+    ) {
+        val called get() = chain.request != null
+    }
+
+    private val clock = FixedClock()
+    private val tenant = TenantId.of("11111111-1111-1111-1111-111111111111")
+    private val asked = mutableListOf<String>()
+    private val replica =
+        AuthorityReplica(
+            clock,
+            OperationRoleMap { key ->
+                asked += key
+                if (key == "exception.view") mapOf(FIXTURE_ROLE to CellAllowance.PERMITTED) else emptyMap()
+            },
+        ).apply { onSnapshotComplete(1) }
+    private val production = CatalogueReadPermissions()
+
+    private fun grant(
+        scope: GrantScope,
+        ref: String,
+    ) = replica.accept(
+        AuthorityChanged(
+            tenant,
+            "p1",
+            2,
+            AuthorityRecord.RoleGrantRecord(
+                "g-$ref",
+                RoleGrantState.ACTIVE,
+                RoleGrant(FIXTURE_ROLE, scope, ref, clock.instant().minusSeconds(60)),
+            ),
+        ),
+    )
+
+    private fun run(
+        method: String = "GET",
+        uri: String = PATH,
+        table: CatalogueReadPermissions = production,
+    ): Outcome {
+        val request = MockHttpServletRequest(method, uri).apply { requestURI = uri }
+        request.setAttribute(ConsoleSessionFilter.PRINCIPAL_ATTRIBUTE, "p1")
+        request.setAttribute(ConsoleSessionFilter.TENANT_ATTRIBUTE, tenant.toString())
+        val response = MockHttpServletResponse()
+        val chain = MockFilterChain()
+        ConsoleReadAuthorisationFilter(table, replica, clock).doFilter(request, response, chain)
+        return Outcome(response, chain)
+    }
+
+    private fun refused(out: Outcome) {
+        out.response.status shouldBe 403
+        out.response.contentAsString shouldContain "SRT-004"
+        out.called shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-26979 the override preview route is allowed by a tenant-scope grant of exception view`() {
+        grant(GrantScope.TENANT, tenant.toString())
+        for (method in listOf("GET", "HEAD")) {
+            val out = run(method = method)
+            out.response.status shouldBe 200
+            out.called shouldBe true
+        }
+        asked.toSet() shouldBe setOf("exception.view")
+    }
+
+    @Test
+    fun `INV-AC-26979 the override preview route is denied without a grant and with an entity-scope grant only`() {
+        refused(run())
+        // an entity-scope grant never satisfies decideTenant, and the entry names no entity
+        grant(GrantScope.ENTITY, "e1")
+        refused(run())
+    }
+
+    @Test
+    fun `INV-AC-26979 the override preview look-alike paths are refused 403 without calling the chain`() {
+        grant(GrantScope.TENANT, tenant.toString())
+        for (uri in LOOK_ALIKES) {
+            production.keyFor("GET", uri) shouldBe null
+            refused(run(uri = uri))
+        }
+        asked shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-26979 a request that two entries match is refused 403 without calling the chain`() {
+        grant(GrantScope.TENANT, tenant.toString())
+        val entry = CatalogueReadPermissions.ENTRIES.single { it.operationId == "getOverridePreview" }
+        val ambiguous =
+            CatalogueReadPermissions(
+                entries =
+                    CatalogueReadPermissions.ENTRIES +
+                        entry.copy(pathTemplate = "/bff/exceptions/{other}/override-preview"),
+            )
+        refused(run(table = ambiguous))
+    }
+
+    @Test
+    fun `INV-AC-26979 POST on the preview path is passed on by the filter`() {
+        run(method = "POST").called shouldBe true
+        asked shouldBe emptyList()
+    }
+
+    private companion object {
+        const val FIXTURE_ROLE = "fixture-holder"
+        const val PATH = "/bff/exceptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/override-preview"
+        val LOOK_ALIKES =
+            listOf(
+                "/bff/exceptions//override-preview",
+                "/bff/exceptions/a/b/override-preview",
+                "/bff/exceptions/override-preview",
+                "/bff/exceptions/x/override-preview/",
+                "/bff/exceptions/x/Override-Preview",
+                "/bff/exceptions/x/override",
+                "/bff/exception/x/override-preview",
+                "/v1/exceptions/x/override-preview",
+            )
     }
 }
