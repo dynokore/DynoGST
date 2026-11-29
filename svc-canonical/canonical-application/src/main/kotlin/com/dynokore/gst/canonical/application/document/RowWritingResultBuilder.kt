@@ -17,7 +17,7 @@ class RowWritingResultBuilder(
         command: RecordDocumentCommand,
         docUuid: UUID,
     ): String {
-        if (command.direction == null || command.documentNumber == null ||
+        if (command.direction == null || command.documentNumber.isNullOrEmpty() ||
             command.documentFunction == null
         ) {
             throw RecordRefused("SRT-001")

@@ -210,6 +210,8 @@ class RowWritingResultBuilderTest {
     )
 
     private var innerCalls = 0
+    private val versionRequests = mutableListOf<UUID>()
+    private val factsRequests = mutableListOf<UUID>()
     private var factsAnswer: (() -> DocumentRowFacts?) = { facts() }
 
     private fun builder() =
@@ -219,8 +221,14 @@ class RowWritingResultBuilderTest {
                 calls += "inner"
                 "R"
             },
-            { if (it == d2) 3 else 1 },
-            { _, _, _, _ -> factsAnswer() },
+            {
+                versionRequests += it
+                if (it == d2) 3 else 1
+            },
+            { _, docUuid, _, _ ->
+                factsRequests += docUuid
+                factsAnswer()
+            },
             rowWriter,
         )
 
@@ -279,6 +287,35 @@ class RowWritingResultBuilderTest {
     fun `INV-AC-21478 absent document number is refused SRT-001 before any call`() {
         assertThrows<RecordRefused> { builder().build(command(number = null), d1) }.code shouldBe "SRT-001"
         calls shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-23317 C1 a present number is passed to the inserted row unchanged`() {
+        builder().build(command(number = "INV-001"), d1)
+        innerCalls shouldBe 1
+        inserted.single().documentNumber shouldBe "INV-001"
+        staged.size shouldBe 1
+    }
+
+    @Test
+    fun `INV-AC-23317 C2 a null number is refused SRT-001 before any call`() {
+        assertRefusedBeforeAnyCall(command(number = null))
+    }
+
+    @Test
+    fun `INV-AC-23317 C3 an empty number is refused SRT-001 before any call`() {
+        assertRefusedBeforeAnyCall(command(number = ""))
+    }
+
+    private fun assertRefusedBeforeAnyCall(refusedCommand: RecordDocumentCommand) {
+        val refused = assertThrows<RecordRefused> { builder().build(refusedCommand, d1) }
+        refused.code shouldBe "SRT-001"
+        withClue("inner builder") { innerCalls shouldBe 0 }
+        withClue("version source") { versionRequests shouldBe emptyList() }
+        withClue("facts source") { factsRequests shouldBe emptyList() }
+        withClue("store insert") { inserted shouldBe emptyList() }
+        withClue("store createVersion") { versionCalls shouldBe emptyList() }
+        withClue("publisher") { staged shouldBe emptyList() }
     }
 
     @Test
