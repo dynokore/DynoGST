@@ -38,8 +38,9 @@ fun interface WindowStateVersions {
  * `AggregateWindowChanged` per part that moves to CLOSED or LATE, appended to the outbox in the transaction the caller
  * has open, which is the one of the close. The payload is `aggregate-window-changed-payload.schema.json` of
  * platform-contracts: `entityRef`, `prescribedPeriod` (the `periodRef` of the span), `window.from`, `window.to`,
- * `state`, `stateVersion` (the counter of [WindowStateVersions]) and, for CLOSED, `aggregateId`. A state OPEN is not
- * a change of an existing window and is refused.
+ * `state`, `stateVersion` (the counter of [WindowStateVersions]) and, for CLOSED, `aggregateId`. Every event also
+ * names the window with `businessUnitRef` and `aggregateType`. A state OPEN is not a change of an existing window
+ * and is refused.
  *
  * As the adapter of [WindowMissedPublisher] it appends one event per call with `state` MISSED and the `findingCode`
  * [FINDING_CODE], with a `stateVersion` from the same counter and key as the CLOSED and LATE events of the part. For a
@@ -71,6 +72,8 @@ class WindowChangedOutbox(
         val payload =
             mapper.createObjectNode().also { node ->
                 node.put("entityRef", change.window.entityRef)
+                node.put("businessUnitRef", change.window.businessUnitRef)
+                node.put("aggregateType", change.window.aggregateType.name)
                 node.put("prescribedPeriod", change.part.periodRef)
                 node.putObject("window").also {
                     it.put("from", change.part.start.toString())
@@ -95,6 +98,8 @@ class WindowChangedOutbox(
         val payload =
             mapper.createObjectNode().also { node ->
                 node.put("entityRef", item.window.entityRef)
+                node.put("businessUnitRef", item.window.businessUnitRef)
+                node.put("aggregateType", item.window.aggregateType.name)
                 node.put("prescribedPeriod", periodRef)
                 node.putObject("window").also {
                     it.put("from", from.toString())

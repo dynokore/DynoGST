@@ -93,7 +93,16 @@ class MissedWindowOutboxTest {
         appended shouldHaveSize 2
         val (known, unknown) = bodies()
         members(known) shouldBe
-            listOf("entityRef", "findingCode", "prescribedPeriod", "state", "stateVersion", "window")
+            listOf(
+                "aggregateType",
+                "businessUnitRef",
+                "entityRef",
+                "findingCode",
+                "prescribedPeriod",
+                "state",
+                "stateVersion",
+                "window",
+            )
         known["entityRef"].asString() shouldBe "E-001"
         known["prescribedPeriod"].asString() shouldBe "2027-03"
         members(known["window"]) shouldBe listOf("from", "to")
@@ -104,7 +113,17 @@ class MissedWindowOutboxTest {
         known["stateVersion"].asLong() shouldBe 2L
 
         members(unknown) shouldBe
-            listOf("entityRef", "findingCode", "prescribedPeriod", "spanKnown", "state", "stateVersion", "window")
+            listOf(
+                "aggregateType",
+                "businessUnitRef",
+                "entityRef",
+                "findingCode",
+                "prescribedPeriod",
+                "spanKnown",
+                "state",
+                "stateVersion",
+                "window",
+            )
         unknown["entityRef"].asString() shouldBe "E-002"
         unknown["prescribedPeriod"].asString() shouldBe "UNKNOWN-SPAN"
         members(unknown["window"]) shouldBe listOf("from", "to")
@@ -146,7 +165,16 @@ class MissedWindowOutboxTest {
 
         val closed = bodies().last()
         members(closed) shouldBe
-            listOf("aggregateId", "entityRef", "prescribedPeriod", "state", "stateVersion", "window")
+            listOf(
+                "aggregateId",
+                "aggregateType",
+                "businessUnitRef",
+                "entityRef",
+                "prescribedPeriod",
+                "state",
+                "stateVersion",
+                "window",
+            )
         closed["state"].asString() shouldBe "CLOSED"
         closed["aggregateId"].asString() shouldBe aggregateId.toString()
         closed["stateVersion"].asLong() shouldBe 3L

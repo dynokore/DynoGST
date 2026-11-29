@@ -101,7 +101,16 @@ class WindowChangedEventBoundaryTest {
         publisher.changed(WindowChange(window, part, WindowState.CLOSED, aggregateId))
         val body = payload()
         body.propertyNames().toList().sorted() shouldBe
-            listOf("aggregateId", "entityRef", "prescribedPeriod", "state", "stateVersion", "window")
+            listOf(
+                "aggregateId",
+                "aggregateType",
+                "businessUnitRef",
+                "entityRef",
+                "prescribedPeriod",
+                "state",
+                "stateVersion",
+                "window",
+            )
         body["entityRef"].asString() shouldBe "E-001"
         body["prescribedPeriod"].asString() shouldBe "2022-Q1"
         body["window"]["from"].asString() shouldBe "2022-03-28"
