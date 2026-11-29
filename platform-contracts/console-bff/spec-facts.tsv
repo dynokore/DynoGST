@@ -19,3 +19,9 @@ openapi.yaml	/paths/~1bff~1exceptions~1{id}~1period-override-preview/get/x-opera
 openapi.yaml	/paths/~1bff~1exceptions~1{id}~1period-override-preview/get/x-operation/permission	equals	"exception.view"	INV-REQ-943
 openapi.yaml	/components/schemas/OverridePreview/properties/periodRef	absent	-	INV-REQ-943
 openapi.yaml	/components/schemas/OverridePreview/properties/entityRef	absent	-	INV-REQ-943
+openapi.yaml	/paths/~1bff~1entities~1{entityRef}~1periods~1{periodRef}~1intra-tenant-pairs/get/x-operation/permission	equals	"reconciliation.view"	INV-REQ-740
+openapi.yaml	/components/schemas/IntraTenantPairPage/required	equals	["items"]	INV-REQ-740
+openapi.yaml	/components/schemas/IntraTenantPair/required	equals	["docUuid","supply","purchase"]	INV-REQ-740
+openapi.yaml	/components/schemas/IntraTenantUnpaired/required	equals	["docUuid","side","entry"]	INV-REQ-740
+openapi.yaml	/components/schemas/PairSide/required	equals	["entityRef","documentVersion","lines"]	INV-REQ-740
+openapi.yaml	/components/schemas/PairLine/required	equals	["lineNumber","taxCode","netAmount","taxAmount"]	INV-REQ-740

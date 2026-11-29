@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: console-bff API
-  version: 1.30.0
+  version: 1.31.0
   description: >-
     Contract-first source of truth for console-bff (API-01, STK-44). The
     `console-bff-contract` module generates its server interfaces and DTOs
@@ -79,6 +79,8 @@ tags:
     description: Document search across the entities in the caller's scope (INV-REQ-1037, SCR-03.1).
   - name: profiles
     description: Operating profiles console-bff previews and applies (INV-REQ-1245, INV-REQ-1255, SCR-40.2).
+  - name: intra-tenant-view
+    description: The intra-tenant pairing view console-bff relays from reconciliation-svc (INV-REQ-740).
 paths:
   /v1/exceptions:
     get:
@@ -1632,6 +1634,69 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /bff/entities/{entityRef}/periods/{periodRef}/intra-tenant-pairs:
+    get:
+      operationId: getIntraTenantPairs
+      summary: Show each supply of the period with its matching purchase across two entities of the tenant
+      description: >-
+        The intra-tenant pairing view for people in the console
+        (INV-REQ-740). console-bff relays the page of reconciliation-svc
+        `viewIntraTenantPairs` unchanged and stores nothing. The view is
+        informational: differences in figures are shown and never flagged.
+        Cursor pagination (API-18); no offset and no total count.
+
+
+        Permission: decided per request on the scoped key
+        `reconciliation.view`, never by a role name (INV-Q-10027).
+
+
+        Timeout class (INV-REQ-1204 b7, INV-Q-3476): `console-web ->
+        console-bff`, 3 s for an operation making at most one downstream
+        call (x-timeout 3000).
+      tags: [intra-tenant-view]
+      x-principal: reporting
+      x-caller-auth: end-user
+      x-timeout: 3000
+      x-error-codes: []
+      x-requirements: [INV-REQ-740]
+      x-operation:
+        kind: PERMISSION
+        permission: reconciliation.view
+      parameters:
+        - name: entityRef
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 40
+        - name: periodRef
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 20
+            description: Opaque, calendar-issued (API-11); clients never construct it.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            maximum: 500
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of supply and purchase pairs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntraTenantPairPage'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   schemas:
     Exception:
@@ -2543,6 +2608,76 @@ components:
         resolvedCount: { type: integer, minimum: 0 }
         unchangedCount: { type: integer, minimum: 0 }
       required: [resolvedCount, unchangedCount]
+    IntraTenantPairPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntraTenantPair'
+        unpaired:
+          type: array
+          description: Records of the period with no matching record on the other side (INV-REQ-740). They count against `limit` together with `items`.
+          items:
+            $ref: '#/components/schemas/IntraTenantUnpaired'
+        nextCursor:
+          type: string
+      required: [items]
+    IntraTenantPair:
+      type: object
+      properties:
+        docUuid:
+          type: string
+          format: uuid
+        supply:
+          $ref: '#/components/schemas/PairSide'
+        purchase:
+          $ref: '#/components/schemas/PairSide'
+      required: [docUuid, supply, purchase]
+    IntraTenantUnpaired:
+      type: object
+      properties:
+        docUuid:
+          type: string
+          format: uuid
+        side:
+          type: string
+          enum: [SUPPLY, PURCHASE]
+        entry:
+          $ref: '#/components/schemas/PairSide'
+      required: [docUuid, side, entry]
+    PairSide:
+      type: object
+      properties:
+        entityRef:
+          type: string
+        documentVersion:
+          type: integer
+          minimum: 1
+          description: The latest effective version of the record.
+        lines:
+          type: array
+          description: One entry per stored line of that version in ascending `lineNumber`, never summed across tax codes or versions.
+          items:
+            $ref: '#/components/schemas/PairLine'
+      required: [entityRef, documentVersion, lines]
+    PairLine:
+      type: object
+      properties:
+        lineNumber:
+          type: integer
+          minimum: 1
+        taxCode:
+          type: string
+        netAmount:
+          type: string
+          format: decimal
+          pattern: '^-?\d{1,17}(\.\d{1,2})?$'
+        taxAmount:
+          type: string
+          format: decimal
+          pattern: '^-?\d{1,17}(\.\d{1,2})?$'
+      required: [lineNumber, taxCode, netAmount, taxAmount]
   responses:
     Error:
       description: Error (API-20 envelope)

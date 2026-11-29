@@ -2,3 +2,11 @@ file	pointer	relation	value	requirement
 openapi.yaml	/components/schemas/UploadGstReturnRequest/properties/formType/x-extensible-enum	absent	-	INV-REQ-957
 openapi.yaml	/components/schemas/UploadGstReturnRequest/properties/formType/enum	equals	["F5","F7","F8"]	INV-REQ-957
 openapi.yaml	/paths/~1internal~1v1~1reconciliation~1runs~1{runId}~1boxes~1{box}~1annotation/put/x-requirements	contains	"INV-REQ-633"	INV-REQ-633
+openapi.yaml	/paths/~1internal~1v1~1reconciliation~1entities~1{entityRef}~1periods~1{periodRef}~1intra-tenant-pairs/get/x-operation/permission	equals	"reconciliation.view"	INV-REQ-740
+openapi.yaml	/paths/~1internal~1v1~1reconciliation~1entities~1{entityRef}~1periods~1{periodRef}~1intra-tenant-pairs/get/x-sync-edge	equals	"console-bff->reconciliation-svc"	INV-REQ-740
+openapi.yaml	/paths/~1v1~1entities~1{entityRef}~1periods~1{periodRef}~1intra-tenant-pairs/get/x-operation/permission	equals	"machine.reconciliation.read"	INV-REQ-740
+openapi.yaml	/components/schemas/IntraTenantPairPage/required	equals	["items"]	INV-REQ-740
+openapi.yaml	/components/schemas/IntraTenantPair/required	equals	["docUuid","supply","purchase"]	INV-REQ-740
+openapi.yaml	/components/schemas/IntraTenantUnpaired/required	equals	["docUuid","side","entry"]	INV-REQ-740
+openapi.yaml	/components/schemas/PairSide/required	equals	["entityRef","documentVersion","lines"]	INV-REQ-740
+openapi.yaml	/components/schemas/PairLine/required	equals	["lineNumber","taxCode","netAmount","taxAmount"]	INV-REQ-740

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: reconciliation API
-  version: 1.14.0
+  version: 1.15.0
   description: >-
     Contract-first source of truth for reconciliation (API-01, STK-44). The
     `reconciliation-contract` module generates its server interfaces and DTOs
@@ -55,6 +55,8 @@ tags:
     description: Reconciliation runs and their work-papers (FR-Q.9, FR-Q.11).
   - name: backfill
     description: Read-only projection of the amount effect of a backfill on a period's return boxes (FR-R.9).
+  - name: intra-tenant-view
+    description: The person read of the intra-tenant pairing view, through console-bff (INV-REQ-740).
 paths:
   /v1/entities/{entityRef}/periods/{periodRef}/gst-return:
     put:
@@ -287,6 +289,11 @@ paths:
         scoped key (INV-Q-10027).
 
 
+        A pair is returned only when the caller is allowed the operation's
+        permission key on both entities of the pair, and a record of a
+        left-out pair is never listed as unpaired.
+
+
         Timeout class (INV-REQ-1204 b7, INV-Q-3476): `API gateway -> any
         other service's public /v1 operation`, 3 s (x-timeout 3000).
       tags: [reconciliation]
@@ -298,6 +305,65 @@ paths:
       x-operation:
         kind: PERMISSION
         permission: machine.reconciliation.read
+      parameters:
+        - $ref: '#/components/parameters/EntityRef'
+        - $ref: '#/components/parameters/PeriodRef'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            maximum: 500
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of supply and purchase pairs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntraTenantPairPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /internal/v1/reconciliation/entities/{entityRef}/periods/{periodRef}/intra-tenant-pairs:
+    get:
+      operationId: viewIntraTenantPairs
+      summary: Show a person each supply of the period with its matching purchase across two entities of the tenant
+      description: >-
+        The person read of the intra-tenant pairing view (INV-REQ-740),
+        called by console-bff for the console. It answers the page of the same
+        view as `listIntraTenantPairs`: informational only, differences in
+        figures shown and never flagged, records with no match listed in
+        `unpaired`. Cursor pagination (API-18); no offset and no total count;
+        `limit` counts the entries of `items` and `unpaired` together and one
+        cursor covers both.
+
+
+        The permission is decided per request by the owning service on the
+        scoped key (INV-Q-10027).
+
+
+        A pair is returned only when the caller is allowed the operation's
+        permission key on both entities of the pair, and a record of a
+        left-out pair is never listed as unpaired.
+
+
+        Timeout class (INV-REQ-1204 b7, INV-Q-3476): `console-bff ->
+        reconciliation-svc`, 2 s (x-timeout 2000).
+      tags: [intra-tenant-view]
+      x-principal: reporting
+      x-caller-auth: end-user
+      x-sync-edge: console-bff->reconciliation-svc
+      x-timeout: 2000
+      x-error-codes: []
+      x-requirements: [INV-REQ-740]
+      x-operation:
+        kind: PERMISSION
+        permission: reconciliation.view
       parameters:
         - $ref: '#/components/parameters/EntityRef'
         - $ref: '#/components/parameters/PeriodRef'

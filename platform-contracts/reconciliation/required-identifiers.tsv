@@ -67,3 +67,7 @@ side	property	openapi.yaml	INV-REQ-740
 entry	property	openapi.yaml	INV-REQ-740
 lines	property	openapi.yaml	INV-REQ-740
 lineNumber	property	openapi.yaml	INV-REQ-740
+# INV-T-29934. The person read of the intra-tenant pairing view (INV-REQ-740, INV-Q-29690 option A).
+viewIntraTenantPairs	operation	openapi.yaml	INV-REQ-740
+viewIntraTenantPairs.200	operation_response	openapi.yaml	INV-REQ-740
+viewIntraTenantPairs.default	operation_response	openapi.yaml	INV-REQ-740

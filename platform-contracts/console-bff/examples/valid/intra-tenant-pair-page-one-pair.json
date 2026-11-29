@@ -1,0 +1,49 @@
+{
+  "items": [
+    {
+      "docUuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "supply": {
+        "entityRef": "E-001",
+        "documentVersion": 1,
+        "lines": [
+          {
+            "lineNumber": 1,
+            "taxCode": "SR",
+            "netAmount": "100.00",
+            "taxAmount": "9.00"
+          }
+        ]
+      },
+      "purchase": {
+        "entityRef": "E-002",
+        "documentVersion": 1,
+        "lines": [
+          {
+            "lineNumber": 1,
+            "taxCode": "SR",
+            "netAmount": "100.00",
+            "taxAmount": "8.00"
+          }
+        ]
+      }
+    }
+  ],
+  "unpaired": [
+    {
+      "docUuid": "9b2d6f0a-1c3e-4a7b-8d5f-2e4c6a8b0d1f",
+      "side": "SUPPLY",
+      "entry": {
+        "entityRef": "E-001",
+        "documentVersion": 1,
+        "lines": [
+          {
+            "lineNumber": 1,
+            "taxCode": "SR",
+            "netAmount": "50.00",
+            "taxAmount": "4.50"
+          }
+        ]
+      }
+    }
+  ]
+}

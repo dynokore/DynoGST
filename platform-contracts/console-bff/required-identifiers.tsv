@@ -133,3 +133,25 @@ getPeriodOverridePreview.403	operation_response	openapi.yaml	INV-REQ-943
 getPeriodOverridePreview.404	operation_response	openapi.yaml	INV-REQ-943
 getPeriodOverridePreview.409	operation_response	openapi.yaml	INV-REQ-943
 getPeriodOverridePreview.default	operation_response	openapi.yaml	INV-REQ-943
+# INV-T-29934. The person read of the intra-tenant pairing view (INV-REQ-740, INV-Q-29690 option A).
+getIntraTenantPairs	operation	openapi.yaml	INV-REQ-740
+getIntraTenantPairs.200	operation_response	openapi.yaml	INV-REQ-740
+getIntraTenantPairs.default	operation_response	openapi.yaml	INV-REQ-740
+IntraTenantPairPage.items	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantPairPage.unpaired	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantPairPage.nextCursor	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantPair.docUuid	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantPair.supply	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantPair.purchase	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantUnpaired.docUuid	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantUnpaired.side	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantUnpaired.entry	schema_property	openapi.yaml	INV-REQ-740
+PairSide.entityRef	schema_property	openapi.yaml	INV-REQ-740
+PairSide.documentVersion	schema_property	openapi.yaml	INV-REQ-740
+PairSide.lines	schema_property	openapi.yaml	INV-REQ-740
+PairLine.lineNumber	schema_property	openapi.yaml	INV-REQ-740
+PairLine.taxCode	schema_property	openapi.yaml	INV-REQ-740
+PairLine.netAmount	schema_property	openapi.yaml	INV-REQ-740
+PairLine.taxAmount	schema_property	openapi.yaml	INV-REQ-740
+IntraTenantUnpaired.side.SUPPLY	schema_enum_value	openapi.yaml	INV-REQ-740
+IntraTenantUnpaired.side.PURCHASE	schema_enum_value	openapi.yaml	INV-REQ-740
