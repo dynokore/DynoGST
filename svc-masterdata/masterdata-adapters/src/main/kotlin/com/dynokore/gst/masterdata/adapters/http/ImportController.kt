@@ -108,8 +108,10 @@ open class ImportController(
     }
 
     override fun getCounterpartyImportDryRun(dryRunId: String): ResponseEntity<CounterpartyDryRunStatus> {
-        allowed()
-        val record = readDryRun.handle(dryRunId) ?: throw ApiRefusal(ClosedErrorCode.NOT_FOUND)
+        val actor = allowed()
+        // only the starter reads it (API-17): another principal's dry run is answered as an unknown id is
+        val record =
+            readDryRun.handle(dryRunId)?.takeIf { it.actor == actor } ?: throw ApiRefusal(ClosedErrorCode.NOT_FOUND)
         return ResponseEntity.ok(dryRunStatus(record))
     }
 
