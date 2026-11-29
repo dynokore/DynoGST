@@ -797,38 +797,6 @@ class MappingPackBoundaryTest(
     }
 
     @Test
-    fun `submitForApproval refuses a clientNote and stores nothing, and a body without a note submits`() {
-        fun freshDraft(): String {
-            val version = "cn-${UUID.randomUUID().toString().take(8)}"
-            val packId = seedPack(version)
-            deltaRow(TENANT_A, version, "COMPLETE")
-            return packId
-        }
-
-        fun submitWith(
-            packId: String,
-            body: String?,
-        ) = call("POST", "$PACKS/$packId/submissions?entityRef=$ENTITY", body)
-
-        val refused = freshDraft()
-        val before = snapshot()
-        val answer = submitWith(refused, """{"clientNote":"please review"}""")
-        answer.statusCode() shouldBe 400
-        json(answer).get("code").asString() shouldBe "SRT-001"
-        json(answer).get("detail").asString() shouldBe
-            "clientNote is not accepted: this service does not store it yet"
-        snapshot() shouldBe before
-
-        listOf(null, "{}", """{"clientNote":null}""").forEach { body ->
-            val accepted = submitWith(freshDraft(), body)
-            io.kotest.assertions.withClue("body $body: ${accepted.body()}") {
-                accepted.statusCode() shouldBe 200
-                json(accepted).get("status").asString() shouldBe "SUBMITTED"
-            }
-        }
-    }
-
-    @Test
     fun `submitForApproval refuses a caller the edge does not name and leaves nothing stored`() {
         val packId = seedPack("rc-s")
         deltaRow(TENANT_A, "rc-s", "COMPLETE")
@@ -950,6 +918,61 @@ class MappingPackBoundaryTest(
         activatedEvents(packId).size shouldBe 1
     }
 
+    @Test
+    fun `INV-AC-28443 the validator of the running service has no constraint on clientNote and keeps rationale's`() {
+        val validator = context.getBean("defaultValidator", jakarta.validation.Validator::class.java)
+
+        fun annotationsOf(
+            simpleName: String,
+            property: String,
+            getter: String,
+        ): List<Class<*>> {
+            val type = Class.forName("$GENERATED.$simpleName")
+            // a missing or renamed property cannot pass
+            type.getMethod(getter).returnType shouldBe String::class.java
+            return validator
+                .getConstraintsForClass(type)
+                .getConstraintsForProperty(property)
+                ?.constraintDescriptors
+                .orEmpty()
+                .map { it.annotation.annotationClass.java }
+        }
+
+        annotationsOf("SubmitForApprovalRequest", "clientNote", "getClientNote") shouldBe emptyList()
+        annotationsOf("AcceptSourceClassEntryRequest", "rationale", "getRationale") shouldContain
+            jakarta.validation.constraints.Size::class.java
+    }
+}
+
+/**
+ * The client note given at submission, over HTTP and in the store (INV-T-28439; INV-AC-28443). The same context
+ * configuration as [MappingPackBoundaryTest], so Spring's test context cache gives both classes one service.
+ */
+@SpringBootTest(
+    classes = [MappingDoubles::class, MappingAllowingPorts::class, RulesApplication::class],
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = [
+        "service-runtime.idempotency.schema=rules",
+        "service-runtime.workload-identity.callers[0].service=$CONSOLE",
+        "service-runtime.workload-identity.callers[0].subject=subject-of-$CONSOLE",
+        "service-runtime.workload-identity.callers[1].service=$CONSOLE$ALT",
+        "service-runtime.workload-identity.callers[1].subject=subject-of-$CONSOLE$ALT",
+    ],
+)
+class MappingPackClientNoteBoundaryTest(
+    @org.springframework.boot.test.web.server.LocalServerPort port: Int,
+    @Autowired private val tenants: TenantContext,
+    @Autowired private val tx: TransactionRunner,
+    @Autowired private val db: org.jooq.DSLContext,
+    @Autowired private val clock: java.time.Clock,
+) : MappingPackSupport(port) {
+    private var counter = 0
+
+    @org.junit.jupiter.api.BeforeEach
+    fun resetProbe() = MappingPortProbe.reset()
+
+    private fun label() = "2026.${++counter}-${UUID.randomUUID().toString().take(6)}"
+
     // ---- the client note given at submission (INV-T-28439; INV-AC-28443) ----
 
     private fun submitWith(
@@ -986,6 +1009,48 @@ class MappingPackBoundaryTest(
         noteOf(answer) shouldBe note
         noteOf(readPack(packId)) shouldBe note
         storedNote(packId) shouldBe note
+    }
+
+    @Test
+    fun `INV-AC-28443 submitForApproval stores and returns a clientNote, and a body without a note stores none`() {
+        fun freshDraft(): String {
+            val version = "cn-${UUID.randomUUID().toString().take(8)}"
+            val packId = seedPack(version)
+            deltaRow(TENANT_A, version, "COMPLETE")
+            return packId
+        }
+
+        fun submitWith(
+            packId: String,
+            body: String?,
+        ) = call("POST", "$PACKS/$packId/submissions?entityRef=$ENTITY", body)
+
+        fun storedNote(packId: String) =
+            value(TENANT_A, "select client_note from rules.pack_registry where pack_id = ?", packId)
+
+        fun answeredNote(answer: HttpResponse<String>) = json(answer).get("clientNote")?.takeUnless { it.isNull }
+
+        fun readBack(packId: String) = call("GET", "$PACKS/$packId?entityRef=$ENTITY", null)
+
+        val noted = freshDraft()
+        val answer = submitWith(noted, """{"clientNote":"please review"}""")
+        answer.statusCode() shouldBe 200
+        json(answer).get("status").asString() shouldBe "SUBMITTED"
+        answeredNote(answer)?.asString() shouldBe "please review"
+        answeredNote(readBack(noted))?.asString() shouldBe "please review"
+        storedNote(noted) shouldBe "please review"
+
+        listOf(null, "{}", """{"clientNote":null}""").forEach { body ->
+            val packId = freshDraft()
+            val accepted = submitWith(packId, body)
+            io.kotest.assertions.withClue("body $body: ${accepted.body()}") {
+                accepted.statusCode() shouldBe 200
+                json(accepted).get("status").asString() shouldBe "SUBMITTED"
+                answeredNote(accepted) shouldBe null
+                answeredNote(readBack(packId)) shouldBe null
+                storedNote(packId) shouldBe null
+            }
+        }
     }
 
     @Test
@@ -1054,6 +1119,32 @@ class MappingPackBoundaryTest(
     }
 
     @Test
+    fun `INV-AC-28443 over HTTP an escaped lone surrogate is refused and nothing is stored`() {
+        listOf("""ok\ud800x""", """ok\udc00x""").forEach { escaped ->
+            val packId = submittable()
+            val before = snapshot()
+            val answer = submitWith(packId, """{"clientNote":"$escaped"}""")
+            io.kotest.assertions.withClue("$escaped: ${answer.body()}") {
+                answer.statusCode() shouldBe 400
+                json(answer).get("code").asString() shouldBe "SRT-001"
+            }
+            snapshot() shouldBe before
+            storedNote(packId) shouldBe null
+        }
+    }
+
+    @Test
+    fun `INV-AC-28443 over HTTP an escaped surrogate pair is stored and returned as one character`() {
+        val packId = submittable()
+        val grinning = String(Character.toChars(0x1F600))
+        val answer = ok(submitWith(packId, """{"clientNote":"\ud83d\ude00"}"""))
+        noteOf(answer) shouldBe grinning
+        noteOf(readPack(packId)) shouldBe grinning
+        storedNote(packId) shouldBe grinning
+        value(TENANT_A, "select char_length(client_note) from rules.pack_registry where pack_id = ?", packId) shouldBe 1
+    }
+
+    @Test
     fun `INV-AC-28443 a repeat of the submission leaves the first note`() {
         val packId = submittable()
         ok(submitWith(packId, noteBody("the first note")))
@@ -1083,7 +1174,7 @@ class MappingPackBoundaryTest(
         context: TenantContext,
     ) = JooqMappingPackStore(dsl, context, EngineVersion(null), clock)
 
-    /** The store's read as the superuser, whom row-level security does not bind: only the store's own filter is left. */
+    /** The store's read as the superuser, whom row-level security does not bind: only its own filter is left. */
     private fun noteReadWithoutRowSecurity(
         packId: String,
         tenant: TenantId,
@@ -1155,7 +1246,14 @@ class MappingPackBoundaryTest(
     @Test
     fun `INV-AC-28443 the store checks the length in code points, blankness and control characters`() {
         val packId = seedPack(label())
-        listOf("x".repeat(1001), SUPPLEMENTARY.repeat(1001), "", " ", "\u00A0", "a\nb").forEach { storeRefuses(packId, it) }
+        listOf(
+            "x".repeat(1001),
+            SUPPLEMENTARY.repeat(1001),
+            "",
+            " ",
+            "\u00A0",
+            "a\nb",
+        ).forEach { storeRefuses(packId, it) }
         value(
             TENANT_A,
             "update rules.pack_registry set client_note = ? where pack_id = ? returning id",
@@ -1170,7 +1268,8 @@ class MappingPackBoundaryTest(
         val definition =
             rows(
                 TENANT_A,
-                "select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'pack_registry_client_note_text'",
+                "select pg_get_constraintdef(oid) as d from pg_constraint " +
+                    "where conname = 'pack_registry_client_note_text'",
             ).single()["d"] as String
         // the live expression of the constraint, applied to every code point but U+0000 and the surrogates
         val stored =
@@ -1187,29 +1286,10 @@ class MappingPackBoundaryTest(
         stored shouldBe code
     }
 
-    @Test
-    fun `INV-AC-28443 the validator of the running service has no constraint on clientNote and keeps rationale's`() {
-        val validator = context.getBean("defaultValidator", jakarta.validation.Validator::class.java)
-
-        fun annotationsOf(
-            simpleName: String,
-            property: String,
-            getter: String,
-        ): List<Class<*>> {
-            val type = Class.forName("$GENERATED.$simpleName")
-            // a missing or renamed property cannot pass
-            type.getMethod(getter).returnType shouldBe String::class.java
-            return validator
-                .getConstraintsForClass(type)
-                .getConstraintsForProperty(property)
-                ?.constraintDescriptors
-                .orEmpty()
-                .map { it.annotation.annotationClass.java }
-        }
-
-        annotationsOf("SubmitForApprovalRequest", "clientNote", "getClientNote") shouldBe emptyList()
-        annotationsOf("AcceptSourceClassEntryRequest", "rationale", "getRationale") shouldContain
-            jakarta.validation.constraints.Size::class.java
+    companion object {
+        @DynamicPropertySource
+        @JvmStatic
+        fun props(registry: DynamicPropertyRegistry) = registerCatalogue(registry)
     }
 }
 

@@ -823,7 +823,6 @@ open class PacksController(
     ) = MappingRefusal(code.httpStatus, code.code, code.title, detail)
 
     companion object {
-
         /** The scoped permission of `rollbackPack`: equals `x-operation.permission` of the pinned contract. */
         const val REGULATORY_PACK_ROLLBACK = "regulatory-pack.rollback"
 
