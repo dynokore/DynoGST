@@ -797,48 +797,6 @@ class MappingPackBoundaryTest(
     }
 
     @Test
-    fun `INV-AC-28443 submitForApproval stores and returns a clientNote, and a body without a note stores none`() {
-        fun freshDraft(): String {
-            val version = "cn-${UUID.randomUUID().toString().take(8)}"
-            val packId = seedPack(version)
-            deltaRow(TENANT_A, version, "COMPLETE")
-            return packId
-        }
-
-        fun submitWith(
-            packId: String,
-            body: String?,
-        ) = call("POST", "$PACKS/$packId/submissions?entityRef=$ENTITY", body)
-
-        fun storedNote(packId: String) =
-            value(TENANT_A, "select client_note from rules.pack_registry where pack_id = ?", packId)
-
-        fun answeredNote(answer: HttpResponse<String>) = json(answer).get("clientNote")?.takeUnless { it.isNull }
-
-        fun readBack(packId: String) = call("GET", "$PACKS/$packId?entityRef=$ENTITY", null)
-
-        val noted = freshDraft()
-        val answer = submitWith(noted, """{"clientNote":"please review"}""")
-        answer.statusCode() shouldBe 200
-        json(answer).get("status").asString() shouldBe "SUBMITTED"
-        answeredNote(answer)?.asString() shouldBe "please review"
-        answeredNote(readBack(noted))?.asString() shouldBe "please review"
-        storedNote(noted) shouldBe "please review"
-
-        listOf(null, "{}", """{"clientNote":null}""").forEach { body ->
-            val packId = freshDraft()
-            val accepted = submitWith(packId, body)
-            io.kotest.assertions.withClue("body $body: ${accepted.body()}") {
-                accepted.statusCode() shouldBe 200
-                json(accepted).get("status").asString() shouldBe "SUBMITTED"
-                answeredNote(accepted) shouldBe null
-                answeredNote(readBack(packId)) shouldBe null
-                storedNote(packId) shouldBe null
-            }
-        }
-    }
-
-    @Test
     fun `submitForApproval refuses a caller the edge does not name and leaves nothing stored`() {
         val packId = seedPack("rc-s")
         deltaRow(TENANT_A, "rc-s", "COMPLETE")
@@ -1054,6 +1012,48 @@ class MappingPackClientNoteBoundaryTest(
     }
 
     @Test
+    fun `INV-AC-28443 submitForApproval stores and returns a clientNote, and a body without a note stores none`() {
+        fun freshDraft(): String {
+            val version = "cn-${UUID.randomUUID().toString().take(8)}"
+            val packId = seedPack(version)
+            deltaRow(TENANT_A, version, "COMPLETE")
+            return packId
+        }
+
+        fun submitWith(
+            packId: String,
+            body: String?,
+        ) = call("POST", "$PACKS/$packId/submissions?entityRef=$ENTITY", body)
+
+        fun storedNote(packId: String) =
+            value(TENANT_A, "select client_note from rules.pack_registry where pack_id = ?", packId)
+
+        fun answeredNote(answer: HttpResponse<String>) = json(answer).get("clientNote")?.takeUnless { it.isNull }
+
+        fun readBack(packId: String) = call("GET", "$PACKS/$packId?entityRef=$ENTITY", null)
+
+        val noted = freshDraft()
+        val answer = submitWith(noted, """{"clientNote":"please review"}""")
+        answer.statusCode() shouldBe 200
+        json(answer).get("status").asString() shouldBe "SUBMITTED"
+        answeredNote(answer)?.asString() shouldBe "please review"
+        answeredNote(readBack(noted))?.asString() shouldBe "please review"
+        storedNote(noted) shouldBe "please review"
+
+        listOf(null, "{}", """{"clientNote":null}""").forEach { body ->
+            val packId = freshDraft()
+            val accepted = submitWith(packId, body)
+            io.kotest.assertions.withClue("body $body: ${accepted.body()}") {
+                accepted.statusCode() shouldBe 200
+                json(accepted).get("status").asString() shouldBe "SUBMITTED"
+                answeredNote(accepted) shouldBe null
+                answeredNote(readBack(packId)) shouldBe null
+                storedNote(packId) shouldBe null
+            }
+        }
+    }
+
+    @Test
     fun `INV-AC-28443 a note of 1 and of 1000 characters is stored and returned as given`() {
         storedAndReturned("a")
         storedAndReturned("x".repeat(1000))
@@ -1137,7 +1137,7 @@ class MappingPackClientNoteBoundaryTest(
     fun `INV-AC-28443 over HTTP an escaped surrogate pair is stored and returned as one character`() {
         val packId = submittable()
         val grinning = String(Character.toChars(0x1F600))
-        val answer = ok(submitWith(packId, """{"clientNote":"😀"}"""))
+        val answer = ok(submitWith(packId, """{"clientNote":"\ud83d\ude00"}"""))
         noteOf(answer) shouldBe grinning
         noteOf(readPack(packId)) shouldBe grinning
         storedNote(packId) shouldBe grinning
