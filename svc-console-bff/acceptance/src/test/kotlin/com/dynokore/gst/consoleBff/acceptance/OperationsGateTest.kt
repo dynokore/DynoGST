@@ -52,6 +52,7 @@ class OperationsGateTest {
             "correctPersonalData",
             "getEntityRenditionEvidence",
             "searchDocuments",
+            "getRenditionSampleContent",
         )
 
     private fun doneLines() = doneText.orEmpty().lines().filter { it.isNotBlank() }
@@ -76,11 +77,12 @@ class OperationsGateTest {
                 "INV-T-26286",
                 "INV-T-27145",
                 "INV-T-27623",
+                "INV-T-27777",
             )
     }
 
     @Test
-    fun `INV-AC-21120 nineteen operations, seven added rows UNASSIGNED, stubs equal the contract`() {
+    fun `INV-AC-21120 nineteen operations, six added rows UNASSIGNED, stubs equal the contract`() {
         val ids = OperationsGate.contractOperations(openapi)
         ids.size shouldBe 19
         OperationsGate.contractChannels(asyncapi).size shouldBe 1
@@ -94,7 +96,6 @@ class OperationsGateTest {
                 "compareDocumentVersions",
                 "previewConfigurationPromotion",
                 "applyOperatingProfile",
-                "getRenditionSampleContent",
             )
         for (id in added) {
             val own = rows.filter { it[0] == "operation" && it[1] == id }
@@ -105,7 +106,8 @@ class OperationsGateTest {
         rows.single { it[0] == "operation" && it[1] == "correctPersonalData" }[2] shouldBe "INV-T-27145"
         rows.single { it[0] == "operation" && it[1] == "getEntityRenditionEvidence" }[2] shouldBe "INV-T-27623"
         rows.single { it[0] == "operation" && it[1] == "searchDocuments" }[2] shouldBe "INV-T-26817"
-        stubs.size shouldBe 11
+        rows.single { it[0] == "operation" && it[1] == "getRenditionSampleContent" }[2] shouldBe "INV-T-27777"
+        stubs.size shouldBe 10
         stubs shouldBe ids - implemented
         run(done = doneText).shouldBeEmpty()
         doneLines() shouldBe
@@ -116,19 +118,23 @@ class OperationsGateTest {
                 "INV-T-26286",
                 "INV-T-27145",
                 "INV-T-27623",
+                "INV-T-27777",
             )
     }
 
     @Test
-    fun `INV-AC-27783 getRenditionSampleContent is one UNASSIGNED stub row, and the gate fails without the row`() {
-        val row = "operation\tgetRenditionSampleContent\tUNASSIGNED"
+    fun `INV-AC-27783 getRenditionSampleContent is one implemented row, and the gate fails without the row`() {
+        val row = "operation\tgetRenditionSampleContent\tINV-T-27777"
         tsv.lines().filter { it.split('\t').getOrNull(1) == "getRenditionSampleContent" } shouldBe listOf(row)
         ("getRenditionSampleContent" in OperationsGate.contractOperations(openapi)) shouldBe true
-        ("getRenditionSampleContent" in stubs) shouldBe true
-        doneLines().size shouldBe 6
+        ("getRenditionSampleContent" in stubs) shouldBe false
+        doneLines().size shouldBe 7
         run(done = doneText).shouldBeEmpty()
         run(table = tsv.lines().filterNot { it == row }.joinToString("\n"), done = doneText) shouldBe
-            listOf("operation getRenditionSampleContent: in the contract, missing from operations.tsv")
+            listOf(
+                "done-tasks.txt: INV-T-27777 names no row of operations.tsv",
+                "operation getRenditionSampleContent: in the contract, missing from operations.tsv",
+            )
     }
 
     @Test
@@ -149,6 +155,7 @@ class OperationsGateTest {
                 "INV-T-26286",
                 "INV-T-27145",
                 "INV-T-27623",
+                "INV-T-27777",
             )
         ("getExceptions" in stubs) shouldBe false
         stubs shouldBe OperationsGate.contractOperations(openapi) - implemented

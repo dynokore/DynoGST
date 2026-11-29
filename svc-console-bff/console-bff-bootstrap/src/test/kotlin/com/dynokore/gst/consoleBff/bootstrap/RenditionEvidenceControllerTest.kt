@@ -8,9 +8,16 @@ import com.dynokore.gst.consoleBff.application.renditionevidence.AttestationRead
 import com.dynokore.gst.consoleBff.application.renditionevidence.AttestationRecord
 import com.dynokore.gst.consoleBff.application.renditionevidence.EvidencePage
 import com.dynokore.gst.consoleBff.application.renditionevidence.GetEntityRenditionEvidence
+import com.dynokore.gst.consoleBff.application.renditionevidence.GetEntityRenditionEvidenceWithSamples
+import com.dynokore.gst.consoleBff.application.renditionevidence.GetRenditionSampleContent
 import com.dynokore.gst.consoleBff.application.renditionevidence.PageReply
 import com.dynokore.gst.consoleBff.application.renditionevidence.SampleCheckArtefactRecord
 import com.dynokore.gst.consoleBff.application.renditionevidence.SampleCheckRead
+import com.dynokore.gst.consoleBff.application.renditionevidence.SampleMeta
+import com.dynokore.gst.consoleBff.application.renditionevidence.SampleMetaRead
+import com.dynokore.gst.consoleBff.application.renditionevidence.SampleMetaReply
+import com.dynokore.gst.consoleBff.application.renditionevidence.SampleRecordRead
+import com.dynokore.gst.consoleBff.application.renditionevidence.SampleReply
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.replica.AuthorityChanged
@@ -70,7 +77,7 @@ class RenditionEvidenceControllerTest {
     private val attestation =
         AttestationRecord("TAX_INVOICE", "AGENT", "U7", Instant.parse("2026-11-01T02:03:04Z"), 3)
     private val sampleCheck =
-        SampleCheckArtefactRecord("SAMPLE_CHECK", "sample-1", "a".repeat(64), Instant.parse("2026-11-02T05:06:07Z"))
+        SampleCheckArtefactRecord("SAMPLE_CHECK", "E1/chk-1", "a".repeat(64), Instant.parse("2026-11-02T05:06:07Z"))
 
     private class FakeAttestations(
         var reply: PageReply<AttestationRecord>,
@@ -101,6 +108,26 @@ class RenditionEvidenceControllerTest {
             return reply
         }
     }
+
+    private val sampleMeta =
+        SampleMetaRead { entityRef, checkId ->
+            val meta =
+                SampleMeta(
+                    checkId = checkId,
+                    entityRef = entityRef,
+                    scenario = "SELF_BILLING",
+                    submissionType = "TYPE_2",
+                    sampleSha256 = "b".repeat(64),
+                    result = "PASSED",
+                    textFound = true,
+                    missingWording = emptyList(),
+                    checkedAt = Instant.parse("2026-11-02T05:00:00Z"),
+                    checkedBy = "U8",
+                    findingCode = null,
+                )
+            SampleReply.Ok(SampleMetaReply(meta, standingOpen = false))
+        }
+    private val sampleRecords = SampleRecordRead { _, _ -> SampleReply.Unavailable("not read here") }
 
     private val attestations = FakeAttestations(PageReply.Ok(EvidencePage(listOf(attestation), "ra-next")))
     private val sampleChecks = FakeSampleChecks(PageReply.Ok(EvidencePage(listOf(sampleCheck), "sc-next")))
@@ -135,7 +162,12 @@ class RenditionEvidenceControllerTest {
 
     private fun controller() =
         RenditionEvidenceController(
-            GetEntityRenditionEvidence(attestations, sampleChecks),
+            GetEntityRenditionEvidenceWithSamples(
+                GetEntityRenditionEvidence(attestations, sampleChecks),
+                sampleMeta,
+                Runnable::run,
+            ),
+            GetRenditionSampleContent(sampleRecords),
             OverridesProblemMapper(),
         )
 
@@ -183,7 +215,7 @@ class RenditionEvidenceControllerTest {
         result.response.status shouldBe 200
         result.response.contentType shouldContain "application/json"
         val answer = body(result)
-        names(answer) shouldBe setOf("attestations", "sampleChecks")
+        names(answer) shouldBe setOf("attestations", "sampleChecks", "standing")
         names(answer["attestations"]) shouldBe setOf("items", "nextCursor")
         answer["attestations"]["nextCursor"].asString() shouldBe "ra-next"
         answer["attestations"]["items"].size() shouldBe 1
@@ -198,9 +230,9 @@ class RenditionEvidenceControllerTest {
         answer["sampleChecks"]["nextCursor"].asString() shouldBe "sc-next"
         answer["sampleChecks"]["items"].size() shouldBe 1
         val artefact = answer["sampleChecks"]["items"][0]
-        names(artefact) shouldBe setOf("artefactType", "reference", "hash", "recordedAt")
+        names(artefact) shouldBe setOf("artefactType", "reference", "hash", "recordedAt", "sample")
         artefact["artefactType"].asString() shouldBe "SAMPLE_CHECK"
-        artefact["reference"].asString() shouldBe "sample-1"
+        artefact["reference"].asString() shouldBe "E1/chk-1"
         artefact["hash"].asString() shouldBe "a".repeat(64)
         Instant.parse(artefact["recordedAt"].asString()) shouldBe sampleCheck.recordedAt
         attestations.reads shouldBe listOf(Read("E1", 2, "ra-1"))
@@ -328,7 +360,7 @@ class RenditionEvidenceControllerTest {
     private fun assertOwnerUnavailable(result: MvcResult) {
         assertProblem(result, 503, ClosedErrorCode.SERVICE_NOT_READY.code)
         val text = result.response.contentAsString
-        for (leak in listOf("secret-reason", "TAX_INVOICE", "sample-1", "attestations", "sampleChecks")) {
+        for (leak in listOf("secret-reason", "TAX_INVOICE", "E1/chk-1", "attestations", "sampleChecks")) {
             text shouldNotContain leak
         }
     }
