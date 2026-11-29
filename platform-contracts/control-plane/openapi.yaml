@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: control-plane API
-  version: 1.14.0
+  version: 1.15.0
   description: 'Contract-first source of truth for control-plane (API-01, STK-44), replacing the INV-T-2849
     scaffold (INV-T-2857, T13). Internal API only (SDS/04-api-standards §1), SaaS-operator-only: the operator
     console for regulatory, release and commercial roles (regulatory pack authoring/signing/publication,
@@ -366,7 +366,7 @@ paths:
       - CPL-001
       - CPL-002
       x-operation:
-        role: platform.engineer
+        kind: PERMISSION
         permission: audit-entry.purge
         scope: platform
         precondition: the floor can be determined and the cut-off is at or before now minus the floor (a cut-off exactly at now minus the floor is allowed; a younger one is refused with CPL-001)
@@ -877,7 +877,7 @@ paths:
       x-sync-edge: console-bff->control-plane-svc
       x-timeout: 2000
       x-operation:
-        role: commercial.admin
+        kind: PERMISSION
         permission: tenant-provisioning-request.view
         scope: installation
       x-requirements:
@@ -1411,7 +1411,7 @@ paths:
       x-sync-edge: console-bff->control-plane-svc
       x-timeout: 2000
       x-operation:
-        role: commercial.admin
+        kind: PERMISSION
         permission: licence.view
         scope: installation
       x-requirements:

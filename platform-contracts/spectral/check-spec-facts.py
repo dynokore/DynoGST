@@ -17,6 +17,13 @@ head row of relation equals with the same file and pointer whose value is a JSON
 b of B, a member h with same(b, h) (order and extra members of H are free; a member of another type does not
 count; an empty B is kept by any list H). Every other base row (contains, absent, a non-list equals value, an
 unparsable value, a changed relation, pointer or file) is kept only by its exact four-cell key.
+
+Reviewed exception, the retired base rows (INV-T-29886, owner answer 2026-11-29): RETIRED holds exactly two rows of
+control-plane/spec-facts.tsv, those pinning the role form of the x-operation of getLicence and of
+getTenantProvisioningRequest. A base row is excused only when its table name and all five cells (trimmed, compared by
+equality) equal an entry AND the head table of the same name holds a data row with the same file and pointer, relation
+equals, requirement INV-REQ-906, whose value parses to an object with exactly the members kind PERMISSION and the
+permission and scope of the retired value (so no role). Every other base row is judged as described above.
 """
 import json
 import re
@@ -29,6 +36,17 @@ import yaml
 HEADER = ("file", "pointer", "relation", "value", "requirement")
 RELATIONS = ("equals", "contains", "absent")
 MISSING = object()
+
+# (table, file, pointer, relation, value, requirement): the reviewed retired base rows, compared by equality
+RETIRED = (
+    ("control-plane/spec-facts.tsv", "openapi.yaml",
+     "/paths/~1internal~1v1~1control-plane~1licences~1{licenceRef}/get/x-operation", "equals",
+     '{"role":"commercial.admin","permission":"licence.view","scope":"installation"}', "INV-REQ-906"),
+    ("control-plane/spec-facts.tsv", "openapi.yaml",
+     "/paths/~1internal~1v1~1control-plane~1tenant-provisioning-requests~1{contractReference}/get/x-operation", "equals",
+     '{"role":"commercial.admin","permission":"tenant-provisioning-request.view","scope":"installation"}', "INV-REQ-906"),
+)
+REPLACEMENT_REQUIREMENT = "INV-REQ-906"
 
 
 class Bad(Exception):
@@ -172,8 +190,12 @@ def check_table(table: Path, cache: dict) -> list[str]:
     return findings
 
 
+def full_rows(text: str) -> set[tuple[str, str, str, str, str]]:
+    return {tuple(c.strip() for c in cells) for _, cells in data_rows(text) if len(cells) == 5 and all(c.strip() for c in cells)}
+
+
 def row_keys(text: str) -> set[tuple[str, str, str, str]]:
-    return {tuple(c.strip() for c in cells[:4]) for _, cells in data_rows(text) if len(cells) == 5 and all(c.strip() for c in cells)}
+    return {row[:4] for row in full_rows(text)}
 
 
 def equals_lists(keys: set[tuple[str, str, str, str]]) -> dict[tuple[str, str], list[list]]:
@@ -204,6 +226,28 @@ def kept_by_list(file: str, pointer: str, relation: str, value: str, head_lists:
     return any(all(any(same(b, h) for h in now) for b in before) for now in head_lists.get((file, pointer), []))
 
 
+def replaced(file: str, pointer: str, value: str, head_rows: set) -> bool:
+    """True when a head row pins the permission form of the retired value at the same file and pointer."""
+    before = strict_json(value)
+    wanted = {"kind": "PERMISSION", "permission": before["permission"], "scope": before["scope"]}
+    for h_file, h_pointer, h_relation, h_value, h_requirement in head_rows:
+        if (h_file, h_pointer, h_relation, h_requirement) != (file, pointer, "equals", REPLACEMENT_REQUIREMENT):
+            continue
+        try:
+            now = strict_json(h_value)
+        except ValueError:
+            continue
+        if same(now, wanted):
+            return True
+    return False
+
+
+def excused_as_retired(name: str, key: tuple, base_rows: set, head_rows: set) -> bool:
+    """True when every base row of this four-cell key is a RETIRED entry of this table and has its replacement."""
+    return all((name, *row) in RETIRED and replaced(row[0], row[1], row[3], head_rows)
+               for row in base_rows if row[:4] == key)
+
+
 def git_ok(root: Path, sha: str) -> bool:
     if not sha.strip() or sha.startswith("-"):
         return False
@@ -232,10 +276,14 @@ def check_base(root: Path, sha: str) -> list[str]:
         if before.returncode != 0:
             findings.append(f"{name}: cannot read it at {sha}: {before.stderr.strip()}")
             continue
-        now = row_keys(head.read_text())
+        head_text = head.read_text()
+        now = row_keys(head_text)
         head_lists = equals_lists(now)
+        base_rows, head_rows = full_rows(before.stdout), full_rows(head_text)
         for file, pointer, relation, value in sorted(row_keys(before.stdout) - now):
             if kept_by_list(file, pointer, relation, value, head_lists):
+                continue
+            if excused_as_retired(name, (file, pointer, relation, value), base_rows, head_rows):
                 continue
             findings.append(f"{name}: row removed since {sha}: file {file}, pointer {pointer}, relation {relation}, value {value}"
                             "; an equals list row is kept only by an equals list row of the same file and pointer that holds every member")

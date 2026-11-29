@@ -32,3 +32,6 @@ submission	checkSubmissionBoundary	submission.view-status
 aggregation	listAggregationIntake	submission.view-status
 canonical	listIngestedDocuments	submission.view-status
 canonical	releaseHeldDocument	held-document.release
+control-plane	purgeAuditEntries	audit-entry.purge
+control-plane	getTenantProvisioningRequest	tenant-provisioning-request.view
+control-plane	getLicence	licence.view

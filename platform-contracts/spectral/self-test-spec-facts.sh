@@ -133,5 +133,122 @@ printf 'a:\n  list: [A]\n' > "$LR/svc/doc.yaml"; table "$(L '["A"]')"
 expect_list_empty() { out=$(python3 check-spec-facts.py --base "$LBASE" "$LR" 2>&1) && echo "gst-ci: self-test list 'empty-base-list' passed as expected" || { echo "gst-ci: FAIL — empty base list not kept:"; echo "$out"; failed=1; }; }
 expect_list_empty
 git -C "$LR" checkout -q -- .
+
+# the retired base rows (INV-T-29886): a base row listed in RETIRED may leave only together with a row that pins the
+# permission form at the same file and pointer. Own repository; the head openapi.yaml is rewritten for every case so
+# that the table check of the head passes and the only findings left are those of the ratchet.
+if ! python3 -I - "$PWD/check-spec-facts.py" "$T" <<'PY'
+import json, os, subprocess, sys
+
+checker, tmp = sys.argv[1], sys.argv[2]
+REQ = "INV-REQ-906"
+LP = "/paths/~1internal~1v1~1control-plane~1licences~1{licenceRef}/get/x-operation"
+TP = "/paths/~1internal~1v1~1control-plane~1tenant-provisioning-requests~1{contractReference}/get/x-operation"
+OP = "/paths/~1probe/get/x-operation"      # a third x-operation row, not in RETIRED
+AP = "/paths/~1elsewhere/get/x-operation"  # a pointer no base row has
+
+
+def js(**members):
+    return json.dumps(members, separators=(",", ":"))
+
+
+def row(pointer, value, requirement=REQ):
+    return ("openapi.yaml", pointer, "equals", value, requirement)
+
+
+OLD = {p: js(role="commercial.admin", permission=k, scope="installation")
+       for p, k in ((LP, "licence.view"), (TP, "tenant-provisioning-request.view"))}
+NEW = {p: js(kind="PERMISSION", permission=k, scope="installation")
+       for p, k in ((LP, "licence.view"), (TP, "tenant-provisioning-request.view"))}
+THIRD = row(OP, js(role="commercial.admin", permission="probe.view", scope="installation"))
+BASE = [row(LP, OLD[LP]), row(TP, OLD[TP]), THIRD]
+failed = 0
+count = 0
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def write(repo, directory, rows):
+    os.makedirs(os.path.join(repo, directory), exist_ok=True)
+    nodes = {}
+    for _, pointer, _, value, _ in rows:
+        node = nodes
+        parts = [t.replace("~1", "/").replace("~0", "~") for t in pointer[1:].split("/")]
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = json.loads(value)
+    with open(os.path.join(repo, directory, "openapi.yaml"), "w") as f:
+        json.dump(nodes, f)  # JSON is YAML
+    with open(os.path.join(repo, directory, "spec-facts.tsv"), "w") as f:
+        f.write("file\tpointer\trelation\tvalue\trequirement\n" + "".join("\t".join(r) + "\n" for r in rows))
+
+
+def case(name, head, removed=(), base=BASE, directory="control-plane"):
+    """removed: the pointers the ratchet must report, exactly; empty means exit 0."""
+    global failed, count
+    count += 1
+    repo = os.path.join(tmp, f"retired{count}")
+    os.makedirs(repo)
+    git(repo, "init", "-q")
+    write(repo, directory, base)
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
+    sha = git(repo, "rev-parse", "HEAD")
+    write(repo, directory, head)
+    run = subprocess.run(["python3", checker, "--base", sha, repo], capture_output=True, text=True)
+    findings = [l for l in run.stdout.splitlines() if l.startswith("  - ")]
+    wanted = sorted(f"  - {directory}/spec-facts.tsv: row removed since {sha}: file openapi.yaml, pointer {p}, " for p in removed)
+    ok = (run.returncode == (1 if removed else 0) and len(findings) == len(wanted)
+          and all(f.startswith(w) for f, w in zip(sorted(findings), wanted)))
+    if ok:
+        print(f"gst-ci: self-test retired '{name}' {'failed' if removed else 'passed'} as expected"
+              + (" (row removed since)" if removed else ""))
+    else:
+        failed = 1
+        print(f"gst-ci: FAIL — retired case '{name}' exited {run.returncode}, expected findings for {list(removed)}:")
+        print(run.stdout + run.stderr)
+
+
+def swap(rows, pointer, *new):
+    """rows with the row at pointer replaced by the rows in new."""
+    return [x for r in rows for x in (new if r[1] == pointer else (r,))]
+
+
+for label, p, key in (("licence", LP, "licence.view"), ("provisioning", TP, "tenant-provisioning-request.view")):
+    def to(value, requirement=REQ, pointer=p):
+        return swap(BASE, p, row(pointer, value, requirement))
+
+    case(f"{label}-positive", to(NEW[p]))
+    case(f"{label}-no-replacement", swap(BASE, p), [p])
+    case(f"{label}-keeps-role", to(js(kind="PERMISSION", role="commercial.admin", permission=key, scope="installation")), [p])
+    case(f"{label}-permission-one-letter", to(js(kind="PERMISSION", permission=key + "s", scope="installation")), [p])
+    case(f"{label}-scope-changed", to(js(kind="PERMISSION", permission=key, scope="platform")), [p])
+    case(f"{label}-no-kind", to(js(permission=key, scope="installation")), [p])
+    case(f"{label}-kind-caller", to(js(kind="CALLER", permission=key, scope="installation")), [p])
+    case(f"{label}-fourth-member", to(js(kind="PERMISSION", permission=key, scope="installation", precondition="None")), [p])
+    case(f"{label}-other-pointer", to(NEW[p], pointer=AP), [p])
+    case(f"{label}-requirement-changed", to(NEW[p], requirement="INV-REQ-907"), [p])
+    # the base row differs from the RETIRED entry in one thing; the head is that of the positive case
+    for what, old in (
+            ("requirement", row(p, OLD[p], "INV-REQ-907")),
+            ("value-one-letter", row(p, OLD[p].replace("commercial.admin", "commercial.admim"))),
+            ("member-order", row(p, js(permission=key, role="commercial.admin", scope="installation")))):
+        case(f"{label}-base-{what}", to(NEW[p]), [p], base=swap(BASE, p, old))
+    # one listed and one unlisted base row of the same four-cell key: every one of them must be listed
+    case(f"{label}-base-second-requirement", to(NEW[p]), [p], base=BASE + [row(p, OLD[p], "INV-REQ-907")])
+    for other in ("control-plan", "control-plane2", "submission"):
+        case(f"{label}-table-of-{other}", to(NEW[p]), [p], directory=other)
+
+BOTH = [row(LP, NEW[LP]), row(TP, NEW[TP]), THIRD]
+case("both-positive", BOTH)
+case("third-row-removed", BOTH[:2], [OP])
+case("third-row-to-permission-form",
+     BOTH[:2] + [row(OP, js(kind="PERMISSION", permission="probe.view", scope="installation"))], [OP])
+case("both-in-other-directory", BOTH, [LP, TP], directory="tenancy")
+sys.exit(failed)
+PY
+then failed=1; fi
 [ $failed -eq 0 ] && echo "gst-ci: spec-facts self-test OK"
 exit $failed
