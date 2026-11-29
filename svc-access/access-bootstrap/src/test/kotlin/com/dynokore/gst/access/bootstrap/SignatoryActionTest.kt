@@ -196,6 +196,21 @@ class SignatoryActionTest {
                     }
             }
 
+        /** The stored values of each evidence record: kind, query_text, pack_version, client_ref, actor. */
+        fun storedEvidence(): List<List<String?>> =
+            BoundaryFixture.asSuperuser { c ->
+                c
+                    .prepareStatement(
+                        "select kind, query_text, pack_version, client_ref, actor from access.signatory_action " +
+                            "where tenant_id = ? order by recorded_at, id",
+                    ).use { s ->
+                        s.setObject(1, UUID.fromString(tenant.toString()))
+                        s.executeQuery().use { rs ->
+                            buildList { while (rs.next()) add((1..5).map { rs.getString(it) }) }
+                        }
+                    }
+            }
+
         fun acknowledgements(client: String): Int =
             BoundaryFixture.asSuperuser { c ->
                 c
@@ -382,6 +397,20 @@ class SignatoryActionTest {
                     "link:$ref" to "ACKNOWLEDGE|CLI-A",
                     "link:$ref" to "ACKNOWLEDGE|CLI-A",
                     "link:$ref" to "QUERY|CLI-A",
+                )
+        }
+
+    @Test
+    fun `INV-AC-30052 a query and an acknowledgement are each stored as evidence that names the pack version`() =
+        run { env ->
+            val ref = env.link(client = "CLI-A")
+            assertThat(env.storedEvidence()).isEmpty()
+            env.act(ref, query, "2026.7", "Why did this change?")
+            env.act(ref, ack, "2026.7")
+            assertThat(env.storedEvidence())
+                .containsExactly(
+                    listOf("QUERY", "Why did this change?", "2026.7", "CLI-A", "link:$ref"),
+                    listOf("ACKNOWLEDGE", null, "2026.7", "CLI-A", "link:$ref"),
                 )
         }
 
