@@ -2,7 +2,6 @@ package com.dynokore.gst.masterdata.adapters
 
 import com.dynokore.gst.masterdata.adapters.persistence.JooqPendingChangeRepository
 import com.dynokore.gst.masterdata.adapters.persistence.jooq.Masterdata
-import com.dynokore.gst.masterdata.application.identity.ConcurrentProposalConflict
 import com.dynokore.gst.masterdata.application.identity.ProposalOutcome
 import com.dynokore.gst.masterdata.domain.identity.ChangeState
 import com.dynokore.gst.masterdata.domain.identity.Constitution
@@ -23,7 +22,6 @@ import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunnerImpl
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
-import org.assertj.core.api.Assertions.catchThrowable
 import org.flywaydb.core.Flyway
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
@@ -42,17 +40,10 @@ import java.sql.DriverManager
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
-import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
 
 /** One PostgreSQL migrated as the installation migrates it: provisioning, the binding functions, then Flyway. */
-private class ChangeDatabase(
-    target: String = "latest",
-) : AutoCloseable {
+private class ChangeDatabase : AutoCloseable {
     private class Postgres(
         image: DockerImageName,
     ) : PostgreSQLContainer<Postgres>(image)
@@ -89,7 +80,6 @@ private class ChangeDatabase(
             .locations("filesystem:" + Path.of("src", "main", "resources", "db", "migration").toAbsolutePath())
             .baselineOnMigrate(true)
             .baselineVersion("0")
-            .target(target)
             .load()
             .migrate()
         superuser { c ->
@@ -103,19 +93,6 @@ private class ChangeDatabase(
             }
         }
     }
-
-    fun execute(vararg statements: String) =
-        superuser { c -> c.createStatement().use { st -> statements.forEach { st.execute(it) } } }
-
-    /** Every row of the one-column result of [sql], read by the superuser, past row-level security. */
-    fun strings(sql: String): List<String> =
-        superuser { c ->
-            c.createStatement().use { st ->
-                st.executeQuery(sql).use { result ->
-                    generateSequence { if (result.next()) result.getString(1) else null }.toList()
-                }
-            }
-        }
 
     private fun runFile(file: Path) {
         val target = "/tmp/${file.fileName}"
@@ -220,8 +197,7 @@ class PendingChangeSupersedeDbTest {
     private fun version(
         constitution: Constitution = COMPANY,
         effectiveFrom: LocalDate = DATE,
-        entity: EntityRef = ENTITY,
-    ) = TripleVersion(entity, constitution, IdentityTriple("SENDER-1", "SUPPLIER-1", "M90000001A"), effectiveFrom)
+    ) = TripleVersion(ENTITY, constitution, IdentityTriple("SENDER-1", "SUPPLIER-1", "M90000001A"), effectiveFrom)
 
     private fun propose(
         tenant: TenantId,
@@ -311,137 +287,25 @@ class PendingChangeSupersedeDbTest {
         val tenant = newTenant()
         val first = propose(tenant)
         // The repository never stores two pending rows of one key one after the other, so the second is copied in.
-        val definition =
-            database
-                .strings("select indexdef from pg_indexes where schemaname = 'masterdata' and indexname = '$INDEX'")
-                .single()
-        database.execute("drop index masterdata.$INDEX")
-        try {
-            database.superuser { c ->
-                c.createStatement().use {
-                    val copied =
-                        it.executeUpdate(
-                            "insert into masterdata.identity_triple_change " +
-                                "select (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid(), " +
-                                "'change_ref', 'ITC-COPY'))).* from masterdata.identity_triple_change r " +
-                                "where r.change_ref = '${first.change.changeRef}'",
-                        )
-                    check(copied == 1) { "no row was copied" }
-                }
+        database.superuser { c ->
+            c.createStatement().use {
+                val copied =
+                    it.executeUpdate(
+                        "insert into masterdata.identity_triple_change " +
+                            "select (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid(), " +
+                            "'change_ref', 'ITC-COPY'))).* from masterdata.identity_triple_change r " +
+                            "where r.change_ref = '${first.change.changeRef}'",
+                    )
+                check(copied == 1) { "no row was copied" }
             }
-            val before = rows(tenant)
-
-            assertThatThrownBy { propose(tenant) }
-                .isInstanceOf(IllegalStateException::class.java)
-                .hasMessageContaining("at most one pending change")
-
-            assertThat(rows(tenant)).isEqualTo(before).hasSize(2)
-        } finally {
-            database.execute(
-                "delete from masterdata.identity_triple_change " +
-                    "where tenant_id = '${tenant.value}' and change_ref = 'ITC-COPY'",
-                definition,
-            )
         }
-    }
+        val before = rows(tenant)
 
-    @Test
-    fun `INV-AC-30132 another entity supersedes nothing`() {
-        val tenant = newTenant()
-        val first = propose(tenant)
+        assertThatThrownBy { propose(tenant) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("at most one pending change")
 
-        val other = propose(tenant, version(entity = EntityRef("E-002")))
-
-        assertThat(other.supersededChangeRef).isNull()
-        assertThat(state(tenant, first)).isEqualTo(ChangeState.PENDING_CONFIRMATION)
-    }
-
-    @Test
-    fun `INV-AC-30694 of two overlapping first proposals the second is a conflict and stores nothing`() {
-        val tenant = newTenant()
-
-        val (first, second) = overlapping(tenant)
-
-        assertThat(second.exceptionOrNull()).isInstanceOf(ConcurrentProposalConflict::class.java)
-        assertThat(rows(tenant)).containsExactly(Triple(first.change.changeRef, "PENDING_CONFIRMATION", 0L))
-    }
-
-    @Test
-    fun `INV-AC-30694 an overlapping proposal over a pending change loses and a later one succeeds`() {
-        val tenant = newTenant()
-        val pending = propose(tenant)
-
-        val (first, second) = overlapping(tenant)
-
-        assertThat(first.supersededChangeRef).isEqualTo(pending.change.changeRef)
-        assertThat(second.exceptionOrNull()).isInstanceOf(ConcurrentProposalConflict::class.java)
-        assertThat(rows(tenant)).containsExactlyInAnyOrder(
-            Triple(pending.change.changeRef, "SUPERSEDED", 1L),
-            Triple(first.change.changeRef, "PENDING_CONFIRMATION", 0L),
-        )
-
-        val later = propose(tenant)
-
-        assertThat(later.supersededChangeRef).isEqualTo(first.change.changeRef)
-        assertThat(rows(tenant)).containsExactlyInAnyOrder(
-            Triple(pending.change.changeRef, "SUPERSEDED", 1L),
-            Triple(first.change.changeRef, "SUPERSEDED", 1L),
-            Triple(later.change.changeRef, "PENDING_CONFIRMATION", 0L),
-        )
-    }
-
-    @Test
-    fun `INV-AC-30694 the violation of an index with a longer name is not a concurrent proposal conflict`() {
-        val tenant = newTenant()
-        propose(tenant)
-        // One pending change per entity and constitution, in this tenant only: another effective date violates it.
-        database.execute(
-            "create unique index ${INDEX}_probe on masterdata.identity_triple_change " +
-                "(tenant_id, entity_ref, constitution) " +
-                "where state = 'PENDING_CONFIRMATION' and tenant_id = '${tenant.value}'",
-        )
-        try {
-            val thrown = catchThrowable { propose(tenant, version(effectiveFrom = DATE.plusDays(1))) }
-
-            assertThat(thrown)
-                .isNotInstanceOf(ConcurrentProposalConflict::class.java)
-                .hasStackTraceContaining("\"${INDEX}_probe\"")
-            assertThat(rows(tenant)).hasSize(1)
-        } finally {
-            database.execute("drop index masterdata.${INDEX}_probe")
-        }
-    }
-
-    /**
-     * Two proposals of one key on two runtime connections: the first one's transaction stays open until the second one
-     * waits on a lock. Returns the first outcome, committed, and what became of the second.
-     */
-    private fun overlapping(tenant: TenantId): Pair<ProposalOutcome, Result<ProposalOutcome>> {
-        val executor = Executors.newSingleThreadExecutor()
-        try {
-            val (first, second) =
-                inTenant(tenant) {
-                    val first = changes.propose(version(), PROPOSER)
-                    val second = executor.submit(Callable { runCatching { propose(tenant) } })
-                    awaitLockWait(second)
-                    first to second
-                }
-            return first to second.get(WAIT_SECONDS, TimeUnit.SECONDS)
-        } finally {
-            executor.shutdownNow()
-        }
-    }
-
-    private fun awaitLockWait(second: Future<*>) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
-        val waiting =
-            "select count(*) from pg_stat_activity " +
-                "where usename = 'masterdata_runtime' and wait_event_type = 'Lock'"
-        while (database.strings(waiting).single() != "1") {
-            check(!second.isDone) { "the second proposal ended without waiting on a lock" }
-            check(System.nanoTime() < deadline) { "the second proposal never waited on a lock" }
-            Thread.sleep(POLL_MILLIS)
-        }
+        assertThat(rows(tenant)).isEqualTo(before).hasSize(2)
     }
 
     /** Every stored change of [tenant] as (changeRef, state, version), read past row-level security. */
@@ -471,125 +335,5 @@ class PendingChangeSupersedeDbTest {
         val DATE: LocalDate = LocalDate.of(2026, 1, 1)
         val PROPOSER = PersonRef("person-proposer")
         val CONFIRMER = PersonRef("person-confirmer")
-        const val INDEX = "identity_triple_change_one_pending"
-        const val WAIT_SECONDS = 30L
-        const val POLL_MILLIS = 20L
-    }
-}
-
-/**
- * INV-AC-30694: the migration over rows that already break the rule, run as it runs in an installation, by the table's
- * owner `masterdata_migrate` under forced row-level security and with no tenant bound. The superuser stores the rows
- * and reads them back.
- */
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class PendingChangeMigrationDbTest {
-    private val database = ChangeDatabase(target = "202611290900")
-
-    @AfterAll
-    fun stop() = database.close()
-
-    /** One row to store; [key] is (entity, constitution, effective date) and [minute] places `created_at`. */
-    private data class Stored(
-        val tenant: UUID,
-        val id: Int,
-        val minute: Int,
-        val key: Triple<String, String, String> = KEY,
-        val state: String = "PENDING_CONFIRMATION",
-    )
-
-    private fun uuid(number: Int) = "00000000-0000-7000-8000-%012d".format(Locale.ROOT, number)
-
-    private fun store(row: Stored) {
-        val confirmedBy = if (row.state == "CONFIRMED") "'person-confirmer'" else "null"
-        val at = "timestamptz '2026-01-01 00:00:00+00' + interval '${row.minute} minutes'"
-        database.execute(
-            "insert into masterdata.identity_triple_change (id, tenant_id, change_ref, entity_ref, constitution, " +
-                "sender_id, supplier_id, supplier_gstn, effective_from, state, proposed_by, confirmed_by, " +
-                "created_at, updated_at, version) values ('${uuid(row.id)}', '${row.tenant}', 'ITC-${row.id}', " +
-                "'${row.key.first}', '${row.key.second}', 'SENDER-1', 'SUPPLIER-1', 'M90000001A', " +
-                "'${row.key.third}', '${row.state}', 'person-proposer', $confirmedBy, $at, $at, 3)",
-        )
-    }
-
-    /** Every stored row by id: (state, version, updated_at). */
-    private fun stored(): Map<String, Triple<String, String, String>> =
-        database
-            .strings(
-                "select id || '|' || state || '|' || version || '|' || updated_at " +
-                    "from masterdata.identity_triple_change",
-            ).map { it.split('|') }
-            .associate { it[0] to Triple(it[1], it[2], it[3]) }
-
-    /** The SQL of the new file in one transaction under `SET ROLE masterdata_migrate`; returns its `now()`. */
-    private fun migrateAsOwner(): String {
-        database.execute(
-            "grant usage, create on schema masterdata to masterdata_migrate",
-            "alter table masterdata.identity_triple_change owner to masterdata_migrate",
-        )
-        val sql = Files.readString(Path.of("src", "main", "resources", "db", "migration", MIGRATION))
-        return database.superuser { c ->
-            c.autoCommit = false
-            c.createStatement().use { st ->
-                st.execute("set local role masterdata_migrate")
-                st.execute(sql)
-                val now =
-                    st.executeQuery("select now()::text").use {
-                        it.next()
-                        it.getString(1)
-                    }
-                c.commit()
-                now
-            }
-        }
-    }
-
-    @Test
-    fun `INV-AC-30694 the migration keeps the latest pending change of each key and changes no other row`() {
-        val one = UUID.randomUUID()
-        val two = UUID.randomUUID()
-        // Tenant one, key K: an older row and two of the same latest created_at, the greater id stored first.
-        val tenantOne = listOf(Stored(one, 11, 1), Stored(one, 13, 2), Stored(one, 12, 2))
-        // Tenant two, the same K, every row later than tenant one's; here the greater id is stored last.
-        val tenantTwo = listOf(Stored(two, 21, 11), Stored(two, 22, 12), Stored(two, 23, 12))
-        // Each differs from K in one column only and is later than every row of tenant one under K.
-        val neighbours =
-            listOf(
-                Stored(one, 31, 5, KEY.copy(first = "E-002")),
-                Stored(one, 32, 6, KEY.copy(second = "PARTNERSHIP")),
-                Stored(one, 33, 7, KEY.copy(third = "2026-01-02")),
-            )
-        val settled = listOf(Stored(one, 41, 8, state = "CONFIRMED"), Stored(one, 42, 9, state = "SUPERSEDED"))
-        (tenantOne + tenantTwo + neighbours + settled).forEach(::store)
-        val before = stored()
-        assertThat(before).hasSize(11)
-
-        val migratedAt = migrateAsOwner()
-
-        val superseded = listOf(11, 12, 21, 22).map(::uuid)
-        val expected =
-            before.mapValues { (id, row) ->
-                if (id in superseded) Triple("SUPERSEDED", "4", migratedAt) else row
-            }
-        assertThat(stored()).containsExactlyInAnyOrderEntriesOf(expected)
-        assertThat(listOf(13, 23).map { stored().getValue(uuid(it)).first })
-            .containsOnly("PENDING_CONFIRMATION")
-        assertThat(
-            database.strings(
-                "select count(*) from pg_indexes " +
-                    "where schemaname = 'masterdata' and indexname = 'identity_triple_change_one_pending'",
-            ),
-        ).containsExactly("1")
-        assertThat(
-            database.strings(
-                "select relrowsecurity::text || ',' || relforcerowsecurity::text from pg_class " +
-                    "where oid = 'masterdata.identity_triple_change'::regclass",
-            ),
-        ).containsExactly("true,true")
-    }
-
-    private companion object {
-        const val MIGRATION = "V202611300900__one_pending_identity_triple_change.sql"
-        val KEY = Triple("E-001", "COMPANY", "2026-01-01")
     }
 }

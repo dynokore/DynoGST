@@ -36,21 +36,12 @@ data class ProposalOutcome(
     val supersededChangeRef: String?,
 )
 
-/**
- * A proposal lost to a concurrent one of the same entity, constitution and effective date, which stored its pending
- * change first (INV-AC-30694). Nothing of the losing proposal is kept: the caller's transaction rolls back.
- */
-class ConcurrentProposalConflict(
-    cause: Throwable,
-) : RuntimeException("a concurrent proposal of the same identity triple change was stored first", cause)
-
 /** The proposed changes of the bound tenant; they are never read by the resolver, so a pending one is not in force. */
 interface PendingChangeRepository {
     /**
      * Stores a new PENDING_CONFIRMATION change and supersedes an earlier pending one of the same entity, constitution
      * and effective date (repeatKey of `configureIdentityTriple`). The outcome names the superseded change; more than
-     * one pending change to supersede is refused by throwing, so the caller's transaction rolls back. Throws
-     * [ConcurrentProposalConflict] when a concurrent proposal of the same key stored its pending change first.
+     * one pending change to supersede is refused by throwing, so the caller's transaction rolls back.
      */
     fun propose(
         version: TripleVersion,
