@@ -12,11 +12,14 @@ import com.dynokore.gst.reconciliation.application.workpaper.export.ExportUnmapp
 import com.dynokore.gst.reconciliation.application.workpaper.export.WorkPaperExport
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.contentstream.operator.Operator
+import org.apache.pdfbox.cos.COSDictionary
 import org.apache.pdfbox.cos.COSName
 import org.apache.pdfbox.cos.COSString
 import org.apache.pdfbox.pdfparser.PDFStreamParser
+import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.text.PDFTextStripper
 import org.apache.pdfbox.text.TextPosition
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -25,95 +28,242 @@ import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** The CJK character the standard font cannot encode, written without a literal (English-only sources). */
+/** A Han character of the Noto Sans SC font, written without a literal (English-only sources). */
 @Suppress("MagicNumber")
 private val HAN = Character.toString(0x4E2D)
 
-class PdfWorkPaperRendererTest {
-    private val renderer = PdfWorkPaperRenderer()
-    private val long = "E" + "x".repeat(118) + "Z"
+/** A code point that no bundled font maps. */
+@Suppress("MagicNumber")
+private val UNCOVERED = Character.toString(0x0378)
 
-    @Suppress("LongParameterList")
-    private fun fixture(
-        attestation: ExportAttestation? = ExportAttestation("U7", "2026-11-02T00:00:00Z"),
-        entity: String = "E1",
-        box: String = "B1",
-        doc: String = "D1",
-        evidence: String = "EV-2",
-        description: String = "Relaxed one",
-        attester: String? = null,
-    ) = WorkPaperExport(
-        runId = "R1",
-        entityRef = entity,
-        periodRef = "P1",
-        preparedAt = "2026-11-01T00:00:00Z",
-        returnVersion = 2,
-        returnForm = "F5",
+private fun textOf(vararg codePoints: Int) = String(codePoints, 0, codePoints.size)
+
+private fun pages(bytes: ByteArray): List<String> =
+    Loader.loadPDF(bytes).use { doc ->
+        val stripper = PDFTextStripper()
+        (1..doc.numberOfPages).map { p ->
+            stripper.startPage = p
+            stripper.endPage = p
+            stripper.getText(doc).filterNot { it.isWhitespace() }
+        }
+    }
+
+/** The font name of every extracted character, by character. */
+private fun fontsPerChar(bytes: ByteArray): List<Pair<String, String>> {
+    val seen = mutableListOf<Pair<String, String>>()
+    Loader.loadPDF(bytes).use { doc ->
+        object : PDFTextStripper() {
+            override fun writeString(
+                text: String,
+                textPositions: MutableList<TextPosition>,
+            ) {
+                // a Tamil or Chinese run carries its input as ActualText: PDFBox reports the whole text on its first
+                // glyph
+                // and an empty string on the glyphs that follow, so those have no character of their own
+                textPositions.filter { it.unicode.isNotEmpty() }.forEach { seen += it.unicode to it.font.name }
+            }
+        }.getText(doc)
+    }
+    return seen
+}
+
+private fun embeddedNames(bytes: ByteArray): List<String> =
+    Loader.loadPDF(bytes).use { doc ->
+        doc.pages.flatMap { p -> p.resources.fontNames.map { p.resources.getFont(it).name } }
+    }
+
+private fun assertFontOfScript(
+    chars: List<Pair<String, String>>,
+    expected: String,
+) {
+    // a run with ActualText is reported whole on the text position that carries it, so every code point of a
+    // reported text is judged against the font of that position
+    val judged = mutableListOf<Int>()
+    chars.forEach { (text, font) ->
+        text.codePoints().forEach { cp ->
+            val script = Character.UnicodeScript.of(cp)
+            val wanted =
+                when {
+                    script == Character.UnicodeScript.HAN -> "+NotoSansSC-Regular"
+                    script == Character.UnicodeScript.TAMIL -> "+NotoSansTamil-Regular"
+                    script == Character.UnicodeScript.LATIN || Character.isDigit(cp) -> "+NotoSans-Regular"
+                    else -> null
+                }
+            if (wanted != null) assertTrue(font.endsWith(wanted), "$cp $font")
+            judged += cp
+        }
+    }
+    expected.codePoints().forEach { assertTrue(it in judged || Character.isWhitespace(it), "no font for $it") }
+}
+
+/** The ActualText of every marked-content span that is drawn with the Noto Sans SC font, in order. */
+private fun chineseSpans(bytes: ByteArray): List<String> =
+    Loader.loadPDF(bytes).use { doc ->
+        val spans = mutableListOf<String>()
+        doc.pages.forEach { page ->
+            var isChinese = false
+            val tokens = PDFStreamParser(page).parse()
+            tokens.forEachIndexed { i, token ->
+                if (token is Operator && token.name == "Tf") {
+                    isChinese =
+                        page.resources
+                            .getFont(tokens[i - 2] as COSName)
+                            .name
+                            .endsWith("+NotoSansSC-Regular")
+                } else if (token is COSDictionary && isChinese) {
+                    spans += token.getString(COSName.ACTUAL_TEXT)
+                }
+            }
+        }
+        spans
+    }
+
+/** The 16-bit codes shown with the Tamil font in the content streams, in order (before subsetting maps them). */
+private fun tamilCodes(bytes: ByteArray): List<Int> =
+    Loader.loadPDF(bytes).use { doc ->
+        val codes = mutableListOf<Int>()
+        doc.pages.forEach { page ->
+            var isTamil = false
+            val tokens = PDFStreamParser(page).parse()
+            tokens.forEachIndexed { i, token ->
+                if (token is Operator && token.name == "Tf") {
+                    isTamil =
+                        page.resources
+                            .getFont(tokens[i - 2] as COSName)
+                            .name
+                            .endsWith("+NotoSansTamil-Regular")
+                } else if (token is COSString && isTamil) {
+                    token.bytes.toList().chunked(2).forEach {
+                        codes +=
+                            (it[0].toInt() and 0xFF) * 256 + (it[1].toInt() and 0xFF)
+                    }
+                }
+            }
+        }
+        codes
+    }
+
+private fun containsRun(
+    codes: List<Int>,
+    run: List<Int>,
+) = (0..codes.size - run.size).any { codes.subList(it, it + run.size) == run }
+
+private val long = "E" + "x".repeat(118) + "Z"
+
+@Suppress("LongParameterList")
+private fun fixture(
+    attestation: ExportAttestation? = ExportAttestation("U7", "2026-11-02T00:00:00Z"),
+    entity: String = "E1",
+    box: String = "B1",
+    doc: String = "D1",
+    evidence: String = "EV-2",
+    description: String = "Relaxed one",
+    attester: String? = null,
+) = WorkPaperExport(
+    runId = "R1",
+    entityRef = entity,
+    periodRef = "P1",
+    preparedAt = "2026-11-01T00:00:00Z",
+    returnVersion = 2,
+    returnForm = "F5",
+    boxes =
+        listOf(
+            ExportBox(
+                box,
+                "100.00",
+                "90.00",
+                "10.00",
+                listOf(WorkPaperVarianceShare("MATERIAL", "10.00")),
+                listOf(doc, "D2"),
+                listOf(
+                    ExportReconcilingItem("D2", 1, 1, "3.00", listOf("EV-3")),
+                    ExportReconcilingItem(doc, 1, 2, "4.50", listOf(evidence, "EV-9")),
+                    ExportReconcilingItem(doc, 1, 1, "5.50", listOf("EV-1", long)),
+                ),
+            ),
+            ExportBox("B2", "0.00", "0.00", "0.00", emptyList(), emptyList(), emptyList()),
+        ),
+    unexplainedResidual = "0.00",
+    relaxedControls =
+        listOf(ExportRelaxedControl("RC-1", description), ExportRelaxedControl("RC-2", "Relaxed two")),
+    attestation = attester?.let { ExportAttestation(it, "2026-11-02T00:00:00Z") } ?: attestation,
+    unmappedLines = listOf(ExportUnmappedLine("D9", 1, 4, "XX")),
+)
+
+private fun big() =
+    fixture().copy(
         boxes =
             listOf(
                 ExportBox(
-                    box,
-                    "100.00",
-                    "90.00",
-                    "10.00",
-                    listOf(WorkPaperVarianceShare("MATERIAL", "10.00")),
-                    listOf(doc, "D2"),
-                    listOf(
-                        ExportReconcilingItem("D2", 1, 1, "3.00", listOf("EV-3")),
-                        ExportReconcilingItem(doc, 1, 2, "4.50", listOf(evidence, "EV-9")),
-                        ExportReconcilingItem(doc, 1, 1, "5.50", listOf("EV-1", long)),
-                    ),
+                    "B1",
+                    "1.00",
+                    "1.00",
+                    "0.00",
+                    emptyList(),
+                    listOf("D1"),
+                    (1..400).map { ExportReconcilingItem("D1", 1, it, "$it.00", listOf("EV-$it")) },
                 ),
-                ExportBox("B2", "0.00", "0.00", "0.00", emptyList(), emptyList(), emptyList()),
             ),
-        unexplainedResidual = "0.00",
-        relaxedControls =
-            listOf(ExportRelaxedControl("RC-1", description), ExportRelaxedControl("RC-2", "Relaxed two")),
-        attestation = attester?.let { ExportAttestation(it, "2026-11-02T00:00:00Z") } ?: attestation,
-        unmappedLines = listOf(ExportUnmappedLine("D9", 1, 4, "XX")),
     )
 
-    private fun big() =
-        fixture().copy(
-            boxes =
-                listOf(
-                    ExportBox(
-                        "B1",
-                        "1.00",
-                        "1.00",
-                        "0.00",
-                        emptyList(),
-                        listOf("D1"),
-                        (1..400).map { ExportReconcilingItem("D1", 1, it, "$it.00", listOf("EV-$it")) },
-                    ),
-                ),
-        )
+private fun tmpListing(): Set<String> =
+    Files.list(Path.of(System.getProperty("java.io.tmpdir"))).use { s ->
+        s
+            .map { it.fileName.toString() }
+            .filter { it.startsWith("PDFBox") }
+            .toList()
+            .toSet()
+    }
 
-    private fun pages(bytes: ByteArray): List<String> =
-        Loader.loadPDF(bytes).use { doc ->
-            val stripper = PDFTextStripper()
-            (1..doc.numberOfPages).map { p ->
-                stripper.startPage = p
-                stripper.endPage = p
-                stripper.getText(doc).filterNot { it.isWhitespace() }
-            }
-        }
+private fun timing(classes: List<WorkPaperVarianceShare>) =
+    fixture().copy(
+        boxes = listOf(ExportBox("B1", "90.00", "100.00", "10.00", classes, listOf("D8", "D9"), emptyList())),
+    )
+
+private const val TAMIL_WORD = "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD"
+
+/** One variant per field: builds the export with the given field value, and the expected input text. */
+private fun variants(): List<Pair<(String) -> WorkPaperExport, String>> =
+    listOf(
+        { v: String -> fixture(entity = v) } to "E1\u00E9\u00F1",
+        { v: String -> fixture(box = v) } to "B1\u00FC",
+        { v: String -> fixture(doc = v) } to "D1-\u00DF\u00E7",
+        { v: String -> fixture(evidence = v) } to "ev-$TAMIL_WORD",
+        { v: String -> fixture(description = v) } to "late filing $TAMIL_WORD",
+        { v: String -> fixture(attester = v) } to "U7",
+        { v: String -> fixture(description = v) } to "mix $TAMIL_WORD \u00E9 7",
+    )
+
+/** Four Han characters, then the ideographic full stop and the full-width comma. */
+private val chinese = textOf(0x7B80, 0x4F53, 0x4E2D, 0x6587, 0x3002, 0xFF0C)
+
+/** One variant per field, as [variants], each holding the Simplified Chinese text. */
+private fun chineseVariants(): List<(String) -> WorkPaperExport> =
+    listOf(
+        { v: String -> fixture(entity = v) },
+        { v: String -> fixture(box = v) },
+        { v: String -> fixture(doc = v) },
+        { v: String -> fixture(evidence = v) },
+        { v: String -> fixture(description = v) },
+        { v: String -> fixture(attester = v) },
+    )
+
+/** Tamil fixtures: the text and the glyph ids that `hb-shape` 6.0.0 prints for Noto Sans Tamil 2.004. */
+private val shapedFixtures =
+    listOf(
+        "\u0B95\u0BC6" to listOf(46, 18),
+        "\u0B95\u0BC7" to listOf(47, 18),
+        "\u0B95\u0BC8" to listOf(48, 18),
+        "\u0B95\u0BCA" to listOf(46, 18, 41),
+        "\u0B95\u0BCB" to listOf(47, 18, 41),
+        "\u0B95\u0BCC" to listOf(46, 18, 54),
+        "\u0B95\u0BCD\u0BB7" to listOf(76),
+    )
+
+class PdfWorkPaperRendererTest {
+    private val renderer = PdfWorkPaperRenderer()
 
     private fun render(export: WorkPaperExport) = renderer.render(export, ExportFormat.PDF)
-
-    private fun tmpListing(): Set<String> =
-        Files.list(Path.of(System.getProperty("java.io.tmpdir"))).use { s ->
-            s
-                .map { it.fileName.toString() }
-                .filter { it.startsWith("PDFBox") }
-                .toList()
-                .toSet()
-        }
-
-    private fun timing(classes: List<WorkPaperVarianceShare>) =
-        fixture().copy(
-            boxes = listOf(ExportBox("B1", "90.00", "100.00", "10.00", classes, listOf("D8", "D9"), emptyList())),
-        )
 
     @Test
     fun `INV-AC-27681 the PDF text holds TIMING_DIFFERENCE 10_00 and the references D8 and D9`() {
@@ -219,13 +369,13 @@ class PdfWorkPaperRendererTest {
         val e = assertThrows<UnsupportedExportTextException> { render(export) }
         assertTrue(e.message!!.contains(field), "message names ${e.message}")
         assertFalse(e.message!!.contains(value))
-        assertFalse(e.message!!.contains(HAN))
+        assertFalse(e.message!!.contains(UNCOVERED))
         assertEquals(before, tmpListing())
     }
 
     @Test
-    fun `INV-AC-24540 U+4E2D in the entity, box, document, evidence, description and attester is refused`() {
-        val c = HAN
+    fun `INV-AC-24540 U+0378 in the entity, box, document, evidence, description and attester is refused`() {
+        val c = UNCOVERED
         refused(fixture(entity = c), "Summary entity", c)
         refused(fixture(box = "B$c"), "Boxes row 1 box", c)
         refused(fixture(doc = "D$c"), "Boxes row 1 supporting documents", c)
@@ -236,7 +386,7 @@ class PdfWorkPaperRendererTest {
 
     @Test
     fun `INV-AC-24540 the evidence row number is named and the control character U+0007 is refused`() {
-        val e = assertThrows<UnsupportedExportTextException> { render(fixture(evidence = "EV$HAN")) }
+        val e = assertThrows<UnsupportedExportTextException> { render(fixture(evidence = "EV$UNCOVERED")) }
         assertEquals("Items row 2 evidence", e.message)
         refused(fixture(description = "bell\u0007"), "Relaxed controls row 1 description", "bell")
     }
@@ -254,68 +404,45 @@ class PdfWorkPaperRendererTest {
         assertEquals(before, tmpListing())
     }
 
-    private val tamilWord = "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD"
-
-    /** One variant per field: builds the export with the given field value, and the expected input text. */
-    private fun variants(): List<Pair<(String) -> WorkPaperExport, String>> =
-        listOf(
-            { v: String -> fixture(entity = v) } to "E1\u00E9\u00F1",
-            { v: String -> fixture(box = v) } to "B1\u00FC",
-            { v: String -> fixture(doc = v) } to "D1-\u00DF\u00E7",
-            { v: String -> fixture(evidence = v) } to "ev-$tamilWord",
-            { v: String -> fixture(description = v) } to "late filing $tamilWord",
-            { v: String -> fixture(attester = v) } to "U7",
-            { v: String -> fixture(description = v) } to "mix $tamilWord \u00E9 7",
+    /** Renders the variant of one field and checks the document: exact extraction, embedded subsets, size. */
+    private fun assertExact(
+        build: (String) -> WorkPaperExport,
+        text: String,
+    ): ByteArray {
+        val r = render(build(text))
+        assertEquals(ExportContentTypes.PDF, r.contentType)
+        assertEquals("%PDF-", String(r.bytes, 0, 5, Charsets.US_ASCII))
+        assertTrue(r.bytes.size < 1_048_576)
+        // string equality of the whole extracted text: the same export with a unique placeholder in the field,
+        // the placeholder replaced by the input text without whitespace, must equal the variant's text
+        val placeholder = text.take(2) + "QQ9" // same sort position as the text (items sort by document)
+        val expected = pages(render(build(placeholder)).bytes).joinToString("")
+        assertEquals(
+            expected.replace(placeholder, text.filterNot { it.isWhitespace() }),
+            pages(r.bytes).joinToString(""),
         )
-
-    /** The font name of every extracted character, by character. */
-    private fun fontsPerChar(bytes: ByteArray): List<Pair<String, String>> {
-        val seen = mutableListOf<Pair<String, String>>()
-        Loader.loadPDF(bytes).use { doc ->
-            object : PDFTextStripper() {
-                override fun writeString(
-                    text: String,
-                    textPositions: MutableList<TextPosition>,
-                ) {
-                    // a Tamil run carries its input as ActualText: PDFBox reports the whole text on its first
-                    // glyph
-                    // and an empty string on the glyphs that follow, so those have no character of their own
-                    textPositions.filter { it.unicode.isNotEmpty() }.forEach { seen += it.unicode to it.font.name }
-                }
-            }.getText(doc)
+        Loader.loadPDF(r.bytes).use { doc ->
+            val names = doc.pages.flatMap { p -> p.resources.fontNames.map { p.resources.getFont(it) } }
+            assertTrue(names.isNotEmpty())
+            names.forEach {
+                assertTrue(it.isEmbedded)
+                assertTrue(
+                    Regex("[A-Z]{6}\\+(NotoSans-Regular|NotoSansTamil-Regular|NotoSansSC-Regular)").matches(it.name),
+                    it.name,
+                )
+            }
         }
-        return seen
+        return r.bytes
     }
 
     @Test
     fun `INV-AC-24552 Latin and Tamil texts extract back exactly in embedded subset fonts`() {
-        variants().forEach { (build, text) ->
-            val r = render(build(text))
-            assertEquals(ExportContentTypes.PDF, r.contentType)
-            assertEquals("%PDF-", String(r.bytes, 0, 5, Charsets.US_ASCII))
-            assertTrue(r.bytes.size < 1_048_576)
-            // string equality of the whole extracted text: the same export with a unique placeholder in the field,
-            // the placeholder replaced by the input text without whitespace, must equal the variant's text
-            val placeholder = text.take(2) + "QQ9" // same sort position as the text (items sort by document)
-            val expected = pages(render(build(placeholder)).bytes).joinToString("")
-            assertEquals(
-                expected.replace(placeholder, text.filterNot { it.isWhitespace() }),
-                pages(r.bytes).joinToString(""),
-            )
-            Loader.loadPDF(r.bytes).use { doc ->
-                val names = doc.pages.flatMap { p -> p.resources.fontNames.map { p.resources.getFont(it) } }
-                assertTrue(names.isNotEmpty())
-                names.forEach {
-                    assertTrue(it.isEmbedded)
-                    assertTrue(Regex("[A-Z]{6}\\+(NotoSans-Regular|NotoSansTamil-Regular)").matches(it.name), it.name)
-                }
-            }
-        }
+        variants().forEach { (build, text) -> assertExact(build, text) }
     }
 
     @Test
     fun `INV-AC-24552 each character is drawn in the font of its script`() {
-        val chars = fontsPerChar(render(fixture(evidence = "ev-${tamilWord}x1", entity = "E1\u00E9")).bytes)
+        val chars = fontsPerChar(render(fixture(evidence = "ev-${TAMIL_WORD}x1", entity = "E1\u00E9")).bytes)
         assertTrue(chars.isNotEmpty())
         chars.forEach { (c, font) ->
             val cp = c.codePointAt(0)
@@ -328,21 +455,101 @@ class PdfWorkPaperRendererTest {
         assertTrue(chars.any { it.second.endsWith("+NotoSansTamil-Regular") })
     }
 
+    // ---- INV-AC-24552: Simplified Chinese ----
+
     @Test
-    fun `INV-AC-24552 Han, U+0378 and U+0007 are refused naming the field and row only`() {
-        val e = assertThrows<UnsupportedExportTextException> { render(fixture(evidence = "ev-$HAN")) }
+    fun `INV-AC-24552 Simplified Chinese in each of the six fields extracts exactly in embedded subset fonts`() {
+        chineseVariants().forEach { build ->
+            val bytes = assertExact(build, chinese)
+            assertTrue(embeddedNames(bytes).any { it.endsWith("+NotoSansSC-Regular") })
+        }
+    }
+
+    @Test
+    fun `INV-AC-24552 each character of the Chinese variants is drawn in the font of its script`() {
+        chineseVariants().forEach { build ->
+            val chars = fontsPerChar(render(build(chinese)).bytes)
+            assertFontOfScript(chars, chinese)
+            // the two punctuation marks have no Han script, so each one is judged by name (a narrow column wraps the
+            // text, so one text position need not carry all of it)
+            chinese.forEach { c ->
+                val carriers = chars.filter { c in it.first }
+                assertTrue(carriers.isNotEmpty(), "$c")
+                carriers.forEach { assertTrue(it.second.endsWith("+NotoSansSC-Regular"), it.toString()) }
+            }
+        }
+    }
+
+    @Test
+    fun `INV-AC-24552 one cell that mixes Latin, Tamil and Simplified Chinese extracts equal to its input`() {
+        val mixed = "mix7 $chinese $TAMIL_WORD \u00E9 ${chinese}x1$TAMIL_WORD"
+        val bytes = assertExact({ fixture(description = it) }, mixed)
+        assertFontOfScript(fontsPerChar(bytes), mixed)
+    }
+
+    @Test
+    fun `INV-AC-24552 two pairs of code points that share a glyph extract unchanged and in order`() {
+        val shared = textOf(0x58FF, 0x58AB, 0xFF5E, 0x301C)
+        // each pair does share a glyph in the bundled file, so only ActualText can give both code points back
+        PDDocument().use { doc ->
+            val font = ExportFonts().load(doc)[2]
+            listOf(0x58FF to 0x58AB, 0xFF5E to 0x301C).forEach { (a, b) ->
+                assertArrayEquals(font.encode(textOf(a)), font.encode(textOf(b)))
+            }
+        }
+        assertExact({ fixture(description = it) }, shared)
+    }
+
+    @Test
+    fun `INV-AC-24552 a Simplified Chinese text longer than its column wraps between characters, none dropped`() {
+        val wrapped = textOf(*IntArray(300) { 0x4E00 + it })
+        val bytes = assertExact({ fixture(description = it) }, wrapped)
+        assertTrue(pages(bytes).joinToString("").contains(wrapped))
+        val lines = chineseSpans(bytes)
+        assertTrue(lines.size > 1, "not wrapped: ${lines.size}")
+        assertEquals(wrapped, lines.joinToString(""))
+        // the description column is 670 points less the gutter of 4, a Han glyph at size 7 is 7 points wide
+        lines.forEach { assertTrue(it.length <= (670 - 4) / 7, "a line of ${it.length} characters") }
+    }
+
+    @Test
+    fun `INV-AC-24552 U+0378 and U+0007 are refused naming the field and row only`() {
+        val e = assertThrows<UnsupportedExportTextException> { render(fixture(evidence = "ev-$UNCOVERED")) }
         assertEquals("Items row 2 evidence", e.message)
-        val mixed = assertThrows<UnsupportedExportTextException> { render(fixture(description = "$HAN$tamilWord")) }
+        val mixed =
+            assertThrows<UnsupportedExportTextException> { render(fixture(description = "$UNCOVERED$TAMIL_WORD")) }
         assertEquals("Relaxed controls row 1 description", mixed.message)
         val unassigned = assertThrows<UnsupportedExportTextException> { render(fixture(evidence = "ev-\u0378")) }
         assertEquals("Items row 2 evidence", unassigned.message)
         refused(fixture(evidence = "ev\u0378"), "Items row 2 evidence", "\u0378")
+        refused(fixture(description = "$chinese$UNCOVERED"), "Relaxed controls row 1 description", chinese)
         refused(fixture(description = "zq\u0007"), "Relaxed controls row 1 description", "zq")
     }
 
     @Test
+    fun `INV-AC-24552 repeated renders of Simplified Chinese hold and leave no temporary file`() {
+        val export = fixture(description = chinese, evidence = chinese)
+        val before = tmpListing()
+        assertEquals(pages(render(export).bytes), pages(render(export).bytes))
+        val big =
+            big().let { b ->
+                b.copy(
+                    boxes =
+                        b.boxes.map { box ->
+                            box.copy(items = box.items.map { it.copy(evidenceRefs = it.evidenceRefs + chinese) })
+                        },
+                )
+            }
+        val first = pages(render(big).bytes)
+        assertEquals(first, pages(render(big).bytes))
+        assertTrue(first.size > 1)
+        first.filter { it.contains("EV-") }.forEach { assertTrue(it.contains("boxdocumentversionlineamountevidence")) }
+        assertEquals(before, tmpListing())
+    }
+
+    @Test
     fun `INV-AC-24552 repeated renders and the 400 item variant with Tamil hold`() {
-        val export = fixture(evidence = "ev-$tamilWord")
+        val export = fixture(evidence = "ev-$TAMIL_WORD")
         assertEquals(pages(render(export).bytes), pages(render(export).bytes))
         val before = tmpListing()
         val big =
@@ -356,7 +563,7 @@ class PdfWorkPaperRendererTest {
                                         if (i ==
                                             0
                                         ) {
-                                            x.copy(evidenceRefs = listOf(tamilWord))
+                                            x.copy(evidenceRefs = listOf(TAMIL_WORD))
                                         } else {
                                             x
                                         }
@@ -372,48 +579,6 @@ class PdfWorkPaperRendererTest {
     }
 
     // ---- INV-AC-24750: Tamil runs drawn as HarfBuzz-shaped glyph ids ----
-
-    /** Tamil fixtures: the text and the glyph ids that `hb-shape` 6.0.0 prints for Noto Sans Tamil 2.004. */
-    private val shapedFixtures =
-        listOf(
-            "\u0B95\u0BC6" to listOf(46, 18),
-            "\u0B95\u0BC7" to listOf(47, 18),
-            "\u0B95\u0BC8" to listOf(48, 18),
-            "\u0B95\u0BCA" to listOf(46, 18, 41),
-            "\u0B95\u0BCB" to listOf(47, 18, 41),
-            "\u0B95\u0BCC" to listOf(46, 18, 54),
-            "\u0B95\u0BCD\u0BB7" to listOf(76),
-        )
-
-    /** The 16-bit codes shown with the Tamil font in the content streams, in order (before subsetting maps them). */
-    private fun tamilCodes(bytes: ByteArray): List<Int> =
-        Loader.loadPDF(bytes).use { doc ->
-            val codes = mutableListOf<Int>()
-            doc.pages.forEach { page ->
-                var isTamil = false
-                val tokens = PDFStreamParser(page).parse()
-                tokens.forEachIndexed { i, token ->
-                    if (token is Operator && token.name == "Tf") {
-                        isTamil =
-                            page.resources
-                                .getFont(tokens[i - 2] as COSName)
-                                .name
-                                .endsWith("+NotoSansTamil-Regular")
-                    } else if (token is COSString && isTamil) {
-                        token.bytes.toList().chunked(2).forEach {
-                            codes +=
-                                (it[0].toInt() and 0xFF) * 256 + (it[1].toInt() and 0xFF)
-                        }
-                    }
-                }
-            }
-            codes
-        }
-
-    private fun containsRun(
-        codes: List<Int>,
-        run: List<Int>,
-    ) = (0..codes.size - run.size).any { codes.subList(it, it + run.size) == run }
 
     @Test
     fun `INV-AC-24750 the PDF made from each Tamil fixture has the shaped sequence in its content stream`() {
@@ -460,9 +625,11 @@ class PdfWorkPaperRendererTest {
     }
 
     @Test
-    fun `INV-AC-24750 Han is still refused and an uncovered code point throws before any page is drawn`() {
-        val han = assertThrows<UnsupportedExportTextException> { render(fixture(evidence = "ev-$HAN")) }
-        assertEquals("Items row 2 evidence", han.message)
+    fun `INV-AC-24750 U+4E2D renders from Noto Sans SC and an uncovered code point throws before any page`() {
+        val bytes = assertExact({ fixture(evidence = it) }, "ev-$HAN")
+        val carrier = fontsPerChar(bytes).filter { it.first.contains(HAN) }
+        assertTrue(carrier.isNotEmpty())
+        carrier.forEach { assertTrue(it.second.endsWith("+NotoSansSC-Regular"), it.toString()) }
         val none = assertThrows<UnsupportedExportTextException> { render(fixture(description = "\u0B95\u0BCA\u0378")) }
         assertEquals("Relaxed controls row 1 description", none.message)
     }

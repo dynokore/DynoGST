@@ -17,6 +17,7 @@ internal data class FontRecord(
     val sha256: String,
     val licence: String,
     val copyright: String,
+    val derivation: String,
 )
 
 /**
@@ -29,13 +30,13 @@ internal data class FontRecord(
 internal class ExportFonts(
     private val directory: Path? = null,
 ) {
-    /** The two fonts, Latin then Tamil; each is verified, then embedded as a subset (ISO 32000-1 9.6.4). */
+    /** Latin, Tamil, then Noto Sans SC; each is verified, then embedded as a subset (ISO 32000-1 9.6.4). */
     fun load(document: PDDocument): List<PDType0Font> =
         records().map { record ->
             ByteArrayInputStream(verified(record)).use { PDType0Font.load(document, it, true) }
         }
 
-    /** A fresh copy of the verified bytes of one of the two font resources; any other name is refused. */
+    /** A fresh copy of the verified bytes of one of the three font resources; any other name is refused. */
     fun fontBytes(file: String): ByteArray {
         require(file in FILES) { "not a bundled font resource: $file" }
         return verified(records().first { it.file == file })
@@ -49,13 +50,15 @@ internal class ExportFonts(
             lines.drop(1).map { line ->
                 val c = line.split('\t')
                 check(c.size == HEADER.size) { "$RECORD: a row has ${c.size} columns: ${c.firstOrNull()}" }
-                FontRecord(c[0], c[1], c[2], c[3], c[4], c[5], c[6])
+                FontRecord(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7])
             }
         check(
             records.map { it.file } == FILES,
         ) { "$RECORD: the rows are not exactly ${FILES.joinToString(", ")} in order" }
         records.forEach { r ->
-            check(listOf(r.family, r.version, r.upstreamUrl, r.sha256, r.copyright).none { it.isBlank() }) {
+            check(
+                listOf(r.family, r.version, r.upstreamUrl, r.sha256, r.copyright, r.derivation).none { it.isBlank() },
+            ) {
                 "${r.file}: a column of its row is blank"
             }
             check(r.licence == LICENCE) { "${r.file}: licence is not $LICENCE" }
@@ -85,7 +88,9 @@ internal class ExportFonts(
     companion object {
         const val RECORD = "fonts/fonts.tsv"
         const val LICENCE = "OFL-1.1"
-        val FILES = listOf("fonts/NotoSans-Regular.ttf", "fonts/NotoSansTamil-Regular.ttf")
-        val HEADER = listOf("file", "family", "version", "upstream_url", "sha256", "licence", "copyright")
+        val FILES =
+            listOf("fonts/NotoSans-Regular.ttf", "fonts/NotoSansTamil-Regular.ttf", "fonts/NotoSansSC-Regular.ttf")
+        val HEADER =
+            listOf("file", "family", "version", "upstream_url", "sha256", "licence", "copyright", "derivation")
     }
 }

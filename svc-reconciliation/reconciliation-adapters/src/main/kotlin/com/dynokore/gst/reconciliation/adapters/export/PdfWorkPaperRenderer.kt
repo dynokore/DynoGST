@@ -32,15 +32,18 @@ class UnsupportedExportTextException(
 ) : RuntimeException(message)
 
 /**
- * PDF writer of the work-paper export (INV-REQ-982). A4 landscape, embedded subset fonts Noto Sans and Noto Sans
- * Tamil (a code point goes to the first font that maps it); the items are read only through
- * [ExportRows.of]. Every run of the Tamil font is shaped by [TextShaper] (HarfBuzz) and drawn as the shaped glyph ids,
- * so pre-base vowel signs and two-part vowels stand in their shaped order; the run is wrapped in marked content with
- * its input text as ActualText (ISO 32000-1 14.9.4), so the text still extracts exactly. Latin runs are not shaped:
- * Latin needs no reordering, and kerning or ligatures would change the earlier Latin output. Every text is checked
- * against the fonts before any page is drawn (fail closed: nothing is replaced, and a Tamil run that shapes to
- * glyph 0 is refused). The document uses a temporary-file-backed stream cache (bounded memory) and is
- * closed in a `finally`. No clock is read and no date is stored, so the content depends on the export only.
+ * PDF writer of the work-paper export (INV-REQ-982). A4 landscape, embedded subset fonts Noto Sans, Noto Sans Tamil
+ * and Noto Sans SC (Simplified Chinese; a code point goes to the first font that maps it, in that order); the items
+ * are read only through [ExportRows.of]. Every run of the Tamil font is shaped by [TextShaper] (HarfBuzz) and drawn
+ * as the shaped glyph ids, so pre-base vowel signs and two-part vowels stand in their shaped order. A run of the
+ * Noto Sans SC font is not shaped: it is drawn by its cmap glyphs. A run of either font is wrapped in marked content
+ * with its input text as ActualText (ISO 32000-1 14.9.4), so the text still extracts exactly, also where two code
+ * points share one glyph. Latin runs are not shaped: Latin needs no reordering, and kerning or ligatures would change
+ * the earlier Latin output. No code point is filtered: whatever a font maps is drawn. Lines wrap between clusters;
+ * the East Asian line-breaking prohibition rules are not applied (a stated limit). Every text is checked against the
+ * fonts before any page is drawn (fail closed: nothing is replaced, and a Tamil run that shapes to glyph 0 is
+ * refused). The document uses a temporary-file-backed stream cache (bounded memory) and is closed in a `finally`. No
+ * clock is read and no date is stored, so the content depends on the export only.
  */
 @Suppress("MagicNumber") // the column widths of the four tables, in points on an A4 landscape page
 class PdfWorkPaperRenderer : WorkPaperRenderer {
@@ -231,6 +234,7 @@ class PdfWorkPaperRenderer : WorkPaperRenderer {
         private val chosen = HashMap<Int, PDType0Font?>()
         private val shapedRuns = HashMap<String, ShapedRun>()
         private val tamil = list[TAMIL]
+        private val simplifiedChinese = list[SIMPLIFIED_CHINESE]
 
         private fun fontOf(cp: Int): PDType0Font? =
             chosen.getOrPut(cp) {
@@ -251,6 +255,9 @@ class PdfWorkPaperRenderer : WorkPaperRenderer {
         fun subsetAll() = list.forEach { it.subset() }
 
         fun isShaped(font: PDType0Font): Boolean = font === tamil
+
+        /** True for the Noto Sans SC font: unshaped, but its runs carry ActualText. */
+        fun needsActualText(font: PDType0Font): Boolean = font === simplifiedChinese
 
         /** The shaped glyphs of one run of the Tamil font. */
         fun shaped(run: String): ShapedRun = shapedRuns.getOrPut(run) { shaper.shape(run, ExportFonts.FILES[TAMIL]) }
@@ -285,6 +292,7 @@ class PdfWorkPaperRenderer : WorkPaperRenderer {
         private companion object {
             const val THOUSAND = 1000f
             val TAMIL = ExportFonts.FILES.indexOf("fonts/NotoSansTamil-Regular.ttf")
+            val SIMPLIFIED_CHINESE = ExportFonts.FILES.indexOf("fonts/NotoSansSC-Regular.ttf")
         }
     }
 
@@ -325,7 +333,7 @@ class PdfWorkPaperRenderer : WorkPaperRenderer {
             op(OperatorName.SET_FONT_AND_SIZE)
         }
 
-        /** Shows [run] by its cmap glyphs (Latin); the code points are kept for the font subset. */
+        /** Shows [run] by its cmap glyphs (Latin, Chinese); the code points are kept for the font subset. */
         fun showRun(
             font: PDType0Font,
             run: String,
@@ -344,11 +352,21 @@ class PdfWorkPaperRenderer : WorkPaperRenderer {
         ) {
             font.addGlyphsToSubset(glyphIds.toSet())
             val bytes = glyphIds.flatMap { font.encodeGlyphId(it).toList() }.toByteArray()
+            withActualText(run) {
+                tokens += COSString(bytes)
+                op(OperatorName.SHOW_TEXT)
+            }
+        }
+
+        /** Shows what [show] writes inside marked content `Span` whose ActualText is the input [run]. */
+        fun withActualText(
+            run: String,
+            show: () -> Unit,
+        ) {
             tokens += COSName.getPDFName("Span")
             tokens += COSDictionary().also { it.setItem(COSName.ACTUAL_TEXT, COSString(run)) }
             op(OperatorName.BEGIN_MARKED_CONTENT_SEQ)
-            tokens += COSString(bytes)
-            op(OperatorName.SHOW_TEXT)
+            show()
             op(OperatorName.END_MARKED_CONTENT)
         }
 
@@ -500,10 +518,10 @@ class PdfWorkPaperRenderer : WorkPaperRenderer {
             s.beginText(x, at)
             fonts.runs(value).forEach { (font, run) ->
                 s.setFont(font, size)
-                if (fonts.isShaped(font)) {
-                    s.showShaped(font, run, fonts.shaped(run).glyphs.map { it.glyphId })
-                } else {
-                    s.showRun(font, run)
+                when {
+                    fonts.isShaped(font) -> s.showShaped(font, run, fonts.shaped(run).glyphs.map { it.glyphId })
+                    fonts.needsActualText(font) -> s.withActualText(run) { s.showRun(font, run) }
+                    else -> s.showRun(font, run)
                 }
             }
             s.endText()

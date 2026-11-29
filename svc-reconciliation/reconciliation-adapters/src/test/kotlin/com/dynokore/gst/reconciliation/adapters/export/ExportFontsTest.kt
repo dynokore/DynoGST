@@ -25,7 +25,8 @@ class ExportFontsTest {
 
     private val latin = "fonts/NotoSans-Regular.ttf"
     private val tamil = "fonts/NotoSansTamil-Regular.ttf"
-    private val notices = listOf("NotoSans-OFL.txt", "NotoSansTamil-OFL.txt")
+    private val simplifiedChinese = "fonts/NotoSansSC-Regular.ttf"
+    private val notices = listOf("NotoSans-OFL.txt", "NotoSansTamil-OFL.txt", "NotoSansSC-OFL.txt")
     private val licenceText = "SIL OPEN FONT LICENSE Version 1.1"
 
     /** The classpath resources under `fonts`, materialised once (they sit in a jar on the test classpath). */
@@ -70,26 +71,35 @@ class ExportFontsTest {
         Files.writeString(tsv, f(Files.readAllLines(tsv)).joinToString("\n", postfix = "\n"))
     }
 
-    /** The family name (name ID 1, Windows Unicode record) read from the `name` table of an sfnt file. */
-    private fun familyOf(font: ByteArray): String {
+    /** The table tags of an sfnt file with the offset of each table. */
+    private fun tablesOf(font: ByteArray): Map<String, Int> {
         val b = ByteBuffer.wrap(font)
-        val tables = b.getShort(4).toInt()
-        val nameAt =
-            (0 until tables)
-                .map { 12 + 16 * it }
-                .first { String(font, it, 4, Charsets.US_ASCII) == "name" }
-                .let { b.getInt(it + 8) }
+        return (0 until b.getShort(4).toInt())
+            .map { 12 + 16 * it }
+            .associate { String(font, it, 4, Charsets.US_ASCII) to b.getInt(it + 8) }
+    }
+
+    /** The family name (name ID 1) of an sfnt file. */
+    private fun familyOf(font: ByteArray): String = nameOf(font, 1)
+
+    /** The Windows Unicode record of name [id], read from the `name` table of an sfnt file. */
+    private fun nameOf(
+        font: ByteArray,
+        id: Int,
+    ): String {
+        val b = ByteBuffer.wrap(font)
+        val nameAt = tablesOf(font).getValue("name")
         val count = b.getShort(nameAt + 2).toInt()
         val strings = nameAt + (b.getShort(nameAt + 4).toInt() and 0xFFFF)
         for (i in 0 until count) {
             val r = nameAt + 6 + 12 * i
-            if (b.getShort(r).toInt() == 3 && b.getShort(r + 6).toInt() == 1) {
+            if (b.getShort(r).toInt() == 3 && b.getShort(r + 6).toInt() == id) {
                 val len = b.getShort(r + 8).toInt() and 0xFFFF
                 val off = b.getShort(r + 10).toInt() and 0xFFFF
                 return String(font, strings + off, len, Charsets.UTF_16BE)
             }
         }
-        error("no family name")
+        error("no name $id")
     }
 
     /** Every problem of a fonts directory, each naming its file; empty means the record is complete. */
@@ -131,17 +141,23 @@ class ExportFontsTest {
     }
 
     @Test
-    fun `INV-AC-24553 exactly two fonts are listed in the order Latin then Tamil`() {
+    fun `INV-AC-24553 exactly three fonts are listed in the order Latin, Tamil, Noto Sans SC`() {
         val rows = ExportFonts().records()
-        assertEquals(listOf(latin, tamil), rows.map { it.file })
-        assertEquals(listOf("Noto Sans", "Noto Sans Tamil"), rows.map { it.family })
+        assertEquals(listOf(latin, tamil, simplifiedChinese), rows.map { it.file })
+        assertEquals(listOf("Noto Sans", "Noto Sans Tamil", "Noto Sans SC"), rows.map { it.family })
+        assertEquals(listOf(latin, tamil, simplifiedChinese), ExportFonts.FILES)
     }
 
     @Test
     fun `INV-AC-24553 fonts tsv has the header and non-blank columns with OFL-1-1 and the digest of each file`() {
         val lines = Files.readAllLines(resourceDir().resolve("fonts.tsv")).filter { it.isNotBlank() }
         assertEquals(ExportFonts.HEADER, lines.first().split('\t'))
-        assertEquals(3, lines.size)
+        assertEquals(
+            listOf("file", "family", "version", "upstream_url", "sha256", "licence", "copyright", "derivation"),
+            lines.first().split('\t'),
+        )
+        assertEquals(4, lines.size)
+        lines.drop(1).forEach { row -> assertTrue(row.split('\t').none { it.isBlank() }, row) }
         ExportFonts().records().forEach { r ->
             assertEquals("OFL-1.1", r.licence)
             assertTrue(listOf(r.family, r.version, r.upstreamUrl, r.copyright).none { it.isBlank() })
@@ -166,12 +182,14 @@ class ExportFontsTest {
     }
 
     @Test
-    fun `INV-AC-24553 no file other than the five is under fonts`() {
+    fun `INV-AC-24553 no file other than the seven is under fonts`() {
         val names = Files.list(resourceDir()).use { s -> s.map { it.fileName.toString() }.sorted().toList() }
         assertEquals(
             listOf(
                 "NotoSans-OFL.txt",
                 "NotoSans-Regular.ttf",
+                "NotoSansSC-OFL.txt",
+                "NotoSansSC-Regular.ttf",
                 "NotoSansTamil-OFL.txt",
                 "NotoSansTamil-Regular.ttf",
                 "fonts.tsv",
@@ -233,12 +251,12 @@ class ExportFontsTest {
     }
 
     @Test
-    fun `INV-AC-24553 a third font file is found and named`(
+    fun `INV-AC-24553 a fourth font file is found and named`(
         @TempDir tmp: Path,
     ) {
         val dir = copy(tmp)
-        Files.copy(dir.resolve("NotoSans-Regular.ttf"), dir.resolve("NotoSansSC-Regular.ttf"))
-        assertEquals(listOf("NotoSansSC-Regular.ttf: not listed in fonts.tsv"), problems(dir))
+        Files.copy(dir.resolve("NotoSans-Regular.ttf"), dir.resolve("NotoSansTC-Regular.ttf"))
+        assertEquals(listOf("NotoSansTC-Regular.ttf: not listed in fonts.tsv"), problems(dir))
     }
 
     @Test
@@ -257,7 +275,7 @@ class ExportFontsTest {
         @TempDir tmp: Path,
     ) {
         val dir = copy(tmp)
-        rewriteRecord(dir) { l -> listOf(l[0], l[2], l[1]) }
+        rewriteRecord(dir) { l -> listOf(l[0], l[2], l[1], l[3]) }
         val e = assertThrows<IllegalStateException> { ExportFonts(dir).records() }
         assertTrue(e.message!!.contains("order"))
     }
@@ -268,7 +286,7 @@ class ExportFontsTest {
     ) {
         val dir = copy(tmp)
         val fonts = ExportFonts(dir)
-        PDDocument().use { assertEquals(2, fonts.load(it).size) }
+        PDDocument().use { assertEquals(3, fonts.load(it).size) }
         flipByte(dir.resolve("NotoSans-Regular.ttf"))
         val e = assertThrows<IllegalStateException> { PDDocument().use { d -> fonts.load(d) } }
         assertTrue(e.message!!.contains(latin))
@@ -278,7 +296,7 @@ class ExportFontsTest {
     fun `INV-AC-24553 load embeds each font as a subset`() {
         PDDocument().use { doc ->
             val loaded = ExportFonts().load(doc)
-            assertEquals(2, loaded.size)
+            assertEquals(3, loaded.size)
             assertTrue(loaded.all { it.isEmbedded })
         }
     }
@@ -315,7 +333,8 @@ class ExportFontsTest {
             "fonts/NotoSans-Regular.TTF",
             "fonts/OFL.txt",
             "fonts/NotoSans-OFL.txt",
-            "fonts/NotoSansSC-Regular.ttf",
+            "fonts/NotoSansSC-Regular.TTF",
+            "fonts/NotoSansSC-OFL.txt",
             "",
             "fonts/../fonts/NotoSans-Regular.ttf",
         ).forEach { name ->
@@ -333,5 +352,89 @@ class ExportFontsTest {
         val second = fonts.fontBytes(latin)
         assertNotEquals(first.toList(), second.toList())
         assertArrayEquals(expected, second)
+    }
+
+    private fun resourceBytes(name: String): ByteArray =
+        ExportFonts::class.java.classLoader
+            .getResourceAsStream(name)!!
+            .use { it.readAllBytes() }
+
+    @Test
+    fun `INV-AC-24553 the derivation cells are none for the unmodified fonts and the recorded instancer run`() {
+        val recorded =
+            "source_sha256=d68bafcb48a2707749396aa12bbbd833cb70401f3a9a689fd2902c7e0d295964;" +
+                "tool=fonttools==4.69.1;" +
+                "wheel_sha256=20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835;" +
+                "command=fonttools varLib.instancer NotoSansSC-VF.ttf wght=400 --update-name-table " +
+                "--no-recalc-timestamp -o NotoSansSC-Regular.ttf"
+        assertEquals(listOf("none", "none", recorded), ExportFonts().records().map { it.derivation })
+    }
+
+    @Test
+    fun `INV-AC-24553 a row with a blank derivation is refused naming the file`(
+        @TempDir tmp: Path,
+    ) {
+        val dir = copy(tmp)
+        rewriteRecord(dir) { l -> l.map { if (it.startsWith(latin)) it.removeSuffix("none") + " " else it } }
+        val found = problems(dir)
+        assertTrue(found.any { it.startsWith(latin) && it.contains("blank") }, found.toString())
+    }
+
+    @Test
+    fun `INV-AC-24553 the Noto Sans SC row and resource have the pinned digest`() {
+        val pinned = "ee0196181d143544016fdae98b4fa83db18536c249068fec361c5a60ef3d9fb7"
+        assertEquals(pinned, ExportFonts().records().single { it.file == simplifiedChinese }.sha256)
+        assertEquals(pinned, sha(resourceBytes(simplifiedChinese)))
+    }
+
+    @Test
+    fun `INV-AC-24553 the Noto Sans SC notice has the pinned digest`() {
+        assertEquals(
+            "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+            sha(resourceBytes("fonts/NotoSansSC-OFL.txt")),
+        )
+    }
+
+    @Test
+    fun `INV-AC-24553 the Noto Sans SC file has glyf outlines and no variation tables`() {
+        val tables = tablesOf(resourceBytes(simplifiedChinese)).keys
+        assertTrue("glyf" in tables, tables.toString())
+        assertFalse("fvar" in tables, tables.toString())
+        assertFalse("gvar" in tables, tables.toString())
+    }
+
+    @Test
+    fun `INV-AC-24553 the Noto Sans SC file has the weight class 400`() {
+        val font = resourceBytes(simplifiedChinese)
+        // OS/2: version (uint16), xAvgCharWidth (int16), usWeightClass (uint16)
+        assertEquals(400, ByteBuffer.wrap(font).getShort(tablesOf(font).getValue("OS/2") + 4).toInt())
+    }
+
+    @Test
+    fun `INV-AC-24553 the Noto Sans SC names are the Regular PostScript name and the copyright of its row`() {
+        // the rows are read from the file itself, so this case judges the name table and not the digest
+        val row =
+            Files
+                .readAllLines(resourceDir().resolve("fonts.tsv"))
+                .single { it.startsWith(simplifiedChinese) }
+                .split('\t')
+        val font = resourceBytes(simplifiedChinese)
+        assertEquals("NotoSansSC-Regular", nameOf(font, 6))
+        assertEquals(row[6], nameOf(font, 0))
+    }
+
+    @Test
+    fun `INV-AC-24553 a changed byte of the Noto Sans SC file makes fontBytes and load throw naming it`(
+        @TempDir tmp: Path,
+    ) {
+        val dir = copy(tmp)
+        val fonts = ExportFonts(dir)
+        fonts.fontBytes(simplifiedChinese)
+        PDDocument().use { fonts.load(it) }
+        flipByte(dir.resolve("NotoSansSC-Regular.ttf"))
+        val bytes = assertThrows<IllegalStateException> { fonts.fontBytes(simplifiedChinese) }
+        assertTrue(bytes.message!!.contains(simplifiedChinese))
+        val load = assertThrows<IllegalStateException> { PDDocument().use { d -> fonts.load(d) } }
+        assertTrue(load.message!!.contains(simplifiedChinese))
     }
 }
