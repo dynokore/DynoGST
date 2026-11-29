@@ -105,6 +105,12 @@
       "minLength": 1,
       "description": "Opaque reference to the underlying decision/evidence trace, resolvable by evidence-svc."
     },
+    "mdeScenarios": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The MDE scenario names of the whole version, in the vocabulary of the MDE pack member requiredInScenarios (INV-REQ-483). canonical-svc sets it only when it determined the names of the whole version, that is when the version is not an aggregate version (the payload has no member aggregateType) and canonical-svc holds, for every line of the version, a result of evaluateDocument that carries the member mdeScenarios (an empty array counts; a result without the member, whatever the reason, means the names are not determined); the value is then the distinct union of those results' lists, and an empty array means determined and none. In every other case the member is absent, never an empty array. An absent member means not determined, which payload-svc must not read as none. An aggregate version (POS, STI or PCP) carries no mdeScenarios until the separate design question on how an aggregate gets its names, including the case that is both POS and STI, is answered; its lines are evaluated without the aggregate type, so their results cannot determine the names. Optional so an older consumer validates."
+    },
     "routingFacts": {
       "type": "object",
       "description": "The facts submission-svc needs at derivation step 9 (INV-REQ-415, INV-REQ-408, INV-REQ-373, INV-REQ-319; INV-Q-6988 option A). Set by canonical-svc, read by submission-svc only. It is not a submission type (INV-REQ-479): the routing rule lives in submission-svc. Optional so an older producer validates.",

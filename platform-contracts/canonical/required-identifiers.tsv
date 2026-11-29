@@ -277,3 +277,5 @@ Line.mixedUse.ENTIRE_INVOICE	schema_enum_value	openapi.yaml	INV-REQ-809
 RecordDocumentRequest.documentKind	schema_property	openapi.yaml	INV-REQ-805
 RecordDocumentRequest.replacesReceiptNumber	schema_property	openapi.yaml	INV-REQ-440
 RecordDocumentRequest.attachmentRefs	schema_property	openapi.yaml	INV-REQ-649
+# INV-T-29983. The MDE scenario names (INV-REQ-483).
+mdeScenarios	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-483

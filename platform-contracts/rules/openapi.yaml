@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: rules API
-  version: 2.13.0
+  version: 2.14.0
   description: >-
     Contract-first source of truth for rules (API-01, STK-44). The
     `rules-contract` module generates its server interfaces and DTOs
@@ -65,7 +65,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/FlowContext'
       x-error-codes: [RUL-001, RUL-002, RUL-003, RUL-004, RUL-006, RUL-008, RUL-011, RUL-012]
-      x-requirements: [INV-REQ-957, INV-REQ-1010, FR-B.1, FR-B.6, FR-B.8, FR-AE.89, FR-T.2, INV-REQ-364]
+      x-requirements: [INV-REQ-957, INV-REQ-1010, FR-B.1, FR-B.6, FR-B.8, FR-AE.89, FR-T.2, INV-REQ-364, INV-REQ-483]
       x-operation:
         role: ingest
         scope: entity
@@ -2046,6 +2046,22 @@ components:
             The scope verdict is the verdict the line would have without the flag. It is not a
             refusal, so `severity` and `code` stay absent (INV-REQ-720 behavior 4, INV-AC-2783).
             Enforced by rules-svc.
+        mdeScenarios:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+          description: >-
+            The MDE scenario names of the line, in the vocabulary of the MDE pack member
+            `requiredInScenarios` (INV-REQ-483). A rules-svc that supports the member sets it
+            whenever it determined the line's names, that is when the Scenario pack it applied
+            carries scenario-name data (at least one of its `schemeTagSides` or `treatments`
+            entries has `mdeScenarios`); the value is then the distinct union of the lists of
+            the `schemeTagSides` row and `treatments` row it applied to the line, and an empty
+            array means determined and none. rules-svc omits the member when it cannot determine
+            the names, including when it applied no Scenario pack or the applied pack carries no
+            scenario-name data. An absent member means not determined and is never read as none.
       required: [scopeVerdict]
     PackVersionApplied:
       type: object

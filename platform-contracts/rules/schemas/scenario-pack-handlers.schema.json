@@ -157,6 +157,17 @@
           "$ref": "#/$defs/tag",
           "description": "The scheme of INV-REQ-1314 that the entity must have elected for this tag. Absent means the tag is itself that scheme (INV-REQ-2444 behavior 1, INV-Q-16840)."
         },
+        "mdeScenarios": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The scenario names, in the vocabulary of the MDE pack member requiredInScenarios, that a line decided by this entry is in. A pack carries scenario-name data when at least one of its schemeTagSides or treatments entries has the member; in such a pack an entry without it adds no name."
+        },
         "sourceClass": {
           "$ref": "#/$defs/sourceClass"
         },
@@ -266,6 +277,17 @@
           "minLength": 1,
           "maxLength": 500,
           "description": "The statement written into IBT-022; the bound of EvaluationResult.ibt022Statement."
+        },
+        "mdeScenarios": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The scenario names, in the vocabulary of the MDE pack member requiredInScenarios, that a line decided by this entry is in. A pack carries scenario-name data when at least one of its schemeTagSides or treatments entries has the member; in such a pack an entry without it adds no name."
         },
         "sourceClass": {
           "$ref": "#/$defs/sourceClass"

@@ -480,3 +480,6 @@ withdrawSourceClassAcceptance.403	operation_response	openapi.yaml	INV-REQ-729
 withdrawSourceClassAcceptance.404	operation_response	openapi.yaml	INV-REQ-729
 withdrawSourceClassAcceptance.409	operation_response	openapi.yaml	INV-REQ-729
 withdrawSourceClassAcceptance.default	operation_response	openapi.yaml	INV-REQ-729
+# INV-T-29983. The MDE scenario names (INV-REQ-483).
+mdeScenarios	property	schemas/scenario-pack-handlers.schema.json	INV-REQ-483
+mdeScenarios	property	openapi.yaml	INV-REQ-483

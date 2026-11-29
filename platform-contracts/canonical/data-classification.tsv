@@ -169,3 +169,4 @@ openapi.yaml	Line.mixedUse	NONE
 openapi.yaml	RecordDocumentRequest.documentKind	NONE
 openapi.yaml	RecordDocumentRequest.replacesReceiptNumber	NONE
 openapi.yaml	RecordDocumentRequest.attachmentRefs	NONE
+schemas/canonical-version-created-payload.schema.json	mdeScenarios	NONE
