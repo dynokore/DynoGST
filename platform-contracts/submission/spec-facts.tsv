@@ -15,3 +15,4 @@ schemas/submission-acknowledged-payload.schema.json	/properties/direction/enum	e
 # INV-T-26774 (INV-AC-26773): the IdentityTripleReprocessingRequested payload members and the Doc UUID format of INV-REQ-1006.
 schemas/identity-triple-reprocessing-requested-payload.schema.json	/required	equals	["entityRef","constitution","effectiveFrom","changeRef","docUuids"]	INV-REQ-1006
 schemas/identity-triple-reprocessing-requested-payload.schema.json	/properties/docUuids/items/format	equals	"uuid"	INV-REQ-1006
+openapi.yaml	/components/schemas/ExceptionAgeingEntry/properties/owner/description	equals	"The catalogue owner of the error code. A code with no error-code catalogue entry has the owner Unassigned."	INV-REQ-980

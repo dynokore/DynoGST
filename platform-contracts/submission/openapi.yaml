@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: submission API
-  version: 1.25.0
+  version: 1.25.1
   description: >-
     Contract-first source of truth for submission (API-01, STK-44). The
     `submission-contract` module generates its server interfaces and DTOs
@@ -62,6 +62,9 @@ info:
     1.25.0 removes the `role` member of x-operation of checkSubmissionBoundary,
     which is authorised by the permission key `submission.view-status`
     (INV-REQ-957, INV-Q-29407 A); no path, schema or response changes.
+    1.25.1 says in the description of ExceptionAgeingEntry.owner that a code
+    with no error-code catalogue entry has the owner Unassigned (INV-REQ-980,
+    INV-T-29875); it is a description change only.
   contact:
     name: submission (see CODEOWNERS)
 servers:
@@ -2396,7 +2399,7 @@ components:
         owner:
           type: string
           minLength: 1
-          description: The catalogue owner of the error code.
+          description: The catalogue owner of the error code. A code with no error-code catalogue entry has the owner Unassigned.
         entityRef:
           type: string
           minLength: 1
