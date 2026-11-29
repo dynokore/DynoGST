@@ -1150,6 +1150,33 @@ class MappingPackClientNoteBoundaryTest(
     }
 
     @Test
+    fun `INV-AC-29715 over HTTP a number or boolean clientNote is refused 400 SRT-001 and nothing is stored`() {
+        listOf("5", "1.5", "true").forEach { literal ->
+            val packId = submittable()
+            val before = snapshot()
+            val answer = submitWith(packId, """{"clientNote":$literal}""")
+            io.kotest.assertions.withClue("clientNote $literal: ${answer.body()}") {
+                answer.statusCode() shouldBe 400
+                json(answer).get("code").asString() shouldBe "SRT-001"
+            }
+            snapshot() shouldBe before
+            storedNote(packId) shouldBe null
+            readPack(packId).get("status").asString() shouldBe "DRAFT"
+        }
+    }
+
+    @Test
+    fun `INV-AC-29715 over HTTP the string 5 as clientNote is accepted and returned and stored as 5`() {
+        val packId = submittable()
+        val answer = ok(submitWith(packId, """{"clientNote":"5"}"""))
+        answer.get("status").asString() shouldBe "SUBMITTED"
+        answer.get("clientNote").isString shouldBe true
+        noteOf(answer) shouldBe "5"
+        noteOf(readPack(packId)) shouldBe "5"
+        storedNote(packId) shouldBe "5"
+    }
+
+    @Test
     fun `INV-AC-28443 a repeat of the submission leaves the first note`() {
         val packId = submittable()
         ok(submitWith(packId, noteBody("the first note")))
