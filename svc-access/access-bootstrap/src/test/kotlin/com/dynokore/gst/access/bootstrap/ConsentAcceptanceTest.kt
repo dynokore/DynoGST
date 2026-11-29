@@ -20,8 +20,10 @@ import com.dynokore.gst.access.contract.model.WithdrawConsentRequest
 import com.dynokore.gst.access.domain.consent.ConsentRef
 import com.dynokore.gst.access.domain.consent.ConsentStatus
 import com.dynokore.gst.access.domain.consent.ScopeItem
+import com.dynokore.gst.access.domain.grant.ConsentCheck
 import com.dynokore.gst.access.domain.grant.EntityRef
 import com.dynokore.gst.access.domain.grant.Scope
+import com.dynokore.gst.access.domain.grant.TenantRef
 import com.dynokore.gst.access.domain.role.Role
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.replica.OrganisationStructureChanged
@@ -35,6 +37,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.springframework.boot.test.context.assertj.AssertableWebApplicationContext
+import java.sql.Connection
 import java.time.LocalDate
 import java.util.UUID
 
@@ -49,8 +52,10 @@ import java.util.UUID
 class ConsentAcceptanceTest {
     private val signatory = "user:signatory"
     private val agent = "user:agent"
+    private val approver = "user:approver"
     private val replay = "submission.replay"
     private val filing = "filing.confirm"
+    private val mappingApprove = "mapping-pack.approve"
 
     private inner class Env(
         val context: AssertableWebApplicationContext,
@@ -117,12 +122,13 @@ class ConsentAcceptanceTest {
                     api.withdrawConsent(consentRef, UUID.randomUUID(), WithdrawConsentRequest("Relationship ended"))
                 }.body!!
 
-        /** The agent's decision on [client], asked of `authorise` as a service does. */
+        /** The decision for [user] (the agent's operator by default) on [client], asked of `authorise`. */
         fun decide(
             client: String,
             permission: String,
+            user: String = agent,
         ) = tenants
-            .bind(tenant, signatory) { authorise.authorise(agent, permission, "entity:$client").body!!.decision }
+            .bind(tenant, signatory) { authorise.authorise(user, permission, "entity:$client").body!!.decision }
 
         fun liveConsent(client: String) =
             tenants.bind(tenant, signatory) { tx.inTransaction { consents.findLiveForClient(EntityRef(client)) } }
@@ -170,6 +176,68 @@ class ConsentAcceptanceTest {
     }
 
     private fun refusal(block: () -> Unit) = runCatching(block).exceptionOrNull()
+
+    /** The stored VP-11 values of [tenant] in `access.config_setting`, as [connection] sees them. */
+    private fun vp11Rows(
+        connection: Connection,
+        tenant: TenantId,
+    ): Int =
+        connection
+            .prepareStatement("select count(*) from access.config_setting where tenant_id = ? and vp_key = 'VP-11'")
+            .use { statement ->
+                statement.setObject(1, tenant.value)
+                statement.executeQuery().use { rows ->
+                    check(rows.next()) { "count returned no row" }
+                    rows.getInt(1)
+                }
+            }
+
+    private fun storedVp11Rows(tenant: TenantId): Int = BoundaryFixture.asSuperuser { vp11Rows(it, tenant) }
+
+    /** [vp11Rows] right after a VP-11 value of [tenant] is inserted; the insert is rolled back. */
+    private fun vp11RowsWithOneInserted(tenant: TenantId): Int =
+        BoundaryFixture.asSuperuser { connection ->
+            connection.autoCommit = false
+            try {
+                connection
+                    .prepareStatement(
+                        "insert into access.config_setting (id, tenant_id, vp_key, scope_level, scope_id," +
+                            " option_keys, source, effective_from, set_by, reason, recorded_at)" +
+                            " values (?, ?, 'VP-11', 'TENANT', ?, ARRAY['SELF_CHECK'], 'OVERRIDE'," +
+                            " current_date, 'user:fixture', 'self-check of the VP-11 query', now())",
+                    ).use {
+                        it.setObject(1, UUID.randomUUID())
+                        it.setObject(2, tenant.value)
+                        it.setString(3, tenant.toString())
+                        check(it.executeUpdate() == 1) { "the VP-11 value was not inserted" }
+                    }
+                vp11Rows(connection, tenant)
+            } finally {
+                connection.rollback()
+            }
+        }
+
+    @Test
+    fun `INV-AC-30122 a consent without filing lets the operator submit and the approver approve mappings only`() =
+        run { env ->
+            val check = env.context.getBean(ConsentCheck::class.java)
+            val consentDerived = Scope.ConsentDerived(TenantRef(env.tenant.toString()), check)
+            Seeds.grant(env.context, env.tenant, SeedSpec(approver, Role.TAX_APPROVER, consentDerived))
+            // the query that must come back empty first finds a value that is there
+            assertThat(vp11RowsWithOneInserted(env.tenant)).isEqualTo(1)
+            assertThat(storedVp11Rows(env.tenant)).isEqualTo(0)
+
+            val granted = env.grant("CLI-A", setOf(ScopeItem.SUBMIT_INVOICE_DATA, ScopeItem.MAPPING_APPROVAL))
+
+            assertThat(granted.submitInvoiceData).isTrue()
+            assertThat(granted.mappingApproval).isTrue()
+            assertThat(granted.fileGstReturn).isFalse()
+            assertThat(env.decide("CLI-A", replay)).isEqualTo(ALLOW)
+            assertThat(env.decide("CLI-A", mappingApprove, approver)).isEqualTo(ALLOW)
+            assertThat(env.decide("CLI-A", filing)).isEqualTo(DENY)
+            assertThat(env.decide("CLI-A", filing, approver)).isEqualTo(DENY)
+            assertThat(storedVp11Rows(env.tenant)).isEqualTo(0)
+        }
 
     @Test
     fun `INV-AC-8606 grantConsent records the three items separately, legacy scope 400 FILE_GST_RETURN`() =
