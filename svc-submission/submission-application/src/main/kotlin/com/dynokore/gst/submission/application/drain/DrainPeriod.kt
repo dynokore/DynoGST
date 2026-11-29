@@ -59,13 +59,15 @@ class DrainPeriod(
     private val selection: DrainSelection,
     private val assigner: DrainOrderAssigner,
     private val despatch: NextDespatch,
-    private val residuals: ResidualSource,
+    residuals: ResidualSource,
     private val readiness: RunReadiness,
     private val tenants: TenantContext,
     private val transactions: TransactionRunner,
     private val config: DrainConfig,
     private val clock: Clock,
 ) {
+    private val tiers = ResidualTiers(residuals, selection)
+
     fun run(
         request: DrainRequest,
         deadline: Deadline,
@@ -133,7 +135,7 @@ class DrainPeriod(
         counts: Map<Tier, Int>,
         drained: Int,
     ): DrainResult {
-        val residual = residualItems(request) ?: return DrainResult.Unavailable(RESIDUAL_UNREADABLE)
+        val residual = tiers.items(request) ?: return DrainResult.Unavailable(RESIDUAL_UNREADABLE)
         val outcome =
             try {
                 transactions.inTransaction { readiness.run(request.entityRef, request.periodRef, request.principal.id) }
@@ -141,15 +143,11 @@ class DrainPeriod(
                 return DrainResult.Unavailable(READINESS_FAILED)
             }
         val checkId = (outcome as? ReadinessRunResult.Determined)?.check?.checkId
-        val remaining =
-            Tier.entries
-                .map { tier -> TierBlocked(tier, residual.count { it.tier == tier }) }
-                .filter { it.blockedCount > 0 }
         return DrainResult.Drained(
             request.entityRef,
             request.periodRef,
             drained,
-            remaining,
+            tiers.remaining(residual),
             clock.instant(),
             counts.toMap(),
             residual,
@@ -157,25 +155,7 @@ class DrainPeriod(
         )
     }
 
-    /** Null when the candidates, a code or the data for a tier cannot be trusted: no code is invented or defaulted. */
-    @Suppress("ReturnCount")
-    private fun residualItems(request: DrainRequest): List<ResidualItem>? {
-        val read = residuals.candidates(request.tenant, request.entityRef, request.periodRef) ?: return null
-        val items = ArrayList<ResidualItem>()
-        for (candidate in read) {
-            val code = candidate.reasonCode
-            if (code == null && candidate.kind == ResidualKind.PROVISIONAL) continue
-            if (code == null || !CODE.matches(code)) return null
-            val tier =
-                selection.tierOfDrained(request, candidate.docUuid, candidate.version, candidate.recordedAt)
-                    ?: return null
-            items += ResidualItem(candidate.docUuid, candidate.version, tier, code)
-        }
-        return items
-    }
-
     private companion object {
-        val CODE = Regex("^[A-Z]{3}-[0-9]{3}$")
         const val REFUSED = "a due date, a margin or the backlog is unavailable"
         const val ORDER_FAILED = "the drain order could not be written"
         const val RESIDUAL_UNREADABLE = "the residual items cannot be read"
