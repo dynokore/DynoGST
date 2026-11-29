@@ -45,6 +45,7 @@ import com.dynokore.platform.serviceruntime.replica.AuthorityDecision
 import com.dynokore.platform.serviceruntime.replica.DecisionReason
 import com.dynokore.platform.serviceruntime.replica.DecisionSource
 import com.dynokore.platform.serviceruntime.replica.MachineEntityCoverage
+import com.dynokore.platform.serviceruntime.replica.MachinePrincipalFixtures
 import com.dynokore.platform.serviceruntime.replica.Principal
 import com.dynokore.platform.serviceruntime.replica.PrincipalKind
 import com.dynokore.platform.serviceruntime.resilience.Deadline
@@ -279,34 +280,15 @@ internal class DrainFixture(
 }
 
 /**
- * A verified machine principal. The factory is internal to service-runtime and its test fixture is not on this
- * module's test classpath (build.gradle.kts is outside the task scope), so the internal constructor is called by
- * reflection: test code only, no production path does this.
+ * A verified machine principal, built by the published test factory of service-runtime
+ * (`MachinePrincipalFixtures.machine`, from its test-fixtures artifact on this module's test classpath).
  */
 internal fun machinePrincipal(
     id: String,
     tenant: TenantId,
     coverage: MachineEntityCoverage,
     machineType: String,
-): Principal {
-    val constructor =
-        Principal::class.java.declaredConstructors.single {
-            it.parameterCount == 7 &&
-                it.parameterTypes[1] == PrincipalKind::class.java
-        }
-    constructor.isAccessible = true
-    return constructor.newInstance(
-        id,
-        PrincipalKind.MACHINE,
-        tenant.takeIf {
-            constructor.parameterTypes[2] == TenantId::class.java
-        } ?: tenant.value,
-        coverage,
-        null,
-        null,
-        machineType,
-    ) as Principal
-}
+): Principal = MachinePrincipalFixtures.machine(id, tenant, coverage, machineType)
 
 class DrainControllerTest {
     private val mapper = jacksonObjectMapper()
@@ -497,5 +479,18 @@ class DrainControllerTest {
         val fixture = DrainFixture()
         val controller = controller(fixture, endUser, null)
         controller.getReadiness("E1", "2026-Q1").statusCode.value() shouldBe 501
+    }
+
+    @Test
+    fun `INV-AC-29786 the machine principal fixture gives a machine principal with the stated values`() {
+        val principal =
+            machinePrincipal("machine-9", DRAIN_TENANT, MachineEntityCoverage.Entity("E1"), "drain-runner")
+        principal.id shouldBe "machine-9"
+        principal.kind shouldBe PrincipalKind.MACHINE
+        principal.tenant shouldBe DRAIN_TENANT
+        principal.entityCoverage shouldBe MachineEntityCoverage.Entity("E1")
+        principal.machineType shouldBe "drain-runner"
+        principal.scope shouldBe null
+        principal.tokenId shouldBe null
     }
 }
