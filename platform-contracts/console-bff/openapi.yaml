@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: console-bff API
-  version: 1.28.0
+  version: 1.29.0
   description: >-
     Contract-first source of truth for console-bff (API-01, STK-44). The
     `console-bff-contract` module generates its server interfaces and DTOs
@@ -1052,7 +1052,8 @@ paths:
         Results are paginated (`limit`, `cursor`) and exportable: JSON or
         CSV is chosen by the Accept header (`application/json` or
         `text/csv`), not by a parameter. The CSV answer carries the same hits
-        for the same criteria.
+        for the same criteria. A CSV answer holds one page; when a further
+        page exists, the response header `Link` names the next one.
 
 
         Timeout class (INV-REQ-1204 b7, INV-Q-3476): `console-web ->
@@ -1127,6 +1128,7 @@ paths:
         - name: state
           in: query
           required: false
+          description: A value that is no index state is refused 400 SRT-001.
           schema:
             type: string
             maxLength: 40
@@ -1157,6 +1159,20 @@ paths:
       responses:
         '200':
           description: One page of hits, as JSON, or the same hits as CSV when the Accept header asks for text/csv.
+          headers:
+            Link:
+              required: false
+              description: >-
+                Sent only on a `text/csv` answer that has a further page. It
+                holds one link with `rel="next"` (RFC 8288) whose target is a
+                query-only reference: it starts with `?`, so it resolves
+                against the request path (RFC 3986). The target holds the
+                query parameters of the request with `cursor` set to the next
+                page, names and values percent-encoded. The last CSV page and
+                every JSON answer carry no `Link` header (JSON keeps
+                `nextCursor` in the body).
+              schema:
+                type: string
           content:
             application/json:
               schema:
