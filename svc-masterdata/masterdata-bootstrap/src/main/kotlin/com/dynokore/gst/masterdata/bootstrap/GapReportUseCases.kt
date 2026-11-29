@@ -25,6 +25,7 @@ import com.dynokore.gst.masterdata.application.imports.ImportEvidence
 import com.dynokore.gst.masterdata.application.imports.ImportStore
 import com.dynokore.gst.masterdata.application.imports.ReadDryRun
 import com.dynokore.gst.masterdata.application.imports.ReadImportRecord
+import com.dynokore.gst.masterdata.application.rate.RateDryRunStore
 import com.dynokore.gst.masterdata.application.rate.RateImportStore
 import com.dynokore.gst.masterdata.application.registry.LookupGstRegister
 import com.dynokore.platform.auditlog.AuditWriter
@@ -165,7 +166,7 @@ class GapReportUseCases {
      * has no default in code: a start without it fails.
      */
     @Bean
-    @Suppress("LongParameterList") // the stores of the three record kinds
+    @Suppress("LongParameterList") // the stores of the record kinds
     fun sweepStaleRecords(
         tx: TransactionRunner,
         clock: Clock,
@@ -173,6 +174,7 @@ class GapReportUseCases {
         dryRuns: DryRunStore,
         imports: ImportStore,
         rateImports: RateImportStore,
+        rateDryRuns: RateDryRunStore,
         source: StaleRecordTenantSource,
         tenants: TenantContext,
         principal: WorkloadPrincipal,
@@ -189,6 +191,7 @@ class GapReportUseCases {
             dryRuns::failRunningBefore,
             imports::failRunningBefore,
             rateImports::failRunningBefore,
+            rateDryRuns::failRunningBefore,
         ),
     )
 

@@ -22,7 +22,8 @@ import java.util.UUID
  * beside the other database tests of the service because the adapters module has no database fixture.
  */
 class StaleRecordTenantsMigrationTest {
-    private val tables = listOf("gap_report", "counterparty_import_dry_run", "counterparty_import")
+    private val tables =
+        listOf("gap_report", "counterparty_import_dry_run", "counterparty_import", "rate_import_dry_run")
 
     private fun hash(seed: String): String =
         java.security.MessageDigest
@@ -42,11 +43,7 @@ class StaleRecordTenantsMigrationTest {
         val importOutcome =
             if (state == "SUCCEEDED") "0, 0, '[]'::jsonb, '${hash(id)}'" else "null, null, null, null"
         val common = "'$state', now() - interval '$ageMinutes minutes', $done"
-        val outcome =
-            when (state) {
-                "FAILED" -> "'{\"code\":\"SRT-001\"}'::jsonb"
-                else -> "null"
-            }
+        val outcome = if (state == "FAILED") "'{\"code\":\"SRT-001\"}'::jsonb" else "null"
         val sql =
             when (table) {
                 "gap_report" -> {
@@ -64,6 +61,10 @@ class StaleRecordTenantsMigrationTest {
                         "now(), now(), 0)"
                 }
 
+                "rate_import_dry_run" -> {
+                    rateDryRunInsert(tenant, id, common, state, outcome)
+                }
+
                 else -> {
                     "insert into masterdata.counterparty_import (id, tenant_id, import_id, entity_ref, actor_ref, " +
                         "dry_run_id, file_hash, provided_by, state, started_at, completed_at, applied_count, " +
@@ -76,6 +77,19 @@ class StaleRecordTenantsMigrationTest {
         c.createStatement().executeUpdate(sql)
         id
     }
+
+    private fun rateDryRunInsert(
+        tenant: UUID,
+        id: String,
+        common: String,
+        state: String,
+        outcome: String,
+    ): String =
+        "insert into masterdata.rate_import_dry_run (id, tenant_id, dry_run_id, entity_ref, actor_ref, " +
+            "source, file_hash, row_count, rows, state, started_at, completed_at, result, error, " +
+            "created_at, updated_at, version) values (gen_random_uuid(), '$tenant', '$id', 'E-001', 'P', " +
+            "'MAS', '${hash(id)}', 0, '[]', $common, " +
+            "${if (state == "SUCCEEDED") "'{}'::jsonb" else "null"}, $outcome, now(), now(), 0)"
 
     private fun Connection.strings(sql: String): List<String> =
         createStatement().use { st ->
@@ -158,6 +172,83 @@ class StaleRecordTenantsMigrationTest {
         }
     }
 
+    /** The tenants among [candidates] that the function returns to the runtime role, one entry per returned row. */
+    private fun staleAmong(vararg candidates: UUID): List<String> =
+        BoundaryFixture.asRuntime { c ->
+            c
+                .strings("select stale_tenant from masterdata.stale_record_tenants($CUTOFF)")
+                .filter { it in candidates.map(UUID::toString) }
+        }
+
+    /** Every column of each rate dry run of [tenant], by dry run id. */
+    private fun dryRunRows(tenant: UUID): Map<String, String> =
+        BoundaryFixture.asSuperuser { c ->
+            c
+                .strings(
+                    "select r.dry_run_id || '=' || to_jsonb(r)::text from masterdata.rate_import_dry_run r " +
+                        "where r.tenant_id = '$tenant'",
+                ).associate { it.substringBefore('=') to it.substringAfter('=') }
+        }
+
+    @Test
+    fun `INV-AC-29738 a tenant whose only stale record is a rate dry run is returned once`() {
+        val tenant = UUID.randomUUID()
+        insert("rate_import_dry_run", tenant, "RUNNING", OLD)
+        insert("rate_import_dry_run", tenant, "RUNNING", OLD)
+        assertThat(staleAmong(tenant)).isEqualTo(listOf(tenant.toString()))
+    }
+
+    @Test
+    fun `INV-AC-29738 a tenant with only young RUNNING or old finished rate dry runs is not returned`() {
+        val young = UUID.randomUUID()
+        val finished = UUID.randomUUID()
+        insert("rate_import_dry_run", young, "RUNNING", 1)
+        insert("rate_import_dry_run", finished, "SUCCEEDED", OLD)
+        insert("rate_import_dry_run", finished, "FAILED", OLD)
+        assertThat(staleAmong(young, finished)).isEmpty()
+    }
+
+    @Test
+    fun `INV-AC-29738 a fire of the sweep fails the old RUNNING rate dry run and changes no other`() =
+        run { context ->
+            val first = UUID.randomUUID()
+            val second = UUID.randomUUID()
+            val old =
+                listOf(first, second).associateWith { insert("rate_import_dry_run", it, "RUNNING", OLD) }
+            listOf(first, second).forEach {
+                insert("rate_import_dry_run", it, "RUNNING", 1)
+                insert("rate_import_dry_run", it, "SUCCEEDED", OLD)
+                insert("rate_import_dry_run", it, "FAILED", OLD)
+            }
+            val before = old.keys.associateWith(::dryRunRows)
+            fireSweep(context)
+            old.forEach { (tenant, id) ->
+                assertThat(dryRunRows(tenant) - id).isEqualTo(before.getValue(tenant) - id)
+                val finalised =
+                    BoundaryFixture.asSuperuser {
+                        it.strings(
+                            "select concat_ws('|', state, completed_at is not null, error ->> 'code', " +
+                                "error ->> 'status') from masterdata.rate_import_dry_run " +
+                                "where tenant_id = '$tenant' and dry_run_id = '$id'",
+                        )
+                    }
+                assertThat(finalised).isEqualTo(listOf("FAILED|t|SRT-010|500"))
+            }
+        }
+
+    /** One fire of the sweep. The tests share one database: the lock and the tick of an earlier fire are cleared. */
+    private fun fireSweep(context: AssertableWebApplicationContext) {
+        BoundaryFixture.asSuperuser {
+            it.createStatement().use { st ->
+                st.executeUpdate("update masterdata.shedlock set lock_until = timestamp 'epoch'")
+                st.executeUpdate("delete from masterdata.job_run where job = 'long-command-sweep'")
+            }
+        }
+        val clock = context.getBean(Clock::class.java)
+        val fired = context.getBean(JobRuntime::class.java).fire("long-command-sweep", clock.instant())
+        assertThat(fired.values.map { it.toString() }).allSatisfy { assertThat(it).contains("RAN") }
+    }
+
     private fun run(block: (AssertableWebApplicationContext) -> Unit) {
         BoundaryFixture.runner().run { context ->
             assertThat(context).hasNotFailed()
@@ -179,9 +270,7 @@ class StaleRecordTenantsMigrationTest {
             }
             tables.forEach { insert(it, third, "RUNNING", 1) }
             val thirdBefore = tables.map { stateOf(it, third) }
-            val clock = context.getBean(Clock::class.java)
-            val fired = context.getBean(JobRuntime::class.java).fire("long-command-sweep", clock.instant())
-            assertThat(fired.values.map { it.toString() }).allSatisfy { assertThat(it).contains("RAN") }
+            fireSweep(context)
             listOf(first, second).forEach { tenant ->
                 tables.forEach { assertThat(stateOf(it, tenant)).isEqualTo(listOf("FAILED:true", "RUNNING:false")) }
             }
@@ -197,7 +286,7 @@ class StaleRecordTenantsMigrationTest {
                             .toInt()
                     }
                 }
-            assertThat(finalised).isEqualTo(SIX)
+            assertThat(finalised).isEqualTo(2 * tables.size)
         }
 
     @Test
@@ -230,7 +319,6 @@ class StaleRecordTenantsMigrationTest {
     private companion object {
         const val CUTOFF = "now() - interval '15 minutes'"
         const val OLD = 60L
-        const val SIX = 6
         const val MAX_RUN = 15L
     }
 }
