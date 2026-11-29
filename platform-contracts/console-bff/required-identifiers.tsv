@@ -118,3 +118,18 @@ EntityRenditionEvidence.standing	schema_property	openapi.yaml	INV-REQ-1036
 SampleCheckRecord.sampleSha256	schema_property	openapi.yaml	INV-REQ-1036
 RenditionSampleContent.sampleContent	schema_property	openapi.yaml	INV-REQ-1036
 RenditionSampleContent.sampleSha256	schema_property	openapi.yaml	INV-REQ-1036
+# INV-T-27715. Period-level override preview (INV-REQ-943).
+getPeriodOverridePreview	operation	openapi.yaml	INV-REQ-943
+PeriodOverridePreview.periodRef	schema_property	openapi.yaml	INV-REQ-943
+PeriodOverridePreview.requesterAuthority	schema_property	openapi.yaml	INV-REQ-943
+PeriodOverridePreview.approvalRule	schema_property	openapi.yaml	INV-REQ-943
+PeriodOverridePreview.willTransmit	schema_property	openapi.yaml	INV-REQ-943
+PeriodOverridePreview.residualRisk	schema_property	openapi.yaml	INV-REQ-943
+getPeriodOverridePreview.SRT-004	operation_error_code	openapi.yaml	INV-REQ-943
+getPeriodOverridePreview.SRT-005	operation_error_code	openapi.yaml	INV-REQ-943
+getPeriodOverridePreview.SRT-016	operation_error_code	openapi.yaml	INV-REQ-943
+getPeriodOverridePreview.200	operation_response	openapi.yaml	INV-REQ-943
+getPeriodOverridePreview.403	operation_response	openapi.yaml	INV-REQ-943
+getPeriodOverridePreview.404	operation_response	openapi.yaml	INV-REQ-943
+getPeriodOverridePreview.409	operation_response	openapi.yaml	INV-REQ-943
+getPeriodOverridePreview.default	operation_response	openapi.yaml	INV-REQ-943

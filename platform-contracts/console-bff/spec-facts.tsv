@@ -15,3 +15,7 @@ openapi.yaml	/components/schemas/CorrectPersonalDataRequest/properties/field/enu
 openapi.yaml	/paths/~1bff~1exceptions~1{id}~1override-preview/get/x-operation/kind	equals	"PERMISSION"	INV-REQ-943
 openapi.yaml	/paths/~1bff~1exceptions~1{id}~1override-preview/get/x-operation/permission	equals	"exception.view"	INV-REQ-943
 openapi.yaml	/paths/~1bff~1document-search/get/responses/200/headers/Link/schema/type	equals	"string"	INV-REQ-1037
+openapi.yaml	/paths/~1bff~1exceptions~1{id}~1period-override-preview/get/x-operation/kind	equals	"PERMISSION"	INV-REQ-943
+openapi.yaml	/paths/~1bff~1exceptions~1{id}~1period-override-preview/get/x-operation/permission	equals	"exception.view"	INV-REQ-943
+openapi.yaml	/components/schemas/OverridePreview/properties/periodRef	absent	-	INV-REQ-943
+openapi.yaml	/components/schemas/OverridePreview/properties/entityRef	absent	-	INV-REQ-943

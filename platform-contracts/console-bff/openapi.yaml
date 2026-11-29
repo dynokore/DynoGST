@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: console-bff API
-  version: 1.29.0
+  version: 1.30.0
   description: >-
     Contract-first source of truth for console-bff (API-01, STK-44). The
     `console-bff-contract` module generates its server interfaces and DTOs
@@ -471,6 +471,76 @@ paths:
                       kind: "ONE_APPROVER"
                     willTransmit: "The invoice is transmitted with the buyer tax code as entered."
                     residualRisk: "The buyer register was not checked, so the receiving authority may reject the invoice."
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /bff/exceptions/{id}/period-override-preview:
+    get:
+      operationId: getPeriodOverridePreview
+      summary: Preview the authority, approval rule and consequence of a period-level override
+      description: >-
+        People, through console-bff only. Answers, before `overrideException`
+        is called, what the override dialogue shows (INV-REQ-943) for an
+        exception scoped to a period with no document version (the PER-001
+        gate). It changes no state and writes no audit entry, and it makes no
+        downstream call. It answers 409 for an exception that is not offered:
+        a document-scoped one, a code whose disposition is not OVERRIDABLE or
+        a code with no route. The 409 carries SRT-016.
+
+
+        The requesting user's authority is the permission key
+        `validation.override` together with the decision of
+        `AuthorityReplica.decide` for it on the entity of the exception, never
+        a role name. The texts `willTransmit` and `residualRisk` are supplied
+        by the error-code catalogue, the members of the code's catalogue row,
+        and console-bff reads them from its generated `ErrorCode`.
+
+
+        Timeout class (INV-REQ-1204 b7, INV-Q-3476): `console-web ->
+        console-bff`, 3 s for an operation making at most one downstream
+        call (x-timeout 3000): no downstream call.
+      tags: [exceptions]
+      x-principal: filing-workflow
+      x-caller-auth: end-user
+      x-operation:
+        kind: PERMISSION
+        permission: exception.view
+      x-timeout: 3000
+      x-error-codes: [SRT-004, SRT-005, SRT-016]
+      x-requirements: [INV-REQ-943]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The authority, approval rule and consequence of overriding this period-level exception.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodOverridePreview'
+              examples:
+                default:
+                  value:
+                    exceptionId: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                    entityRef: "E-001"
+                    periodRef: "2026-Q3"
+                    code: "PER-001"
+                    requesterAuthority:
+                      permissionKey: "validation.override"
+                      decision: "ALLOW"
+                    approvalRule:
+                      kind: "ONE_APPROVER"
+                    willTransmit: "The period passes the readiness check although some in-scope documents have not been submitted."
+                    residualRisk: "Those documents are not covered by the period as submitted, so its figures may be incomplete."
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
         default:
@@ -2059,6 +2129,46 @@ components:
           minLength: 1
           maxLength: 1000
       required: [exceptionId, docUuid, docVersion, code, requesterAuthority, approvalRule, willTransmit, residualRisk]
+    PeriodOverridePreview:
+      type: object
+      properties:
+        exceptionId:
+          type: string
+          format: uuid
+        entityRef:
+          type: string
+        periodRef:
+          type: string
+        code:
+          type: string
+        requesterAuthority:
+          type: object
+          properties:
+            permissionKey:
+              type: string
+              pattern: '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$'
+            decision:
+              type: string
+              enum: [ALLOW, DENY]
+              x-extensible-enum: true
+          required: [permissionKey, decision]
+        approvalRule:
+          type: object
+          properties:
+            kind:
+              type: string
+              enum: [ONE_APPROVER, SECOND_APPROVER]
+              x-extensible-enum: true
+          required: [kind]
+        willTransmit:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        residualRisk:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required: [exceptionId, entityRef, periodRef, code, requesterAuthority, approvalRule, willTransmit, residualRisk]
     CreateAuditPackExportRequest:
       type: object
       properties:
