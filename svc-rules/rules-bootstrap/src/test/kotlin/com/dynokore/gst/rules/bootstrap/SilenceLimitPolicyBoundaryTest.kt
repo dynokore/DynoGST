@@ -32,9 +32,10 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * INV-REQ-2468, INV-REQ-1080: the mounted shared `setPolicy` of VP-72 over the wired context. While VP-72 is
- * catalogued planned, every value is refused (POL-006), so a limit above 30 days and any limit other than 7 days
- * are refused, and the reader of rules-svc keeps the default of 7 days.
+ * INV-REQ-2468, INV-REQ-1080: the mounted shared `setPolicy` of VP-72 over the wired context. The scope level is
+ * decided before the planned state (INV-Q-2930, order amended 2026-11-21), so a TENANT-level request for VP-72 is
+ * refused with POL-003; the planned refusal (POL-006) comes after the permission. Every value is refused, so a limit
+ * above 30 days and any limit other than 7 days are refused, and the reader of rules-svc keeps the default of 7 days.
  */
 @SpringBootTest(
     classes = [PolicyFixtures::class, RulesApplication::class],
@@ -124,7 +125,7 @@ class SilenceLimitPolicyBoundaryTest(
             val answer = set(option)
             (answer.statusCode() == 200) shouldBe false
             answer.statusCode() shouldBe 422
-            answer.body() shouldContain "POL-006"
+            answer.body() shouldContain "POL-003"
         }
         limit.limit().days shouldBe 7
     }
