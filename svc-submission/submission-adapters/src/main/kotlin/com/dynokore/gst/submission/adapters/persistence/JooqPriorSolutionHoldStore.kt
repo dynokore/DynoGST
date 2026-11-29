@@ -14,6 +14,7 @@ import com.dynokore.gst.submission.adapters.persistence.jooq.tables.PriorSolutio
  * [PriorSolutionHoldStore] over `submission.prior_solution_hold` (INV-REQ-1110), in the caller's open tenant
  * transaction. The table is insert-only: [raise] is an insert that does nothing on a repeat of the key, then a read of
  * the stored row; [open] is a left join against the resolution table and keeps the hold with no resolution row.
+ * The insert also stores the period of the document (INV-AC-29876); a repeat leaves it as first stored.
  */
 class JooqPriorSolutionHoldStore(
     private val dsl: DSLContext,
@@ -31,6 +32,7 @@ class JooqPriorSolutionHoldStore(
             .set(h.REASON, hold.reason.name)
             .set(h.CODE, hold.code)
             .set(h.RAISED_AT, hold.raisedAt.atOffset(ZoneOffset.UTC))
+            .set(h.PERIOD_REF, dsl.documentPeriod(hold.tenant, hold.docUuid))
             .onConflict(h.TENANT_ID, h.DOC_UUID, h.VERSION)
             .doNothing()
             .execute()

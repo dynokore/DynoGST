@@ -7,6 +7,7 @@ import com.dynokore.gst.submission.adapters.persistence.JooqDueTenantSource
 import com.dynokore.gst.submission.adapters.persistence.JooqFailureCodes
 import com.dynokore.gst.submission.adapters.persistence.JooqHeldTenantSource
 import com.dynokore.gst.submission.adapters.persistence.JooqWaitingTenantSource
+import com.dynokore.gst.submission.adapters.persistence.RecordingFailureSignals
 import com.dynokore.gst.submission.adapters.queue.ConfiguredRetryBoundary
 import com.dynokore.gst.submission.adapters.queue.RandomJitter
 import com.dynokore.gst.submission.application.arrival.CodeRaising
@@ -118,12 +119,16 @@ class OutcomeConfiguration(
     @Bean
     fun failureCodes(dsl: DSLContext): FailureCodes = JooqFailureCodes(dsl)
 
+    /** The one funnel of a failed version: the failure fact (INV-AC-29876), then `SubmissionFailed`. */
     @Bean
     fun failureSignals(
         outbox: OutboxWriter,
         tenants: TenantContext,
         store: SubmissionStore,
-    ): FailureSignals = OutboxSubmissionFailedPublisher(outbox, tenants, store)
+        dsl: DSLContext,
+        clock: Clock,
+    ): FailureSignals =
+        RecordingFailureSignals(dsl, tenants, clock, OutboxSubmissionFailedPublisher(outbox, tenants, store))
 
     @Bean
     fun failureReporting(
