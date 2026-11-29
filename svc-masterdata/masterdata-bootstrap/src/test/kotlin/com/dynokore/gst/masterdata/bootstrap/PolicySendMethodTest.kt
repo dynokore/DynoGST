@@ -14,7 +14,10 @@ import org.junit.jupiter.api.Test
  * unknown options are covered in `PolicySendMethodReaderTest` (adapters).
  */
 class PolicySendMethodTest {
-    private fun run(block: (RegistryEnv) -> Unit) = runRegistry { env -> block(env) }
+    private fun run(
+        vararg properties: String,
+        block: (RegistryEnv) -> Unit,
+    ) = runRegistry(customize = { it.withPropertyValues(*properties) }) { env -> block(env) }
 
     private fun RegistryEnv.option(): String =
         ce.inTenant {
@@ -37,4 +40,20 @@ class PolicySendMethodTest {
             assertThat(resolved.selected.single().key).isEqualTo("SIGNED_LINK")
             assertThat(env.option()).isEqualTo("SIGNED_LINK")
         }
+
+    @Test
+    fun `INV-AC-30085 the real policy bean reads a link in private form only with the fact true, and in SaaS form`() {
+        val fact = "GST_INSTALLATION_SIGNED_LINK_ENDPOINT_EXPOSED"
+        listOf(
+            listOf("gst.form=private") to "CSV_ONLY",
+            listOf("gst.form=private", "$fact=TRUE") to "CSV_ONLY",
+            listOf("gst.form=private", "$fact=false") to "CSV_ONLY",
+            listOf("gst.form=private", "$fact=true") to "SIGNED_LINK",
+            listOf("gst.form=saas") to "SIGNED_LINK",
+        ).forEach { (properties, read) ->
+            run(*properties.toTypedArray()) { env ->
+                assertThat(env.option()).describedAs("$properties").isEqualTo(read)
+            }
+        }
+    }
 }

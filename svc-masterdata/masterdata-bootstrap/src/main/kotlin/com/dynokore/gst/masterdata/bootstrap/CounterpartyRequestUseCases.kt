@@ -31,6 +31,7 @@ import com.dynokore.gst.masterdata.application.request.TenantLinkValidity
 import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.configresolver.PolicyReader
 import com.dynokore.platform.outboxandqueue.OutboxWriter
+import com.dynokore.platform.serviceruntime.binding.GstProperties
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
@@ -41,6 +42,9 @@ import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.format.DateTimeParseException
+
+/** The installation fact signed_link_endpoint_exposed, as platform-release renders it into the container. */
+private const val SIGNED_LINK_ENDPOINT_EXPOSED = "GST_INSTALLATION_SIGNED_LINK_ENDPOINT_EXPOSED"
 
 /** The start-up configuration error of a link validity key; [key] names the property that is wrong. */
 class LinkValidityConfigurationException(
@@ -140,12 +144,17 @@ class CounterpartyRequestUseCases {
     fun linkValidityLimits(environment: Environment): LinkValidityLimits =
         ConfiguredLinkValidityLimits.from(environment)
 
+    /** VP-30, limited in an installation without the signed-link endpoint (INV-AC-30085). */
     @Bean
+    @Suppress("LongParameterList")
     fun sendMethodPolicy(
         policy: PolicyReader,
         tenants: TenantContext,
         clock: Clock,
-    ): SendMethodPolicy = PolicySendMethod(policy, tenants, clock)
+        gst: GstProperties,
+        environment: Environment,
+    ): SendMethodPolicy =
+        PolicySendMethod(policy, tenants, clock, gst.form, environment.getProperty(SIGNED_LINK_ENDPOINT_EXPOSED))
 
     /** VP-83 (INV-REQ-24775): the tenant's link validity, read with PolicyReader.resolve on every send. */
     @Bean

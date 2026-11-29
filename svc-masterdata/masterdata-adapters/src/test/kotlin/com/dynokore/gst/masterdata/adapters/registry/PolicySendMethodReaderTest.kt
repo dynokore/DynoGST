@@ -7,6 +7,7 @@ import com.dynokore.platform.configresolver.PolicySource
 import com.dynokore.platform.configresolver.ResolvedSetting
 import com.dynokore.platform.configresolver.SelectedOption
 import com.dynokore.platform.configresolver.VariationPointKey
+import com.dynokore.platform.serviceruntime.binding.DeploymentForm
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TenantId
 import org.assertj.core.api.Assertions.assertThat
@@ -37,6 +38,7 @@ class PolicySendMethodReaderTest {
     private fun policy(
         key: String,
         seen: MutableList<Triple<VariationPointKey, PolicyScope, LocalDate>> = mutableListOf(),
+        form: DeploymentForm = DeploymentForm.SAAS,
     ): PolicySendMethod {
         val reader =
             Proxy.newProxyInstance(javaClass.classLoader, arrayOf(PolicyReader::class.java)) { _, method, args ->
@@ -46,7 +48,7 @@ class PolicySendMethodReaderTest {
                 seen += Triple(vp, args[1] as PolicyScope, at)
                 ResolvedSetting(vp, at, listOf(SelectedOption(key, null)), PolicySource.CatalogueDefault)
             } as PolicyReader
-        return PolicySendMethod(reader, tenants, clock)
+        return PolicySendMethod(reader, tenants, clock, form, null)
     }
 
     @Test
@@ -73,6 +75,19 @@ class PolicySendMethodReaderTest {
     }
 
     @Test
+    fun `INV-AC-30085 a private installation without the fact reads SIGNED_LINK and BOTH as CSV_ONLY, no other key`() {
+        listOf(
+            "SIGNED_LINK" to "CSV_ONLY",
+            "BOTH" to "CSV_ONLY",
+            "CSV_ONLY" to "CSV_ONLY",
+            "OFF" to "OFF",
+            "EMAIL" to "EMAIL",
+        ).forEach { (stored, read) ->
+            assertThat(policy(stored, form = DeploymentForm.PRIVATE).option()).describedAs(stored).isEqualTo(read)
+        }
+    }
+
+    @Test
     fun `INV-AC-18220 a VP-30 resolution that selects no option or two options fails`() {
         val none =
             Proxy.newProxyInstance(javaClass.classLoader, arrayOf(PolicyReader::class.java)) { _, _, args ->
@@ -84,6 +99,8 @@ class PolicySendMethodReaderTest {
                 none,
                 tenants,
                 clock,
+                DeploymentForm.SAAS,
+                null,
             ).option()
         }.isInstanceOf(RuntimeException::class.java)
     }

@@ -70,14 +70,18 @@ class CounterpartySendTest {
             }
         }
 
-    private fun run(block: (Env) -> Unit) {
+    private fun run(
+        wrapPolicies: Boolean = true,
+        properties: List<String> = emptyList(),
+        block: (Env) -> Unit,
+    ) {
         SendOption.override = null
         SendOption.tenantDays = null
         BoundaryFixture
             .runner()
             .withBean(EndUserPrincipalResolver::class.java, { resolver })
-            .withPropertyValues("service-runtime.idempotency.schema=masterdata")
-            .withBean(SendOptionPostProcessor::class.java)
+            .withPropertyValues("service-runtime.idempotency.schema=masterdata", *properties.toTypedArray())
+            .let { if (wrapPolicies) it.withBean(SendOptionPostProcessor::class.java) else it }
             .run { context ->
                 context.startupFailure?.let { throw it }
                 try {
@@ -148,6 +152,9 @@ class CounterpartySendTest {
             count("select count(*) from masterdata.counterparty_request where party_ref = '$party'")
 
         fun state(): Pair<Int, Int> = rows() to captured.envelopes.size
+
+        fun outboxRows(): Int =
+            count("select count(*) from masterdata.outbox where tenant_id = '${SEND_TENANT.value}'::uuid")
 
         fun count(sql: String): Int =
             BoundaryFixture.asSuperuser { c ->
@@ -298,6 +305,33 @@ class CounterpartySendTest {
                 assertThat(env.send(env.body(), party = party).first).describedAs(option).isEqualTo(201)
                 assertThat(env.rows(party)).describedAs(option).isEqualTo(1)
             }
+        }
+
+    @Test
+    fun `INV-AC-30085 a private installation without the fact answers a send 409 MDM-011 and stores nothing`() =
+        run(wrapPolicies = false, properties = listOf("gst.form=private")) { env ->
+            val before = env.state()
+            val outboxBefore = env.outboxRows()
+            val (status, answer) = env.send(env.body())
+            assertThat(status).describedAs(answer).isEqualTo(409)
+            assertThat(answer).contains("\"code\":\"MDM-011\"")
+            assertThat(env.rows()).isZero()
+            assertThat(env.outboxRows()).isEqualTo(outboxBefore)
+            assertThat(env.state()).isEqualTo(before)
+        }
+
+    @Test
+    fun `INV-AC-30085 a private installation with the fact true sends as before, with a request and outbox rows`() =
+        run(
+            wrapPolicies = false,
+            properties = listOf("gst.form=private", "GST_INSTALLATION_SIGNED_LINK_ENDPOINT_EXPOSED=true"),
+        ) { env ->
+            val outboxBefore = env.outboxRows()
+            val (status, answer) = env.send(env.body())
+            assertThat(status).describedAs(answer).isEqualTo(201)
+            assertThat(env.rows()).isEqualTo(1)
+            assertThat(env.linkEvents(env.requestId(answer))).hasSize(1)
+            assertThat(env.outboxRows()).isGreaterThan(outboxBefore)
         }
 
     @Test
