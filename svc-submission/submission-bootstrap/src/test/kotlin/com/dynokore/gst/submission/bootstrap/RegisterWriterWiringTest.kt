@@ -82,6 +82,32 @@ class RegisterWriterWiringTest {
             Clock.systemUTC(),
         )
 
+    private fun expectedConsumed(): List<Pair<String, String>> =
+        listOf(
+            "com.dynokore.gst.payload.PayloadReady.v1" to "gst.payload.payload-ready.v1",
+            "com.dynokore.gst.tenancy.PeriodExtended.v1" to "gst.tenancy.period-extended.v1",
+            canonicalType to canonicalTopic,
+            dueDateType to dueDateTopic,
+            SubmissionEvents.PERIOD_RECORDS_CHANGED_TYPE to SubmissionEvents.PERIOD_RECORDS_CHANGED_TOPIC,
+            SubmissionEvents.ENTITY_PROFILE_CHANGED_TYPE to SubmissionEvents.ENTITY_PROFILE_CHANGED_TOPIC,
+            SubmissionEvents.IDENTITY_TRIPLE_CORRECTED_TYPE to SubmissionEvents.IDENTITY_TRIPLE_CORRECTED_TOPIC,
+            SubmissionEvents.ORGANISATION_STRUCTURE_CHANGED_TYPE to
+                SubmissionEvents.ORGANISATION_STRUCTURE_CHANGED_TOPIC,
+            SubmissionEvents.FEED_HEALTH_CHANGED_TYPE to SubmissionEvents.FEED_HEALTH_CHANGED_TOPIC,
+            SubmissionEvents.AGGREGATE_WINDOW_CHANGED_TYPE to SubmissionEvents.AGGREGATE_WINDOW_CHANGED_TOPIC,
+            SubmissionEvents.PRIOR_SUBMISSION_EVIDENCE_IMPORTED_TYPE to
+                SubmissionEvents.PRIOR_SUBMISSION_EVIDENCE_IMPORTED_TOPIC,
+            "com.dynokore.gst.canonical.DocumentHeld.v1" to "gst.canonical.document-held.v1",
+            "com.dynokore.gst.canonical.DocumentReleased.v1" to "gst.canonical.document-released.v1",
+            SubmissionEvents.RULE_PACK_STAGED_TYPE to SubmissionEvents.RULE_PACK_STAGED_TOPIC,
+            SubmissionEvents.RULE_PACK_ACTIVATED_TYPE to SubmissionEvents.RULE_PACK_ACTIVATED_TOPIC,
+            SubmissionEvents.MAPPING_PACK_ACTIVATED_TYPE to SubmissionEvents.MAPPING_PACK_ACTIVATED_TOPIC,
+            SubmissionEvents.ACCESS_POINT_ROUTE_CHANGED_TYPE to SubmissionEvents.ACCESS_POINT_ROUTE_CHANGED_TOPIC,
+            SubmissionEvents.ACKNOWLEDGEMENT_RECEIVED_TYPE to SubmissionEvents.ACKNOWLEDGEMENT_RECEIVED_TOPIC,
+            "com.dynokore.gst.canonical.NetDerivationRefused.v1" to "gst.canonical.net-derivation-refused.v1",
+            UNREVIEWED_ACTIVATION_ENTRY,
+        )
+
     private fun without(
         context: ApplicationContext,
         type: String,
@@ -100,31 +126,7 @@ class RegisterWriterWiringTest {
         dueDate?.topic shouldBe dueDateTopic
         dueDate?.producers shouldBe setOf("tenancy-svc")
         dueDate?.contentTopic shouldBe false
-        SubmissionEvents.consumed.map { it.eventType to it.topic } shouldContainExactlyInAnyOrder
-            listOf(
-                "com.dynokore.gst.payload.PayloadReady.v1" to "gst.payload.payload-ready.v1",
-                "com.dynokore.gst.tenancy.PeriodExtended.v1" to "gst.tenancy.period-extended.v1",
-                canonicalType to canonicalTopic,
-                dueDateType to dueDateTopic,
-                SubmissionEvents.PERIOD_RECORDS_CHANGED_TYPE to SubmissionEvents.PERIOD_RECORDS_CHANGED_TOPIC,
-                SubmissionEvents.ENTITY_PROFILE_CHANGED_TYPE to SubmissionEvents.ENTITY_PROFILE_CHANGED_TOPIC,
-                SubmissionEvents.IDENTITY_TRIPLE_CORRECTED_TYPE to SubmissionEvents.IDENTITY_TRIPLE_CORRECTED_TOPIC,
-                SubmissionEvents.ORGANISATION_STRUCTURE_CHANGED_TYPE to
-                    SubmissionEvents.ORGANISATION_STRUCTURE_CHANGED_TOPIC,
-                SubmissionEvents.FEED_HEALTH_CHANGED_TYPE to SubmissionEvents.FEED_HEALTH_CHANGED_TOPIC,
-                SubmissionEvents.AGGREGATE_WINDOW_CHANGED_TYPE to SubmissionEvents.AGGREGATE_WINDOW_CHANGED_TOPIC,
-                SubmissionEvents.PRIOR_SUBMISSION_EVIDENCE_IMPORTED_TYPE to
-                    SubmissionEvents.PRIOR_SUBMISSION_EVIDENCE_IMPORTED_TOPIC,
-                "com.dynokore.gst.canonical.DocumentHeld.v1" to "gst.canonical.document-held.v1",
-                "com.dynokore.gst.canonical.DocumentReleased.v1" to "gst.canonical.document-released.v1",
-                SubmissionEvents.RULE_PACK_STAGED_TYPE to SubmissionEvents.RULE_PACK_STAGED_TOPIC,
-                SubmissionEvents.RULE_PACK_ACTIVATED_TYPE to SubmissionEvents.RULE_PACK_ACTIVATED_TOPIC,
-                SubmissionEvents.MAPPING_PACK_ACTIVATED_TYPE to SubmissionEvents.MAPPING_PACK_ACTIVATED_TOPIC,
-                SubmissionEvents.ACCESS_POINT_ROUTE_CHANGED_TYPE to SubmissionEvents.ACCESS_POINT_ROUTE_CHANGED_TOPIC,
-                SubmissionEvents.ACKNOWLEDGEMENT_RECEIVED_TYPE to SubmissionEvents.ACKNOWLEDGEMENT_RECEIVED_TOPIC,
-                "com.dynokore.gst.canonical.NetDerivationRefused.v1" to "gst.canonical.net-derivation-refused.v1",
-                UNREVIEWED_ACTIVATION_ENTRY,
-            )
+        SubmissionEvents.consumed.map { it.eventType to it.topic } shouldContainExactlyInAnyOrder expectedConsumed()
         SubmissionEvents.entries.map { it.eventType }.contains(canonicalType) shouldBe false
         SubmissionEvents.entries.map { it.eventType }.contains(dueDateType) shouldBe false
         SubmissionEvents.topicByType.size shouldBe 9
