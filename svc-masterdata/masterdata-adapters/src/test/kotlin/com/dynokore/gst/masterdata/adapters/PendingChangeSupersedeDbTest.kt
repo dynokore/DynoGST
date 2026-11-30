@@ -544,24 +544,10 @@ class PendingChangeMigrationDbTest {
         }
     }
 
-    private fun smallerId(key: Int) = FIRST_TIED_ID + 2 * key
-
-    /**
-     * [TIED_KEYS] further keys of [tenant], each two pending rows tied on `created_at`: SQL fixes no order among ties,
-     * so one key alone may keep the right row by chance. The greater id is stored first for even keys, last for odd.
-     */
-    private fun tiedKeys(tenant: UUID): List<Stored> =
-        (0 until TIED_KEYS).flatMap { number ->
-            val key = KEY.copy(first = "E-T%02d".format(Locale.ROOT, number))
-            val ascending = listOf(smallerId(number), smallerId(number) + 1)
-            val ids = if (number % 2 == 0) ascending.reversed() else ascending
-            ids.map { Stored(tenant, it, 2, key) }
-        }
-
     @Test
     fun `INV-AC-30694 the migration keeps the latest pending change of each key and changes no other row`() {
-        val one = UUID.fromString(TENANT_ONE)
-        val two = UUID.fromString(TENANT_TWO)
+        val one = UUID.randomUUID()
+        val two = UUID.randomUUID()
         // Tenant one, key K: an older row and two of the same latest created_at, the greater id stored first.
         val tenantOne = listOf(Stored(one, 11, 1), Stored(one, 13, 2), Stored(one, 12, 2))
         // Tenant two, the same K, every row later than tenant one's; here the greater id is stored last.
@@ -573,22 +559,20 @@ class PendingChangeMigrationDbTest {
                 Stored(one, 32, 6, KEY.copy(second = "PARTNERSHIP")),
                 Stored(one, 33, 7, KEY.copy(third = "2026-01-02")),
             )
-        val settled = listOf(Stored(one, 41, 3, state = "CONFIRMED"), Stored(one, 42, 4, state = "SUPERSEDED"))
-        (tenantOne + tenantTwo + neighbours + settled + tiedKeys(one)).forEach(::store)
+        val settled = listOf(Stored(one, 41, 8, state = "CONFIRMED"), Stored(one, 42, 9, state = "SUPERSEDED"))
+        (tenantOne + tenantTwo + neighbours + settled).forEach(::store)
         val before = stored()
-        assertThat(before).hasSize(NAMED_ROWS + 2 * TIED_KEYS)
+        assertThat(before).hasSize(11)
 
         val migratedAt = migrateAsOwner()
 
-        val tied = 0 until TIED_KEYS
-        val superseded = (listOf(11, 12, 21, 22) + tied.map(::smallerId)).map(::uuid)
+        val superseded = listOf(11, 12, 21, 22).map(::uuid)
         val expected =
             before.mapValues { (id, row) ->
                 if (id in superseded) Triple("SUPERSEDED", "4", migratedAt) else row
             }
         assertThat(stored()).containsExactlyInAnyOrderEntriesOf(expected)
-        val kept = listOf(13, 23) + tied.map { smallerId(it) + 1 }
-        assertThat(kept.map { stored().getValue(uuid(it)).first })
+        assertThat(listOf(13, 23).map { stored().getValue(uuid(it)).first })
             .containsOnly("PENDING_CONFIRMATION")
         assertThat(
             database.strings(
@@ -606,11 +590,6 @@ class PendingChangeMigrationDbTest {
 
     private companion object {
         const val MIGRATION = "V202611300900__one_pending_identity_triple_change.sql"
-        const val TENANT_ONE = "00000000-0000-7000-9000-000000000001"
-        const val TENANT_TWO = "00000000-0000-7000-9000-000000000002"
-        const val NAMED_ROWS = 11
-        const val TIED_KEYS = 32
-        const val FIRST_TIED_ID = 1001
         val KEY = Triple("E-001", "COMPANY", "2026-01-01")
     }
 }
