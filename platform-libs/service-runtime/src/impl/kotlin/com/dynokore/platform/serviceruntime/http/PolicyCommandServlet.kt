@@ -70,7 +70,8 @@ import java.util.UUID
  *
  * `entityRef` equal to `scopeRef` for ENTITY is not stateable in JSON Schema and is checked here with SRT-001
  * (INV-Q-5217), exactly (no trimming, no case folding), as are the present-exactly-when rules of `scopeRef` and
- * `entityRef`. A refusal of the writer is its POL code at the code's status ([PolicyErrorCode]). The
+ * `entityRef`. A refusal of the writer is its POL code at the code's status ([PolicyErrorCode]), with no `detail`
+ * except the owning service's non-blank reason for a refused value of the set command (INV-AC-30027). The
  * `Idempotency-Key` (API-15) is kept in [idempotency] with a fingerprint of the method, path and body; the command
  * and the key record commit in one transaction (TPL-04).
  */
@@ -414,10 +415,25 @@ class PolicyCommandServlet(
             if (decided?.denied == true && refused.refusal in PERMISSION_REFUSALS) {
                 Problems.accessDenied(correlation)
             } else {
-                Problems.policy(PolicyErrorCode.of(refused.refusal), correlation)
+                val code = PolicyErrorCode.of(refused.refusal)
+                Problems.policy(code, correlation, callerDetail(parsed, code, refused))
             }
         } catch (invalid: IllegalArgumentException) {
             Problems.contractViolation(invalid.message.orEmpty(), correlation)
+        }
+
+    /**
+     * The only refusal text sent to a caller (INV-AC-30027): the owning service's reason for refusing a value on the
+     * set command, whose setting permission the writer has decided before it asks the owning service. The
+     * acknowledgement asks before its permission decision, so it never carries one.
+     */
+    private fun callerDetail(
+        parsed: Parsed,
+        code: PolicyErrorCode,
+        refused: PolicyRefused,
+    ): String? =
+        refused.ownerReason?.takeIf {
+            !parsed.acknowledge && code == PolicyErrorCode.CONSTRAINT_REFUSED && it.isNotBlank()
         }
 
     private class CommandContext(

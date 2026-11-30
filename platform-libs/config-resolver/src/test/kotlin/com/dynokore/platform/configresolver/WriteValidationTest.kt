@@ -127,6 +127,35 @@ class WriteValidationTest {
     }
 
     @Test
+    fun `INV-AC-30027 only a Refuse verdict carries the owning service's reason`() {
+        val value = typed("EARLIER_DATE", "\"2026-06-01\"")
+
+        fun refusalOf(
+            w: PolicyWriter,
+            key: VariationPointKey = NAMED_BOUND,
+            scope: PolicyScope = e1,
+            selected: List<SelectedOption> = value,
+        ) = assertThrows(PolicyRefused::class.java) { accept(key, scope, selected, w) }
+
+        val reason = "after the mandatory date"
+        val refused = refusalOf(writer { _, _, _, _ -> ConstraintVerdict.Refuse(reason) })
+        assertEquals(reason, refused.ownerReason)
+        assertEquals("$NAMED_BOUND: ${PolicyRefusal.CONSTRAINT_REFUSED}: $reason", refused.message)
+        val threw = refusalOf(writer { _, _, _, _ -> error(reason) })
+        assertEquals(PolicyRefusal.CONSTRAINT_REFUSED, threw.refusal)
+        assertNull(threw.ownerReason)
+        val silent = refusalOf(writer { _, _, _, _ -> null })
+        assertEquals(PolicyRefusal.CONSTRAINT_REFUSED, silent.refusal)
+        assertNull(silent.ownerReason)
+        val unbound = refusalOf(writer())
+        assertEquals(PolicyRefusal.CONSTRAINT_REFUSED, unbound.refusal)
+        assertNull(unbound.ownerReason)
+        val bounds = refusalOf(writer(), BOUNDED, tenantScope, typed("LAST_N", "5"))
+        assertEquals(PolicyRefusal.OUT_OF_BOUNDS, bounds.refusal)
+        assertNull(bounds.ownerReason)
+    }
+
+    @Test
     fun `the port is not asked for a value it has no part in`() {
         accept(BOUNDED, tenantScope, typed("LAST_N", "2"), writer { _, _, _, _ -> error("must not be asked") })
     }

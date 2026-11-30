@@ -142,7 +142,13 @@ internal class PolicyChecks(
             ConstraintVerdict.Accept -> {}
 
             is ConstraintVerdict.Refuse -> {
-                refuse(definition.key, PolicyRefusal.CONSTRAINT_REFUSED, verdict.reason)
+                // The one refusal whose text is meant for the caller (INV-AC-30027).
+                throw PolicyRefused(
+                    PolicyRefusal.CONSTRAINT_REFUSED,
+                    definition.key,
+                    detail = verdict.reason,
+                    ownerReason = verdict.reason,
+                )
             }
 
             null -> {

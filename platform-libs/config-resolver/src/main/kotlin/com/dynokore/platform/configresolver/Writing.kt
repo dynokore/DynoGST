@@ -150,12 +150,21 @@ enum class PolicyRefusal {
     PROFILE_AT_INSTALLATION,
 }
 
-/** A write refused before anything was stored. */
-class PolicyRefused(
-    val refusal: PolicyRefusal,
-    val key: VariationPointKey,
-    detail: String,
-) : RuntimeException("$key: $refusal: $detail")
+/**
+ * A write refused before anything was stored.
+ *
+ * @property ownerReason the reason of the owning service's [ConstraintVerdict.Refuse], or `null` for every other
+ *   refusal (INV-AC-30027). service-runtime sends it to the caller of `setPolicy`, so it holds nothing the permitted
+ *   setter may not see; no other refusal text is meant for a caller.
+ */
+class PolicyRefused
+    @JvmOverloads
+    constructor(
+        val refusal: PolicyRefusal,
+        val key: VariationPointKey,
+        detail: String,
+        val ownerReason: String? = null,
+    ) : RuntimeException("$key: $refusal: $detail")
 
 /**
  * Every write path of configuration (INV-Q-3115): setting at every scope the row allows, and the control

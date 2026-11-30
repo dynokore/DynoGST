@@ -183,11 +183,15 @@ object Problems {
 
     /**
      * The POL refusal [code] of `setPolicy` and `acknowledgeControlRelaxation`, at the code's single status (API-21).
+     * The member `detail` is [detail], and is absent when it is null (INV-AC-30027).
      */
+    @JvmOverloads
     fun policy(
         code: PolicyErrorCode,
         correlationId: String,
-    ): StoredResponse = coded(code.httpStatus, code.title, null, correlationId, code.code, "TERMINAL", code.owner.text)
+        detail: String? = null,
+    ): StoredResponse =
+        coded(code.httpStatus, code.title, detail, correlationId, code.code, "TERMINAL", code.owner.text)
 
     /**
      * The TNC refusal [code] as a complete response (INV-Q-7553 A): status 409, the headers of [render] for a non-429

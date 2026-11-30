@@ -2,6 +2,7 @@ package com.dynokore.platform.serviceruntime.http
 
 import com.dynokore.platform.configresolver.ScopeLevel
 import com.dynokore.platform.configresolver.SetterPermission
+import com.dynokore.platform.configresolver.ValueConstraints
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.serviceruntime.contract.ContractValidator
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
@@ -64,6 +65,7 @@ open class PolicyHttpBase {
         image: String,
         bindRoles: Boolean = true,
         authority: AuthorityReplica? = null,
+        constraints: ValueConstraints? = null,
     ) {
         val h = harness(image)
         val tenant = TenantId(UUID.randomUUID())
@@ -88,7 +90,7 @@ open class PolicyHttpBase {
 
         /** The service supplies its own permission only in the default mode; otherwise the servlet binds the replica. */
         private val supplied = port.takeIf { bindRoles && authority == null }
-        val writer = RecordingWriter(h.writerWith(supplied ?: RequestBoundSetterPermission()))
+        val writer = RecordingWriter(h.writerWith(supplied ?: RequestBoundSetterPermission(), constraints))
         val idempotency = IdempotencyStore(h.scope, h.dsl, PolicyHttpHarness.SCHEMA)
         val servlet =
             PolicyCommandServlet(writer, resolver, h.scope, idempotency, supplied, authority)

@@ -6,6 +6,13 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.1.0] - 2026-11-30
+### Added
+- INV-T-30028 (INV-AC-30027): `Problems.policy` takes an optional `detail` (absent when null); the two-argument method stays.
+
+### Changed
+- INV-T-30028 (INV-AC-30027): `setPolicy` answers 422 POL-014 with the owning service's non-blank refusal reason as the problem `detail`. A service's refusal reason now reaches the `setPolicy` caller, so a reason holds no secret, no internal exception text and nothing the permitted setter may not see. Every other refusal, the acknowledgement included, still has no `detail`.
+
 ## [15.0.0] - 2026-11-30
 ### Removed
 - INV-T-30020 (INV-AC-30019, INV-REQ-1202), breaking: the method `WorkloadTokenSource.current()` without an argument, and the property `service-runtime.workload-identity.token-path` (`WorkloadIdentityProperties.tokenPath`), which had a default value.

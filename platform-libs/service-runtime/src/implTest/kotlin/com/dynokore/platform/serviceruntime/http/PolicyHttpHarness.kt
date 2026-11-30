@@ -19,6 +19,7 @@ import com.dynokore.platform.configresolver.SetPolicyCommand
 import com.dynokore.platform.configresolver.SetterPermission
 import com.dynokore.platform.configresolver.Strictness
 import com.dynokore.platform.configresolver.TypedValueSpec
+import com.dynokore.platform.configresolver.ValueConstraints
 import com.dynokore.platform.configresolver.ValueType
 import com.dynokore.platform.configresolver.VariationPointCatalogue
 import com.dynokore.platform.configresolver.VariationPointDefinition
@@ -95,8 +96,14 @@ class PolicyHttpHarness(
             clock,
         )
 
-    /** The real writer deciding every right through [permission] (INV-Q-10027). */
-    fun writerWith(permission: SetterPermission): PolicyWriter =
+    /**
+     * The real writer deciding every right through [permission] (INV-Q-10027), with the owning service's value check
+     * [constraints] where a test binds one.
+     */
+    fun writerWith(
+        permission: SetterPermission,
+        constraints: ValueConstraints? = null,
+    ): PolicyWriter =
         JdbcPolicyWriter(
             dsl,
             Fixtures.catalogue,
@@ -106,6 +113,7 @@ class PolicyHttpHarness(
             outbox,
             clock,
             DelegationProbe { _, _ -> false },
+            constraints = constraints,
             permission = permission,
         )
 
@@ -220,6 +228,9 @@ object Fixtures {
     /** A POLICY allowed at every level. */
     val EVERY_LEVEL = VariationPointKey("VP-12")
 
+    /** A tenant CONTROL whose typed, looser option only the owning service's value check can judge. */
+    val OWNER_CHECKED = VariationPointKey("VP-51")
+
     /** An installation-only POLICY set by the platform role. */
     val INSTALLATION_ONLY = VariationPointKey("VP-72")
 
@@ -333,6 +344,22 @@ object Fixtures {
                 listOf(OptionSpec("A", Strictness.DEFAULT), OptionSpec("B", Strictness.NEUTRAL)),
                 VpClass.POLICY,
                 setOf("tenant.admin", "platform.engineer"),
+            ),
+            def(
+                OWNER_CHECKED,
+                setOf(ScopeLevel.TENANT),
+                listOf(
+                    OptionSpec("STANDARD", Strictness.DEFAULT),
+                    OptionSpec(
+                        "CHECKED",
+                        Strictness.LOOSER,
+                        true,
+                        TypedValueSpec(ValueType.TEXT, rule = "the owning service checks the value"),
+                        acknowledgers = listOf(Acknowledger("tenant.admin")),
+                    ),
+                ),
+                VpClass.CONTROL,
+                setOf("tenant.admin"),
             ),
             def(
                 INSTALLATION_ONLY,
