@@ -399,6 +399,59 @@ class CorrectCounterpartyDataHttpTest {
         }
 
     @Test
+    fun `INV-AC-30971 a reason holding U+0000 or an unpaired surrogate answers 400 SRT-001 and changes nothing`() =
+        run { env ->
+            val mark = env.lastOutboxSeq()
+            val before = env.history()
+            // JSON escapes written as text, so the server and not this test decodes them
+            val refused =
+                listOf(
+                    "Zebrawood\\u0000Zebrawood",
+                    "Zebrawood\\ud800",
+                    "Zebrawood\\ud800x",
+                    "Zebrawood\\udc00",
+                    "Zebrawood\\udc00\\ud800",
+                )
+            refused.forEach { reason ->
+                val key = UUID.randomUUID()
+                val (status, answer) = env.correct(env.reasoned(reason), key = key)
+                assertThat(status).describedAs("$reason: $answer").isEqualTo(400)
+                assertThat(answer).contains("SRT-001").doesNotContain("Zebrawood")
+                assertThat(env.history()).describedAs(reason).isEqualTo(before)
+                assertThat(env.auditRowsAfter(mark)).describedAs(reason).isEmpty()
+                assertThat(env.keyRows(key)).describedAs(reason).isZero()
+            }
+        }
+
+    @Test
+    fun `INV-AC-30971 a surrogate pair, a line feed, a tab and U+0001 are recorded unaltered`() =
+        run { env ->
+            val mark = env.lastOutboxSeq()
+            val sent = "a\\ud83d\\ude00b\\u000ac\\u0009d\\u0001e"
+            val (status, answer) = env.correct(env.reasoned(sent))
+            assertThat(status).describedAs(answer).isEqualTo(200)
+            assertThat(env.auditRowsAfter(mark).map { it["reason"].asString() })
+                .containsExactly(
+                    "privacy case 3f2b8c1e-5d4a-4c7e-9b1a-2e6f0a7d9c11: field LEGAL_NAME corrected: " +
+                        "a\uD83D\uDE00b\nc\td\u0001e",
+                )
+        }
+
+    @Test
+    fun `INV-AC-30971 a caller without privacy-request handle sending U+0000 is answered 403 SRT-004`() =
+        run { env ->
+            val mark = env.lastOutboxSeq()
+            val key = UUID.randomUUID()
+            val body = env.reasoned("Zebrawood\\u0000Zebrawood")
+            val (status, answer) = env.correct(body, token = "T-NOKEY", key = key)
+            assertThat(status).describedAs(answer).isEqualTo(403)
+            assertThat(answer).contains("SRT-004")
+            assertThat(env.history()).hasSize(1)
+            assertThat(env.auditRowsAfter(mark)).isEmpty()
+            assertThat(env.keyRows(key)).isZero()
+        }
+
+    @Test
     fun `INV-AC-27116 the idempotency store of the runtime is a bean of the context`() =
         run { env -> assertThat(env.context.getBeansOfType(IdempotencyStore::class.java)).hasSize(1) }
 
