@@ -133,7 +133,7 @@ class BuildPayloadConfiguration {
     ): BuildPayloadJobHandler = BuildPayloadJobHandler(queue, scope, build)
 }
 
-/** The one read of the active MDE pack (identifier, version, prefix source, contents); absent while no pack is active. */
+/** The one read of the active MDE pack (identifier, version, prefix source, contents); absent while none is active. */
 fun interface ActivePackOffNetworkPrefix {
     fun active(): ActivePackRead?
 }
