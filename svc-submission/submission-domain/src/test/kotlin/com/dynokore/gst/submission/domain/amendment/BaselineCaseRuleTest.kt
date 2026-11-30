@@ -118,7 +118,22 @@ class BaselineCaseRuleTest {
     }
 
     @Test
-    fun `INV-AC-30714 a counted attempt without a request time is unsafe`() {
+    fun `INV-AC-31011 k an unknown request time of the superseded version is unsafe`() {
         decide(EarlierVersion(1, SUPERSEDED, 1, null), v(2, ACKNOWLEDGED, attempts = 1)) shouldBe Unsafe
+    }
+
+    @Test
+    fun `INV-AC-31011 k an unknown request time of the acknowledged version is unsafe`() {
+        decide(v(1, SUPERSEDED, attempts = 1), EarlierVersion(2, ACKNOWLEDGED, 1, null)) shouldBe Unsafe
+    }
+
+    @Test
+    fun `INV-AC-31011 l a superseded version without an attempt or a time is never later`() {
+        decide(v(1, SUPERSEDED), v(2, ACKNOWLEDGED, attempts = 1)) shouldBe Compare(2)
+    }
+
+    @Test
+    fun `INV-AC-31011 l a lone acknowledged version with an unknown time is the baseline`() {
+        decide(EarlierVersion(1, ACKNOWLEDGED, 1, null)) shouldBe Compare(1)
     }
 }
