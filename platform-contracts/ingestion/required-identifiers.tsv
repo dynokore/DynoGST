@@ -159,3 +159,11 @@ DraftDocument.supplierGstn	schema_required_property	openapi.yaml	INV-REQ-325
 DraftDocument.invoiceDate	schema_required_property	openapi.yaml	INV-REQ-325
 DraftDocument.gstAmount	schema_required_property	openapi.yaml	INV-REQ-325
 submitTransaction.ING-026	operation_error_code	openapi.yaml	INV-REQ-1086
+# INV-T-30323. Rows for the backticked names of INV-REQ-810 that this contract carries. Not rows, and why: netTotal,
+# taxTotal, grossTotal, sgdNetTotal, sgdTaxTotal and sgdGrossTotal are spelled totalExcludingTax, totalTax,
+# totalIncludingTax and their sgd forms in this contract (Inference, as stated in the INV-REQ-810 io_contract for the
+# first three); tax.approver is a role.
+amountDue	property	schemas/transaction-request.schema.json	INV-REQ-810
+currency	property	schemas/transaction-request.schema.json	INV-REQ-810
+exchangeRate	property	schemas/transaction-request.schema.json	INV-REQ-810
+exchangeRateSource	property	schemas/transaction-request.schema.json	INV-REQ-810

@@ -24,3 +24,8 @@ schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocum
 openapi.yaml	/components/schemas/RecordDocumentRequest/required	equals	["tenantId","entityRef","sourceSystem","sourceKey","sourceRevision","documentFunction","transactionDate","currency","lines","documentNumber"]	INV-REQ-714
 openapi.yaml	/paths/~1internal~1v1~1canonical~1documents/post/x-requirements	contains	"INV-REQ-987"	INV-REQ-1284
 openapi.yaml	/paths/~1internal~1v1~1canonical~1documents/post/x-requirements	equals	["INV-REQ-957","INV-REQ-1010","INV-REQ-547","INV-REQ-806","INV-REQ-327","INV-REQ-430","INV-REQ-431","INV-REQ-793","INV-REQ-1192","INV-REQ-714","INV-REQ-432","INV-REQ-67","INV-REQ-68","INV-REQ-696","INV-REQ-987","INV-REQ-1315","INV-REQ-808","INV-REQ-2445","INV-REQ-2446","INV-REQ-809","INV-REQ-805","INV-REQ-440","INV-REQ-649"]	INV-REQ-1315
+# INV-T-30323 (INV-AC-30322): amountDue has the totalIncludingTax pattern and is never made required.
+openapi.yaml	/components/schemas/Totals/required	equals	["totalExcludingTax","totalTax","totalIncludingTax"]	INV-REQ-810
+openapi.yaml	/components/schemas/Totals/properties/amountDue/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
+schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocument/properties/totals/properties/value/required	equals	["totalExcludingTax","totalTax","totalIncludingTax"]	INV-REQ-810
+schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocument/properties/totals/properties/value/properties/amountDue/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810

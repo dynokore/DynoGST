@@ -12,3 +12,6 @@ openapi.yaml	/components/schemas/DraftDocument/properties/documentFunction/enum	
 schemas/transaction-request.schema.json	/allOf/1/then/properties/documentFunction/enum	equals	["CREDIT_NOTE","ADJUSTMENT"]	INV-REQ-371
 openapi.yaml	/paths/~1v1~1issuances/post/responses/200/description	equals	"Validation passed and the payload is built. The document is handed on to submission-svc for despatch; the send to the AP follows asynchronously."	INV-REQ-324
 openapi.yaml	/paths/~1v1~1transactions/post/x-requirements	contains	"INV-REQ-1193"	INV-REQ-1193
+# INV-T-30323 (INV-AC-30322): amountDue has the totalIncludingTax pattern and is never made required.
+schemas/transaction-request.schema.json	/$defs/totals/required	equals	["totalExcludingTax","totalTax","totalIncludingTax"]	INV-REQ-810
+schemas/transaction-request.schema.json	/$defs/totals/properties/amountDue/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810

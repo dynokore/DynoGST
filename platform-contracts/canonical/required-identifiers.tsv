@@ -279,3 +279,6 @@ RecordDocumentRequest.replacesReceiptNumber	schema_property	openapi.yaml	INV-REQ
 RecordDocumentRequest.attachmentRefs	schema_property	openapi.yaml	INV-REQ-649
 # INV-T-29983. The MDE scenario names (INV-REQ-483).
 mdeScenarios	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-483
+# INV-T-30323. The amount due (INV-REQ-810).
+amountDue	property	openapi.yaml	INV-REQ-810
+amountDue	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-810
