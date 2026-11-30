@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: console-bff API
-  version: 1.31.0
+  version: 1.32.0
   description: >-
     Contract-first source of truth for console-bff (API-01, STK-44). The
     `console-bff-contract` module generates its server interfaces and DTOs
@@ -1283,9 +1283,12 @@ paths:
         and no total (API-18). It changes no state and produces no event.
 
         A 200 answer carries `sample` (the stored metadata, `sampleSha256` and
-        `result`, never the bytes) on every sample check item, read from
-        payload-svc `getRenditionSampleCheckMetadata`, and `standing` whenever
-        `sampleChecks.items` is not empty. The list answers an error and no
+        `result`, never the bytes) on every sample check item whose
+        `artefactType` is `SAMPLE_CHECK`, read from payload-svc
+        `getRenditionSampleCheckMetadata`, and `standing` whenever
+        `sampleChecks.items` holds at least one such item. An absent `standing`
+        states nothing about the standing; it never means that it is closed.
+        The list answers an error and no
         page when a payload read is unavailable (fail closed). The bytes of
         one check are read by `getRenditionSampleContent`.
 
@@ -1864,8 +1867,8 @@ components:
           maxLength: 64
         renderer:
           type: string
-          enum: [SELF, AGENT, AGGREGATOR]
-          x-extensible-enum: true
+          x-extensible-enum: [SELF, AGENT, AGGREGATOR]
+          description: The listed members are the known ones; console-bff sends the value as the owning service sent it, and a client treats any other value as unknown.
         attestedBy:
           type: string
           maxLength: 128
@@ -1885,8 +1888,8 @@ components:
       properties:
         artefactType:
           type: string
-          enum: [SAMPLE_CHECK]
-          x-extensible-enum: true
+          x-extensible-enum: [SAMPLE_CHECK]
+          description: The listed members are the known ones; console-bff sends the value as the owning service sent it, and a client treats any other value as unknown.
         reference:
           type: string
           maxLength: 200
@@ -1915,15 +1918,15 @@ components:
           maxLength: 64
         submissionType:
           type: string
-          enum: [TYPE_1A, TYPE_1B, TYPE_2, TYPE_3]
-          x-extensible-enum: true
+          x-extensible-enum: [TYPE_1A, TYPE_1B, TYPE_2, TYPE_3]
+          description: The listed members are the known ones; console-bff sends the value as the owning service sent it, and a client treats any other value as unknown.
         sampleSha256:
           type: string
           pattern: '^[0-9a-f]{64}$'
         result:
           type: string
-          enum: [PASSED, FAILED]
-          x-extensible-enum: true
+          x-extensible-enum: [PASSED, FAILED]
+          description: The listed members are the known ones; console-bff sends the value as the owning service sent it, and a client treats any other value as unknown.
         textFound:
           type: boolean
           description: False when no text could be extracted from the sample; every required wording is then missing.
