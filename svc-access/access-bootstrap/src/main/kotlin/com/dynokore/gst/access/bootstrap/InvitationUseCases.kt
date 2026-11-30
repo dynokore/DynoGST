@@ -35,7 +35,7 @@ import java.time.Clock
 
 /**
  * The version of the key that derives the code of a new first-administrator invitation (INV-Q-14261 A). Configuration
- * with no default, so start-up fails when it is not set; the key `access/invitation-code-key/<version>` must be
+ * with no default, so start-up fails when it is not set; the key `access/invitation-code-key-<version>` must be
  * provisioned in every environment before the first call.
  */
 @ConfigurationProperties(prefix = "access.invitation")

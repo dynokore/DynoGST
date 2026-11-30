@@ -24,7 +24,7 @@ class PemSealingKeys private constructor(
     override fun current(): SealingKey = key
 
     companion object {
-        const val SECRET_REF = "message-delivery-sealing-public-key"
+        const val SECRET_REF = "access/message-delivery-sealing-public-key"
         private const val BEGIN = "-----BEGIN PUBLIC KEY-----"
         private const val END = "-----END PUBLIC KEY-----"
 

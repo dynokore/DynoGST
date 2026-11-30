@@ -41,7 +41,7 @@ object TestSecrets {
             .apply { initialize(bits) }
             .generateKeyPair()
 
-    /** PEM SubjectPublicKeyInfo of [key], the form of the secret `message-delivery-sealing-public-key`. */
+    /** PEM SubjectPublicKeyInfo of [key], the form of the secret `access/message-delivery-sealing-public-key`. */
     fun pem(key: java.security.PublicKey): String =
         "-----BEGIN PUBLIC KEY-----\n" +
             java.util.Base64
@@ -71,9 +71,9 @@ object TestSecrets {
         val root = Files.createTempDirectory("access-secrets")
         write(root, "tenancy/binding-key-current", bindingKey)
         write(root, "access/revocation-cursor-key", CURSOR_KEY)
-        write(root, "access/invitation-code-key/$INVITATION_KEY_VERSION", INVITATION_KEY)
+        write(root, "access/invitation-code-key-$INVITATION_KEY_VERSION", INVITATION_KEY)
         write(root, "db/access_runtime", databasePassword)
-        deliveryKeyPem?.let { write(root, "message-delivery-sealing-public-key", it) }
+        deliveryKeyPem?.let { write(root, "access/message-delivery-sealing-public-key", it) }
         signingKey?.let { replaceSigningKey(root, it) }
         operatorKey?.let { write(root, "access/operator-session-signing-key", it.toJSONString()) }
         operatorNextKey?.let { write(root, "access/operator-session-signing-key-next", it.toJSONString()) }

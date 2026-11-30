@@ -23,9 +23,9 @@ import java.util.UUID
 
 /**
  * The start-up key and the property of the signed link (INV-T-17453; INV-Q-17195 A, INV-Q-17203 A): the public key is
- * read once at start-up from the SecretStore binding `message-delivery-sealing-public-key` and a key that is unusable
- * stops the start-up; `access.signed-link.sms-gateway-bound` is a strict boolean that gates VP-75 SMS_ONLY. The tests
- * use key pairs generated here.
+ * read once at start-up from the SecretStore binding `access/message-delivery-sealing-public-key` and a key that is
+ * unusable stops the start-up; `access.signed-link.sms-gateway-bound` is a strict boolean that gates VP-75 SMS_ONLY.
+ * The tests use key pairs generated here.
  */
 class SignedLinkStartupTest {
     private fun runner(

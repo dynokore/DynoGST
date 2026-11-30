@@ -172,9 +172,9 @@ object FirstAdministratorFixture {
     /** A mounted directory of the fixture with the invitation key files given by [keys] (version to key text). */
     fun mount(keys: Map<String, String>): Path {
         val root = BoundaryFixture.mount(TestSecrets.newSigningKey())
-        Files.deleteIfExists(root.resolve("access/invitation-code-key/${TestSecrets.INVITATION_KEY_VERSION}"))
+        Files.deleteIfExists(root.resolve("access/invitation-code-key-${TestSecrets.INVITATION_KEY_VERSION}"))
         keys.forEach { (version, key) ->
-            val file = root.resolve("access/invitation-code-key/$version")
+            val file = root.resolve("access/invitation-code-key-$version")
             Files.createDirectories(file.parent)
             Files.writeString(file, key)
         }

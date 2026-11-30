@@ -84,7 +84,7 @@ access:
     workload-subject: ${ACCESS_GATEWAY_WORKLOAD_SUBJECT}
   invitation:
     # The version of the key that derives the code of a new first-administrator invitation (key
-    # access/invitation-code-key/<version>, at least 32 random bytes). Set per installation; there is no default.
+    # access/invitation-code-key-<version>, at least 32 random bytes). Set per installation; there is no default.
     code-key-version: ${ACCESS_INVITATION_CODE_KEY_VERSION}
   identity-provider:
     # The OIDC issuer of the IdentityProvider binding: the platform provider in SaaS, the customer's directory in

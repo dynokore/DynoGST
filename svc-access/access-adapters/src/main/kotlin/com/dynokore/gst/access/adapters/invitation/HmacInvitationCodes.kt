@@ -17,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * The one-time code of an invitation (INV-Q-14261 A; NIST SP 800-57, SP 800-107): the unpadded base64url text of
  * HMAC-SHA-256 over `access-invitation-code:v1:<tenant>:<invitationRef>`, keyed by the secret
- * `access/invitation-code-key/<keyVersion>` read through the SecretStore at every use. The key is at least 32 bytes; a
+ * `access/invitation-code-key-<keyVersion>` read through the SecretStore at every use. The key is at least 32 bytes; a
  * shorter, missing or unreadable key is [InvitationKeyUnavailable]. The digest kept in place of the code is the
  * SHA-256 of the code as lower-case hex, the form `NimbusCredentialMaterial.verifierOf` produces.
  */
@@ -45,7 +45,7 @@ class HmacInvitationCodes(
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(code.toByteArray(StandardCharsets.UTF_8)))
 
     companion object {
-        const val KEY_PATH_PREFIX = "access/invitation-code-key/"
+        const val KEY_PATH_PREFIX = "access/invitation-code-key-"
         const val CONTEXT = "access-invitation-code:v1:"
         private const val ALGORITHM = "HmacSHA256"
         private const val MIN_KEY_BYTES = 32

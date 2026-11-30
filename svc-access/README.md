@@ -68,7 +68,7 @@ A signed link is issued only on the event `SignedLinkRequested` (topic `gst.mast
 INV-Q-17416 B); the sender is the system actor `system:access-svc`, never the event's `source`. The passcode is sealed to
 notification-svc's delivery key and travels in a message of its own.
 
-- **Start-up key.** The SecretStore binding `message-delivery-sealing-public-key` holds notification-svc's public key
+- **Start-up key.** The SecretStore binding `access/message-delivery-sealing-public-key` holds notification-svc's public key
   as PEM SubjectPublicKeyInfo. It is read once at start-up. An absent or unreadable secret, a key that is not RSA, or an
   RSA key shorter than 3072 bits stops the start-up (fail closed).
 - **Property `access.signed-link.sms-gateway-bound`** (ruling INV-Q-17203 A). Exactly `true` or `false`; absent is
