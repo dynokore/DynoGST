@@ -131,8 +131,8 @@ private class World(
     fun listed(): List<LatePart> = windows.closedPartsWithLateTransactions()
 
     /** Opens the window of [day] with no transaction in it. */
-    fun open() {
-        windows.place(EMPTY_ENTITY, "BU-L", AggregateType.POS, day, Cadence.DAILY)
+    fun open(date: LocalDate = day) {
+        windows.place(EMPTY_ENTITY, "BU-L", AggregateType.POS, date, Cadence.DAILY)
     }
 
     fun store(
@@ -140,10 +140,11 @@ private class World(
         amount: String,
         credit: Boolean,
         state: WindowState = WindowState.CLOSED,
+        date: LocalDate = day,
     ) {
-        open()
-        val placement = Placement(AggregationWindow.containing(Cadence.DAILY, day), state)
-        val transaction = DatedTransaction(ref, day, "SR-STD", amount, isCreditNote = credit)
+        open(date)
+        val placement = Placement(AggregationWindow.containing(Cadence.DAILY, date), state)
+        val transaction = DatedTransaction(ref, date, "SR-STD", amount, isCreditNote = credit)
         transactions.store(EMPTY_ENTITY, "SK-$ref", 1, listOf(PlacedTransaction(transaction, placement)))
     }
 
@@ -235,6 +236,12 @@ private fun partNames(tenant: UUID) =
 private fun filledLate(tenant: UUID) =
     rows(
         "select sales_filled_late::text from aggregation.aggregate_window_part where tenant_id = '$tenant'",
+    ).single()
+
+/** The stored mark of the part row of one sales aggregate, for a tenant with more than one part row. */
+private fun filledLateOf(salesId: String) =
+    rows(
+        "select sales_filled_late::text from aggregation.aggregate_window_part where aggregate_id = '$salesId'",
     ).single()
 
 private fun sequenceNumbers(tenant: UUID) =
@@ -767,6 +774,35 @@ class LateEmptySalesPartDbTest {
             partNames(w.tenant) shouldBe "$sales,none"
             filledLate(w.tenant) shouldBe "false"
             content(sales) shouldBe before
+        }
+    }
+
+    @Test
+    fun `INV-AC-29881 a fill records itself on the filled part only and another part of the tenant keeps its rules`() {
+        world { w ->
+            val otherDay = day.plusDays(1)
+            w.store("S0", "100.00", false, WindowState.OPEN, otherDay)
+            w.open()
+            w.run()
+            val empty = idOfKey(w.tenant, salesKey)
+            val withLines = idOfKey(w.tenant, "window:BU-L:POS:D:$otherDay:$otherDay")
+            w.store("L-S", "7.50", false)
+
+            w.run()
+
+            holder(w.tenant, "L-S") shouldBe empty
+            filledLateOf(empty) shouldBe "true"
+            filledLateOf(withLines) shouldBe "false"
+            val before = content(withLines)
+            val count = aggregateCount(w.tenant)
+            w.store("L-C", "-2.25", true, date = otherDay)
+
+            w.listed() shouldBe emptyList()
+            w.run()
+
+            holder(w.tenant, "L-C") shouldBe "none"
+            aggregateCount(w.tenant) shouldBe count
+            content(withLines) shouldBe before
         }
     }
 
