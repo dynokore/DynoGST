@@ -7,6 +7,7 @@ import com.dynokore.gst.rules.adapters.persistence.IMPORT_REJECTED_CODE
 import com.dynokore.gst.rules.adapters.persistence.JooqMappingImportRecordStore
 import com.dynokore.gst.rules.adapters.persistence.JooqMappingPackStore
 import com.dynokore.gst.rules.adapters.persistence.JooqPackCorrectionStore
+import com.dynokore.gst.rules.adapters.persistence.JooqPackOperationAudit
 import com.dynokore.gst.rules.adapters.persistence.JooqRateSourceAcceptanceStore
 import com.dynokore.gst.rules.adapters.persistence.MappingImportRecordRow
 import com.dynokore.gst.rules.adapters.web.MappingPackMapping.activationOf
@@ -140,6 +141,7 @@ open class PacksController(
     private val storedAcknowledgements: StoredPackDeltaAcknowledgements,
     private val rateSourceAcceptance: AcceptRateSource,
     private val rateSourceAcceptances: JooqRateSourceAcceptanceStore,
+    private val operationAudit: JooqPackOperationAudit,
 ) : MappingPacksApi,
     RegulatoryPacksApi {
     /** The armed regulatory packs of the platform layer for the installer; the caller check is the generated one. */
@@ -292,6 +294,8 @@ open class PacksController(
     ): ResponseEntity<MappingEntry> =
         transactions.inTransaction {
             val request = acceptSourceClassEntryRequest
+            // the pack row is locked first, so the prior state read here is the one this call replaces
+            val before = operationAudit.beforeAcceptance(packId, entryId)
             done(
                 authoring.acceptEntry(
                     AcceptEntryCommand(
@@ -304,6 +308,7 @@ open class PacksController(
                     ),
                 ),
             )
+            operationAudit.recordAcceptance(before, packId, entryId, request.rationale)
             ResponseEntity.ok(entryAnswer(packId, entryId))
         }
 
@@ -538,7 +543,7 @@ open class PacksController(
         idempotencyKey: UUID,
         activateMappingPackRequest: ActivateMappingPackRequest,
     ): ResponseEntity<MappingPack> {
-        val answer = activated(packId, activateMappingPackRequest)
+        val answer = activated(packId, idempotencyKey, activateMappingPackRequest)
         // DEP-001 clears at activation (INV-REQ-1080): evaluated after the commit, under its own platform binding.
         runCatching { currency.packActivated() }
             .onFailure { LoggerFactory.getLogger(PacksController::class.java).warn("DEP-001 evaluation failed", it) }
@@ -547,12 +552,14 @@ open class PacksController(
 
     private fun activated(
         packId: String,
+        idempotencyKey: UUID,
         activateMappingPackRequest: ActivateMappingPackRequest,
     ): ResponseEntity<MappingPack> =
         transactions.inTransaction {
             val request = activateMappingPackRequest
             val minEngineVersion =
                 engineVersion.current() ?: throw unavailable("the engine version of this build is unknown")
+            val before = operationAudit.beforeActivation(packId)
             repeatable(
                 authoring.activate(
                     ActivateCommand(
@@ -566,6 +573,7 @@ open class PacksController(
                 ),
                 PackStatus.ARMED,
             )
+            operationAudit.recordActivation(before, packId, idempotencyKey)
             ResponseEntity.ok(packAnswer(packId, withApprovals = true, withActivation = true))
         }
 
@@ -590,6 +598,7 @@ open class PacksController(
             transactions.inTransaction {
                 when (val outcome = imports.import(command)) {
                     is ImportOutcome.Created -> {
+                        operationAudit.recordImport(outcome.packId, idempotencyKey)
                         packAnswer(outcome.packId, withApprovals = false, withCounts = true) to null
                     }
 

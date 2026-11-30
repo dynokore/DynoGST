@@ -321,7 +321,7 @@ class MappingSpreadsheetBoundaryTest(
         val first = ok(import(body(listOf(row("A1")), hash)), 201).get("packId").asString()
         val before = snapshot()
         ok(import(body(listOf(row("A1")), hash)), 201).get("packId").asString() shouldBe first
-        snapshot() shouldBe before
+        shouldDifferOnlyByAudit(before, snapshot(), "importMappingSpreadsheet")
     }
 
     // ---- INV-AC-3484: the 5,000-row cap ----

@@ -34,6 +34,7 @@ import com.dynokore.gst.rules.adapters.persistence.JooqMappingPackStore
 import com.dynokore.gst.rules.adapters.persistence.JooqPackArmingStore
 import com.dynokore.gst.rules.adapters.persistence.JooqPackCurrencyStore
 import com.dynokore.gst.rules.adapters.persistence.JooqPackImportStore
+import com.dynokore.gst.rules.adapters.persistence.JooqPackOperationAudit
 import com.dynokore.gst.rules.adapters.persistence.JooqPeriodRecordsStore
 import com.dynokore.gst.rules.adapters.persistence.JooqRateSourceAcceptanceStore
 import com.dynokore.gst.rules.adapters.persistence.JooqSamplePageStore
@@ -1144,6 +1145,14 @@ class RulesConfiguration {
         clock: Clock,
         audit: AuditWriter,
     ): JooqMappingPackStore = JooqMappingPackStore(dsl, tenants, engineVersion, clock, audit)
+
+    /** The audit entries of acceptSourceClassEntry, activateMappingPack and importMappingSpreadsheet (INV-REQ-2588). */
+    @Bean
+    fun packOperationAudit(
+        dsl: DSLContext,
+        tenants: TenantContext,
+        audit: AuditWriter,
+    ): JooqPackOperationAudit = JooqPackOperationAudit(dsl, tenants, audit)
 
     /** The build's own version from the `BuildProperties` that `buildInfo()` generates (absent in a bare context). */
     @Bean

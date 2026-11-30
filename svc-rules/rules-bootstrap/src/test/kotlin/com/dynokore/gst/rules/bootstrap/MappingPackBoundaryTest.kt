@@ -460,6 +460,24 @@ open class MappingPackSupport(
         }
     }
 
+    /**
+     * The one permitted difference around a successful call of an operation of INV-T-30769: exactly one added outbox
+     * row of type AuditEntryRecorded whose action is [action]; every other row of every table is equal.
+     */
+    protected fun shouldDifferOnlyByAudit(
+        before: Map<String, List<String>>,
+        after: Map<String, List<String>>,
+        action: String,
+    ) {
+        val added = after.getValue("outbox").toMutableList()
+        before.getValue("outbox").forEach { added.remove(it) }
+        added.size shouldBe 1
+        added.single() shouldContain "AuditEntryRecorded"
+        added.single() shouldContain action
+        after.filterKeys { it != "outbox" } shouldBe before.filterKeys { it != "outbox" }
+        after.getValue("outbox") - added.toSet() shouldBe before.getValue("outbox")
+    }
+
     protected fun registryRow(packId: String): List<Map<String, Any?>> =
         rows(TENANT_A, "select * from rules.pack_registry where pack_id = '$packId'")
 
@@ -1575,10 +1593,10 @@ class MappingPackOutcomesTest(
         ok(accept(packId, "S1"))
         val before = snapshot()
         ok(accept(packId, "S1", "2098-06-01")).get("accepted").asBoolean() shouldBe true
-        snapshot() shouldBe before
+        shouldDifferOnlyByAudit(before, snapshot(), "acceptSourceClassEntry")
         MappingPortProbe.denyAuthority = true
         accept(packId, "S1").statusCode() shouldBe 403
-        snapshot() shouldBe before
+        shouldDifferOnlyByAudit(before, snapshot(), "acceptSourceClassEntry")
     }
 
     @Test
@@ -1663,7 +1681,7 @@ class MappingPackOutcomesTest(
         val packId = fullFlow(label(), "2026-01-01")
         val before = snapshot()
         ok(activate(packId, "2027-03-01")).get("status").asString() shouldBe "ACTIVE"
-        snapshot() shouldBe before
+        shouldDifferOnlyByAudit(before, snapshot(), "activateMappingPack")
         MappingPortProbe.denyAuthority = true
         activate(packId, "2026-01-01").statusCode() shouldBe 403
     }
