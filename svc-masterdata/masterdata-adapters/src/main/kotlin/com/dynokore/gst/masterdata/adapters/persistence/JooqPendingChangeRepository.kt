@@ -2,6 +2,7 @@ package com.dynokore.gst.masterdata.adapters.persistence
 
 import com.dynokore.gst.masterdata.adapters.persistence.jooq.tables.records.IdentityTripleChangeRecord
 import com.dynokore.gst.masterdata.adapters.persistence.jooq.tables.references.IDENTITY_TRIPLE_CHANGE
+import com.dynokore.gst.masterdata.application.identity.ConcurrentProposalConflict
 import com.dynokore.gst.masterdata.application.identity.PendingChangeRepository
 import com.dynokore.gst.masterdata.application.identity.ProposalOutcome
 import com.dynokore.gst.masterdata.domain.identity.ChangeState
@@ -13,8 +14,12 @@ import com.dynokore.gst.masterdata.domain.identity.PersonRef
 import com.dynokore.gst.masterdata.domain.identity.TripleVersion
 import com.dynokore.platform.outboxandqueue.UuidV7
 import org.jooq.DSLContext
+import org.jooq.exception.DataAccessException
+import java.sql.SQLException
 import java.time.Clock
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.UUID
 
 /** TPL-11. The DSLContext is service-runtime's: the tenancy-jooq listeners scope each statement to the bound tenant. */
 class JooqPendingChangeRepository(
@@ -43,28 +48,53 @@ class JooqPendingChangeRepository(
                 .fetch()
         check(superseded.size <= 1) { "a proposal supersedes at most one pending change, not ${superseded.size}" }
         val id = ids.next(clock.instant())
-        val changeRef = "ITC-$id"
+        val change = PendingChange("ITC-$id", version, proposedBy, ChangeState.PENDING_CONFIRMATION)
+        translatingConflict { insert(id, change, now) }
+        return ProposalOutcome(
+            change,
+            superseded.singleOrNull()?.let { it.value1().column("change_ref") },
+        )
+    }
+
+    private fun insert(
+        id: UUID,
+        change: PendingChange,
+        now: OffsetDateTime,
+    ) {
         dsl
             .insertInto(IDENTITY_TRIPLE_CHANGE)
             .set(IDENTITY_TRIPLE_CHANGE.ID, id)
-            .set(IDENTITY_TRIPLE_CHANGE.CHANGE_REF, changeRef)
-            .set(IDENTITY_TRIPLE_CHANGE.ENTITY_REF, version.entity.value)
-            .set(IDENTITY_TRIPLE_CHANGE.CONSTITUTION, version.constitution.code)
-            .set(IDENTITY_TRIPLE_CHANGE.SENDER_ID, version.triple.senderId)
-            .set(IDENTITY_TRIPLE_CHANGE.SUPPLIER_ID, version.triple.supplierId)
-            .set(IDENTITY_TRIPLE_CHANGE.SUPPLIER_GSTN, version.triple.supplierGstn)
-            .set(IDENTITY_TRIPLE_CHANGE.EFFECTIVE_FROM, version.effectiveFrom)
-            .set(IDENTITY_TRIPLE_CHANGE.STATE, ChangeState.PENDING_CONFIRMATION.name)
-            .set(IDENTITY_TRIPLE_CHANGE.PROPOSED_BY, proposedBy.value)
+            .set(IDENTITY_TRIPLE_CHANGE.CHANGE_REF, change.changeRef)
+            .set(IDENTITY_TRIPLE_CHANGE.ENTITY_REF, change.version.entity.value)
+            .set(IDENTITY_TRIPLE_CHANGE.CONSTITUTION, change.version.constitution.code)
+            .set(IDENTITY_TRIPLE_CHANGE.SENDER_ID, change.version.triple.senderId)
+            .set(IDENTITY_TRIPLE_CHANGE.SUPPLIER_ID, change.version.triple.supplierId)
+            .set(IDENTITY_TRIPLE_CHANGE.SUPPLIER_GSTN, change.version.triple.supplierGstn)
+            .set(IDENTITY_TRIPLE_CHANGE.EFFECTIVE_FROM, change.version.effectiveFrom)
+            .set(IDENTITY_TRIPLE_CHANGE.STATE, change.state.name)
+            .set(IDENTITY_TRIPLE_CHANGE.PROPOSED_BY, change.proposedBy.value)
             .set(IDENTITY_TRIPLE_CHANGE.CREATED_AT, now)
             .set(IDENTITY_TRIPLE_CHANGE.UPDATED_AT, now)
             .set(IDENTITY_TRIPLE_CHANGE.VERSION, 0L)
             .execute()
-        return ProposalOutcome(
-            PendingChange(changeRef, version, proposedBy, ChangeState.PENDING_CONFIRMATION),
-            superseded.singleOrNull()?.let { it.value1().column("change_ref") },
-        )
     }
+
+    /** Only the violation of the one-pending-change index is a lost race; every other failure is rethrown unchanged. */
+    private fun translatingConflict(insert: () -> Unit) {
+        try {
+            insert()
+        } catch (failure: DataAccessException) {
+            throw if (lostToConcurrentProposal(failure)) ConcurrentProposalConflict(failure) else failure
+        }
+    }
+
+    private fun lostToConcurrentProposal(failure: Throwable): Boolean =
+        generateSequence(failure) { it.cause }
+            .take(MAX_CAUSES)
+            .any {
+                it is SQLException && it.sqlState == UNIQUE_VIOLATION &&
+                    it.message.orEmpty().contains(ONE_PENDING_INDEX)
+            }
 
     override fun find(
         entity: EntityRef,
@@ -110,4 +140,12 @@ class JooqPendingChangeRepository(
             PersonRef(row.proposedBy.column("proposed_by")),
             ChangeState.valueOf(row.state.column("state")),
         )
+
+    private companion object {
+        const val UNIQUE_VIOLATION = "23505"
+
+        /** The index of V202611300900, quoted as PostgreSQL quotes it, so a longer name does not match. */
+        const val ONE_PENDING_INDEX = "\"identity_triple_change_one_pending\""
+        const val MAX_CAUSES = 16
+    }
 }
