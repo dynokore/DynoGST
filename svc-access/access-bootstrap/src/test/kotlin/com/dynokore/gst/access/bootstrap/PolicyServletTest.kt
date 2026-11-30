@@ -2,8 +2,12 @@ package com.dynokore.gst.access.bootstrap
 
 import com.dynokore.gst.access.adapters.http.GrantsController
 import com.dynokore.gst.access.adapters.http.SoleOperatorController
+import com.dynokore.gst.access.application.grant.GrantRepository
+import com.dynokore.gst.access.application.grant.RevokeGrantUseCase
 import com.dynokore.gst.access.contract.model.GrantRequest
 import com.dynokore.gst.access.contract.model.SoleOperatorAckRequest
+import com.dynokore.gst.access.domain.grant.GrantRef
+import com.dynokore.gst.access.domain.grant.GrantStatus
 import com.dynokore.gst.access.domain.role.Role
 import com.dynokore.platform.serviceruntime.http.PolicyCommandServlet
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
@@ -13,6 +17,7 @@ import com.dynokore.platform.serviceruntime.replica.StructureChange
 import com.dynokore.platform.serviceruntime.replica.StructureReplica
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TenantId
+import com.dynokore.platform.tenancykernel.TransactionRunner
 import jakarta.servlet.http.HttpServlet
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -48,6 +53,7 @@ class PolicyServletTest {
     private companion object {
         private const val ADMIN = "user:tenant-admin"
         private const val PERSON = "IDN-TWO"
+        private const val REVOKEE = "user:revoked-admin"
     }
 
     private fun run(block: (AssertableWebApplicationContext) -> Unit) {
@@ -66,6 +72,7 @@ class PolicyServletTest {
                 "token-admin" to EndUserPrincipal(ADMIN, tenant, emptySet()),
                 "token-nobody" to EndUserPrincipal("user:nobody", tenant, emptySet()),
                 "token-entity-admin" to EndUserPrincipal("user:entity-admin", tenant, emptySet()),
+                "token-revokee" to EndUserPrincipal(REVOKEE, tenant, emptySet()),
             ),
         )
 
@@ -198,5 +205,38 @@ class PolicyServletTest {
             val response = setPolicy(context, "token-admin", """["tax.approver","no.such.role"]""")
             assertThat(response.status).describedAs(response.contentAsString).isGreaterThanOrEqualTo(400)
             assertThat(landing(context)).isEqualTo("tenant.admin")
+        }
+
+    /**
+     * Complete mediation at the owning service (INV-REQ-871; NIST SP 800-53 AC-3, OWASP ASVS V4.1): no console-bff
+     * decision is sent. The token that was accepted is sent again after the revoke, as a caller with a stale view does.
+     */
+    @Test
+    fun `INV-AC-1923 a revoked grant is refused by the owning service on the next write with the same token`() =
+        run { context ->
+            setUp(context)
+            val grantRef = GrantRef(Seeds.grant(context, tenant, SeedSpec(REVOKEE, Role.TENANT_ADMIN)))
+            assertThat(landing(context)).isEqualTo("tenant.admin")
+
+            val accepted = setPolicy(context, "token-revokee")
+            assertThat(accepted.status).describedAs(accepted.contentAsString).isEqualTo(200)
+            assertThat(landing(context)).isEqualTo("tax.approver")
+
+            val tenants = context.getBean(TenantContext::class.java)
+            tenants.bind(tenant, ADMIN) {
+                context.getBean(RevokeGrantUseCase::class.java).handle(ADMIN, grantRef)
+            }
+            val stored =
+                tenants.bind(tenant, ADMIN) {
+                    context.getBean(TransactionRunner::class.java).inTransaction {
+                        context.getBean(GrantRepository::class.java).find(grantRef)
+                    }
+                }
+            assertThat(stored?.status).isEqualTo(GrantStatus.REVOKED)
+
+            val refused = setPolicy(context, "token-revokee", """["tenant.admin","tax.approver"]""")
+            assertThat(refused.status).describedAs(refused.contentAsString).isEqualTo(403)
+            assertThat(refused.contentAsString).contains("POL-004")
+            assertThat(landing(context)).isEqualTo("tax.approver")
         }
 }
