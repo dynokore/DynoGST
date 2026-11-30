@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.springBoot.starterJooq)
     implementation(libs.jooq)
     runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.springBoot.flyway)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platformLauncher)
@@ -64,4 +65,18 @@ tasks.withType<Test>().configureEach {
     // The audit pack signing key reference has no default either (INV-T-27742); the tests that start the service give it.
     systemProperty("evidence.audit-pack.signing-key-ref", "audit-pack/signing-key")
     dependsOn(":evidence-contract:generateContractServer")
+}
+
+// MigrationRunnerPackagingTest opens the boot jar that :evidence-bootstrap:bootJar builds (INV-AC-31134); the test
+// fails closed when the property or the jar is absent.
+tasks.withType<Test>().configureEach {
+    dependsOn(tasks.bootJar)
+    systemProperty(
+        "gst.boot.jar",
+        tasks.bootJar
+            .get()
+            .archiveFile
+            .get()
+            .asFile.path,
+    )
 }
