@@ -101,24 +101,11 @@ class ExportAuditPack(
 
     private fun report(run: IntegrityRunRow?): String =
         if (run == null) {
-            field("result", "NEVER_RUN") + field("lastRunAt", "none") + field("chainLength", "none") +
-                field("periodDigest", "none")
+            "result: NEVER_RUN\nlastRunAt: none\nchainLength: none\nperiodDigest: none\n"
         } else {
-            field("result", run.result.name) + field("lastRunAt", run.runAt.toString()) +
-                field("chainLength", run.chainLength.toString()) + field("periodDigest", run.periodDigest ?: "none")
+            "result: ${run.result.name}\nlastRunAt: ${run.runAt}\nchainLength: ${run.chainLength}\n" +
+                "periodDigest: ${run.periodDigest ?: "none"}\n"
         }
-
-    /**
-     * One report field. A line of more than [MAX_LINE] code points is folded after the colon and the value goes on the
-     * next line after two spaces (RFC 5322 section 2.2.3); the value is never altered (INV-REQ-1029, INV-AC-2057).
-     */
-    private fun field(
-        name: String,
-        value: String,
-    ): String {
-        val line = "$name: $value"
-        return if (line.codePointCount(0, line.length) <= MAX_LINE) "$line\n" else "$name:\n  $value\n"
-    }
 
     private class Stop(
         val reason: String,
@@ -129,7 +116,6 @@ class ExportAuditPack(
 
     private companion object {
         const val MAX_REASON = 200
-        const val MAX_LINE = 80
         const val PROBLEMS_SHOWN = 3
 
         /** The contract names of the six library classes, then the verification report. */

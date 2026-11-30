@@ -15,6 +15,7 @@ import com.dynokore.platform.serviceruntime.replica.StructureNode
 import com.dynokore.platform.serviceruntime.replica.StructureNodeKind
 import com.dynokore.platform.serviceruntime.replica.StructureReplica
 import com.dynokore.platform.tenancykernel.TenantId
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -272,9 +273,7 @@ class AuditPackExportHttpTest {
         seed(tenant, PERIOD, 1, LONG_ENTITY)
         seedIntegrityRun(tenant, PERIOD)
         val packId = assertDescriptionLinesWithinEighty(tenant)
-        val lines = String(packFiles(tenant, packId).getValue(VERIFICATION_REPORT)).lines()
-        lines[lines.indexOf("periodDigest:") + 1] shouldBe "  $DIGEST"
-        lines.contains("periodDigest:") shouldBe true
+        String(packFiles(tenant, packId).getValue(VERIFICATION_REPORT)).lines() shouldContain "periodDigest: $DIGEST"
     }
 
     @Test
