@@ -39,6 +39,7 @@ import com.dynokore.platform.tenancyjooq.TableClass
 import com.dynokore.platform.tenancyjooq.TenancyJooq
 import com.dynokore.platform.tenancykernel.TenantId
 import org.jooq.DSLContext
+import org.jooq.JSONB
 import org.jooq.impl.DSL
 import java.time.Clock
 import java.time.Instant
@@ -112,6 +113,28 @@ class PolicyHttpHarness(
     fun settings(tenant: java.util.UUID): Long =
         app.asTenant(TenantId(tenant)) {
             selectCount().from(DSL.table(DSL.name(SCHEMA, "config_setting"))).fetchOne(0, Long::class.java) ?: 0L
+        }
+
+    /**
+     * Every column of every row of config-resolver's settings table for [tenant], in the order of the identity key
+     * `seq`; arrays and `jsonb` become values that compare by content.
+     */
+    fun settingRows(tenant: java.util.UUID): List<Map<String, Any?>> =
+        app.asTenant(TenantId(tenant)) {
+            select()
+                .from(DSL.table(DSL.name(SCHEMA, "config_setting")))
+                .orderBy(DSL.field(DSL.name("seq")))
+                .fetch()
+                .intoMaps()
+                .map { row ->
+                    row.mapValues { (_, v) ->
+                        when (v) {
+                            is Array<*> -> v.toList()
+                            is JSONB -> v.data()
+                            else -> v
+                        }
+                    }
+                }
         }
 
     override fun close() {
