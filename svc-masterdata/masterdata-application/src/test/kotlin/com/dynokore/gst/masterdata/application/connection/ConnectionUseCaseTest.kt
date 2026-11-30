@@ -101,7 +101,7 @@ class ConnectionUseCaseTest {
     private var testResult = ConnectionTestResult(TestClass.SUCCESS)
 
     private fun create(
-        secret: String = "vault://kv/gst/peppol-sml",
+        secret: String = "peppol-sml",
         tag: String = "PRODUCTION",
         allow: Boolean = true,
     ) = CreateConnection(Tx, store, { allow }, { _, _, _ -> }).handle(
@@ -178,7 +178,7 @@ class ConnectionUseCaseTest {
     @Test
     fun `a repeat of service and environment returns the existing record`() {
         val first = create() as CreateConnectionOutcome.Stored
-        val second = create(secret = "vault://other") as CreateConnectionOutcome.Stored
+        val second = create(secret = "other") as CreateConnectionOutcome.Stored
         assertTrue(first.created)
         assertEquals(false, second.created)
         assertEquals(first.record, second.record)

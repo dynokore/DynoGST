@@ -156,6 +156,10 @@ open class ConnectionsController(
             CreateConnectionOutcome.UnknownEnvironmentTag -> {
                 throw CatalogueRefusal(ErrorCode.MDM_016, HttpStatus.BAD_REQUEST.value())
             }
+
+            CreateConnectionOutcome.CredentialRefNotAName -> {
+                throw ApiRefusal(ClosedErrorCode.CONTRACT_VIOLATION)
+            }
         }
 
     private fun found(outcome: GetConnectionOutcome): ResponseEntity<ConnectionRecord> =
