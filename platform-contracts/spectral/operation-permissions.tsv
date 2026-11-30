@@ -35,3 +35,13 @@ canonical	releaseHeldDocument	held-document.release
 control-plane	purgeAuditEntries	audit-entry.purge
 control-plane	getTenantProvisioningRequest	tenant-provisioning-request.view
 control-plane	getLicence	licence.view
+console-bff	getExceptions	exception.view
+console-bff	getPortfolio	period-readiness.view
+console-bff	getOverridePreview	exception.view
+console-bff	getPeriodOverridePreview	exception.view
+console-bff	getIntraTenantPairs	reconciliation.view
+reconciliation	projectBackfillEffect	backfill.approve
+reconciliation	getWorkPaper	work-paper.view
+reconciliation	listRuns	reconciliation.view
+reconciliation	getRun	reconciliation.view
+reconciliation	viewIntraTenantPairs	reconciliation.view
