@@ -64,6 +64,7 @@ interface DocumentBuilder {
         family: SpecificationFamily,
         submissionType: SubmissionType,
         endpoint: EndpointInputs,
+        lines: List<LineInput>,
     ): BuildResult
 }
 

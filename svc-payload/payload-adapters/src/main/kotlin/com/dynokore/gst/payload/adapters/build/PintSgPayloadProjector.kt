@@ -6,6 +6,7 @@ import com.dynokore.gst.payload.adapters.projection.BuilderLookup
 import com.dynokore.gst.payload.adapters.projection.DocumentBuilder
 import com.dynokore.gst.payload.adapters.projection.DocumentBuilderRegistry
 import com.dynokore.gst.payload.adapters.projection.EndpointInputs
+import com.dynokore.gst.payload.adapters.projection.LineInput
 import com.dynokore.gst.payload.application.build.BuildInput
 import com.dynokore.gst.payload.application.build.BuildNotReady
 import com.dynokore.gst.payload.application.build.PayloadProjector
@@ -20,6 +21,7 @@ import com.dynokore.gst.payload.domain.party.PartyIdentifierInput
 import com.dynokore.gst.payload.domain.party.PartyInput
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
@@ -72,6 +74,7 @@ class PintSgPayloadProjector(
                         pack.prefix,
                         literal?.takeIf { it == "POS" || it == "STI" },
                     ),
+                    LineReader { detail -> blockingOf(LINE_INCOMPLETE, detail) }.read(document),
                 )
             projection(result, pack)
         }
@@ -185,6 +188,7 @@ class PintSgPayloadProjector(
         const val AGGREGATE_LITERAL_ABSENT = "AGGREGATE_LITERAL_ABSENT"
         const val AGGREGATE_LITERAL_INVALID = "AGGREGATE_LITERAL_INVALID"
         const val AGGREGATE_LITERAL_TERM_UNSUPPORTED = "AGGREGATE_LITERAL_TERM_UNSUPPORTED"
+        const val LINE_INCOMPLETE = "LINE_INCOMPLETE"
         const val PARTY_ABSENT = "PARTY_IDENTIFIER_ABSENT"
     }
 }
@@ -247,5 +251,52 @@ private class AggregateNoteRule(
 
     private companion object {
         const val NOTE_TERM = "IBT-022"
+    }
+}
+
+/**
+ * Reads the stored lines in document order. No `lines.value` member: none. A value that is no array, an item that is
+ * no object or lacks a required member or has it with another JSON type, or a line without a text document currency
+ * is reported through [fail]: no default and no skipped line.
+ */
+private class LineReader(
+    private val fail: (List<Pair<String, String>>) -> Throwable,
+) {
+    fun read(document: JsonNode): List<LineInput> {
+        val node = document.path("lines").path("value")
+        if (node.isMissingNode || (node.isArray && node.isEmpty)) return emptyList()
+        if (!node.isArray) throw fail(listOf("member" to "lines.value"))
+        val currency =
+            DocumentFields.text(document.path("currency").path("value"))
+                ?: throw fail(listOf("member" to "currency.value"))
+        return node.mapIndexed { index, item -> line(index, item, currency) }
+    }
+
+    private fun line(
+        index: Int,
+        item: JsonNode,
+        currency: String,
+    ): LineInput {
+        fun incomplete(member: String) = fail(listOf("index" to index.toString(), "member" to member))
+
+        fun text(member: String) = DocumentFields.text(item.path(member)) ?: throw incomplete(member)
+
+        fun decimal(member: String) =
+            text(member).also { runCatching { BigDecimal(it) }.getOrNull() ?: throw incomplete(member) }
+
+        val number = item.path("lineNumber")
+        val quantity = item.path("quantity")
+        if (!number.isIntegralNumber || !number.canConvertToInt()) throw incomplete("lineNumber")
+        if (!quantity.isNumber) throw incomplete("quantity")
+        return LineInput(
+            lineNumber = number.intValue(),
+            description = text("description"),
+            quantity = quantity.decimalValue(),
+            unitCode = DocumentFields.text(item.path("unitCode")),
+            unitPrice = decimal("unitPrice"),
+            lineAmount = decimal("lineAmount"),
+            taxCode = text("taxCode"),
+            currency = currency,
+        )
     }
 }

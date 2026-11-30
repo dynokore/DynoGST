@@ -36,6 +36,7 @@ class CreditNoteMdeTest {
                 SpecificationFamily.PINT_SG,
                 SubmissionType.TYPE_2,
                 EndpointInputs(true, MdePackOffNetworkPrefix("{}")),
+                emptyList(),
             )
         return (result as BuildResult.Built).xml
     }

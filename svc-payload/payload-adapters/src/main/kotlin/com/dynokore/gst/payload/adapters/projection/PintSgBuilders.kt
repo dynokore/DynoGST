@@ -53,6 +53,7 @@ class PintSgInvoiceBuilder : DocumentBuilder {
         family: SpecificationFamily,
         submissionType: SubmissionType,
         endpoint: EndpointInputs,
+        lines: List<LineInput>,
     ): BuildResult {
         val (parties, resolved) = PartyXml.parties(input)
         val customization = CustomizationId.expected(family, submissionType)
@@ -84,6 +85,7 @@ class PintSgInvoiceBuilder : DocumentBuilder {
                         profileID = ProfileIDType().apply { value = ProfileId.expected(direction, family) }
                         accountingCustomerParty = PartyXml.withEndpoint(parties.buyer, endpointId.value)
                         accountingSupplierParty = parties.supplier
+                        invoiceLine.addAll(LineXml.invoiceLines(lines))
                     }
                 val xml = PartyXml.marshal(InvoiceFactory().createInvoice(invoice), InvoiceFactory::class.java)
                 BuildResult.Built(xml, parties.senderId)
@@ -104,6 +106,7 @@ class PintSgCreditNoteBuilder : DocumentBuilder {
         family: SpecificationFamily,
         submissionType: SubmissionType,
         endpoint: EndpointInputs,
+        lines: List<LineInput>,
     ): BuildResult {
         val (parties, resolved) = PartyXml.parties(input)
         val customization = CustomizationId.expected(family, submissionType)
@@ -135,6 +138,7 @@ class PintSgCreditNoteBuilder : DocumentBuilder {
                         profileID = ProfileIDType().apply { value = ProfileId.expected(direction, family) }
                         accountingCustomerParty = PartyXml.withEndpoint(parties.buyer, endpointId.value)
                         accountingSupplierParty = parties.supplier
+                        creditNoteLine.addAll(LineXml.creditNoteLines(lines))
                     }
                 val xml = PartyXml.marshal(CreditNoteFactory().createCreditNote(note), CreditNoteFactory::class.java)
                 BuildResult.Built(xml, parties.senderId)

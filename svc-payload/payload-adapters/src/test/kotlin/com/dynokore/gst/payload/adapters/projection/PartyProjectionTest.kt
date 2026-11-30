@@ -34,6 +34,7 @@ class PartyProjectionTest {
             SpecificationFamily.PINT_SG,
             SubmissionType.TYPE_2,
             EndpointInputs(true, MdePackOffNetworkPrefix("{}")),
+            emptyList(),
         )
     }
 

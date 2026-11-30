@@ -52,6 +52,7 @@ class EndpointIdProjectionTest {
             SpecificationFamily.PINT_SG,
             type,
             EndpointInputs(onNetwork, MdePackOffNetworkPrefix(resource(pack))),
+            emptyList(),
         )
 
     private fun texts(
@@ -113,6 +114,7 @@ class EndpointIdProjectionTest {
                 SpecificationFamily.PINT_SG,
                 SubmissionType.TYPE_2,
                 inputs(fixturePack),
+                emptyList(),
             )
         val b =
             one.build(
@@ -122,6 +124,7 @@ class EndpointIdProjectionTest {
                 SpecificationFamily.PINT_SG,
                 SubmissionType.TYPE_2,
                 inputs(changedPack),
+                emptyList(),
             )
         (a as BuildResult.Built).xml shouldBe first
         (b as BuildResult.Built).xml shouldBe second
@@ -148,8 +151,15 @@ class EndpointIdProjectionTest {
         val builder = builder("380")
         val noTriple = PartyIdentifierInput(PartyInput("FOREIGN_REG", "X"), PartyInput("0195", "S"), null)
         builder
-            .build(noTriple, header, Direction.SALE, SpecificationFamily.PINT_SG, SubmissionType.TYPE_2, pack)
-            .shouldBe(BuildResult.Refused(com.dynokore.gst.payload.domain.party.RefusalReason.IDENTITY_TRIPLE_ABSENT))
+            .build(
+                noTriple,
+                header,
+                Direction.SALE,
+                SpecificationFamily.PINT_SG,
+                SubmissionType.TYPE_2,
+                pack,
+                emptyList(),
+            ).shouldBe(BuildResult.Refused(com.dynokore.gst.payload.domain.party.RefusalReason.IDENTITY_TRIPLE_ABSENT))
         // an unpublished Customization ID pair is refused before the endpoint (which would be ReachabilityUnknown)
         val result =
             builder.build(
@@ -159,6 +169,7 @@ class EndpointIdProjectionTest {
                 SpecificationFamily.PINT_SG,
                 SubmissionType.TYPE_1B,
                 pack,
+                emptyList(),
             )
         (result is BuildResult.CustomizationIdUnpublished) shouldBe true
     }

@@ -28,7 +28,7 @@ class SgPeppolBisBuildersTest {
     private fun build(
         builder: DocumentBuilder,
         family: SpecificationFamily,
-    ): BuildResult = builder.build(input, header, Direction.SALE, family, SubmissionType.TYPE_2, endpoint)
+    ): BuildResult = builder.build(input, header, Direction.SALE, family, SubmissionType.TYPE_2, endpoint, emptyList())
 
     private fun texts(
         xml: String,
