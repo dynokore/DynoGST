@@ -6,7 +6,7 @@ SET lock_timeout = '5s';
 
 CREATE TABLE access.orphan_alert_version (
     tenant_id     uuid   NOT NULL,
-    entity_ref    text   NOT NULL CHECK (length(entity_ref) BETWEEN 1 AND 128),
+    entity_ref    text   NOT NULL CHECK (length(entity_ref) BETWEEN 1 AND 128 AND entity_ref ~ '[^[:space:]]'),
     acc_code      text   NOT NULL CHECK (acc_code = 'ACC-001'),
     state_version bigint NOT NULL CHECK (state_version >= 1),
     PRIMARY KEY (tenant_id, entity_ref, acc_code)

@@ -143,7 +143,7 @@ class OrphanAlertVersionDbTest {
     }
 
     @Test
-    fun `INV-AC-29240 the grants, the three refused rows and the column set of the version table are exact`() {
+    fun `INV-AC-29240 the grants, the five refused rows and the column set of the version table are exact`() {
         BoundaryFixture.runner().run { context ->
             context.startupFailure?.let { throw it }
             val granted =
@@ -156,7 +156,13 @@ class OrphanAlertVersionDbTest {
                     }
                 }
             assertThat(granted).isEqualTo(listOf("SELECT", "INSERT", "UPDATE"))
-            listOf("'E1', 'ACC-002', 1", "'E1', 'ACC-001', 0", "'', 'ACC-001', 1").forEach { values ->
+            listOf(
+                "'E1', 'ACC-002', 1",
+                "'E1', 'ACC-001', 0",
+                "'', 'ACC-001', 1",
+                "'   ', 'ACC-001', 1",
+                "E'\\t', 'ACC-001', 1",
+            ).forEach { values ->
                 assertThatThrownBy {
                     BoundaryFixture.asSuperuser { c ->
                         c.createStatement().use {
