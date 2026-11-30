@@ -4,6 +4,7 @@ import com.dynokore.gst.consoleBff.adapters.clients.canonical.api.DocumentsApi
 import com.dynokore.gst.consoleBff.adapters.clients.canonical.api.ReassignmentsApi
 import com.dynokore.gst.consoleBff.adapters.clients.canonical.model.DocumentSummary
 import com.dynokore.gst.consoleBff.adapters.clients.canonical.model.DocumentVersion
+import com.dynokore.gst.consoleBff.adapters.clients.canonical.model.IngestedDocumentPage
 import com.dynokore.gst.consoleBff.adapters.clients.canonical.model.PreparedReassignment
 import com.dynokore.gst.consoleBff.adapters.clients.canonical.model.PreparedReassignmentPage
 import com.dynokore.gst.consoleBff.adapters.clients.canonical.model.ReleaseHeldDocumentRequest
@@ -12,10 +13,11 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.core.env.Environment
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
+import java.time.OffsetDateTime
 import java.util.UUID
 
 /**
- * ARC-08, STK-46, INV-REQ-1202 behavior 2: the five end-user operations of canonical-svc that console-bff calls
+ * ARC-08, STK-46, INV-REQ-1202 behavior 2: the six end-user operations of canonical-svc that console-bff calls
  * (`x-sync-edge: console-bff->canonical-svc`), through the client generated from the owner's contract. The
  * [RestClient] comes from the bean `internalRestClientBuilder`, whose interceptors (service-runtime) set the
  * `Authorization` header to the end user's token of the request being served. This class sets no header itself.
@@ -35,6 +37,19 @@ class CanonicalEdgeClient(
         docUuid: UUID,
         version: Int,
     ): DocumentVersion = documents.getDocumentVersion(docUuid, version)
+
+    fun listIngestedDocuments(
+        submittedBy: String,
+        recordedFrom: OffsetDateTime,
+        recordedTo: OffsetDateTime,
+        limit: Int? = null,
+        cursor: String? = null,
+    ): IngestedDocumentPage =
+        if (limit == null) {
+            documents.listIngestedDocuments(submittedBy, recordedFrom, recordedTo, cursor = cursor)
+        } else {
+            documents.listIngestedDocuments(submittedBy, recordedFrom, recordedTo, limit, cursor)
+        }
 
     fun listPreparedReassignments(
         entityRef: String,

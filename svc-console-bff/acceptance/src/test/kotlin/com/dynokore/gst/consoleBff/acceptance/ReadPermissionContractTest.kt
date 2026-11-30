@@ -344,14 +344,21 @@ class ReadPermissionContractTest {
                 .filterIsInstance<Map<*, *>>()
                 .filter { it["operationId"] is String }
         return table.mapNotNull { e ->
-            val permission =
-                operations
-                    .singleOrNull { it["operationId"] == e.operationId }
-                    ?.let { (it["x-operation"] as? Map<*, *>)?.get("permission") }
-            if (permission == e.permissionKey) {
-                null
+            val operation = operations.singleOrNull { it["operationId"] == e.operationId }
+            val block = operation?.get("x-operation")
+            if (e.operationId in NO_X_OPERATION_YET) {
+                if (operation != null && block == null) {
+                    null
+                } else {
+                    "${e.operationId} is in NO_X_OPERATION_YET and must have no x-operation: remove from the staged set"
+                }
             } else {
-                "x-operation.permission of ${e.operationId} is $permission, the table key is ${e.permissionKey}"
+                val permission = (block as? Map<*, *>)?.get("permission")
+                if (permission == e.permissionKey) {
+                    null
+                } else {
+                    "x-operation.permission of ${e.operationId} is $permission, the table key is ${e.permissionKey}"
+                }
             }
         }
     }
@@ -395,7 +402,30 @@ class ReadPermissionContractTest {
         check(real().isEmpty()) { "${real()}" }
     }
 
+    @Test
+    fun `INV-AC-26979 the staged set is exactly three and fails when one gains an x-operation or a fourth lacks one`() {
+        check(NO_X_OPERATION_YET == setOf("searchDocuments", "getEntityRenditionEvidence", "getRenditionSampleContent"))
+        val entries = CatalogueReadPermissions.ENTRIES
+        for (id in NO_X_OPERATION_YET) {
+            val e = entries.single { it.operationId == id }
+            val spec =
+                "paths:\n  /p:\n    get:\n      operationId: $id\n" +
+                    "      x-operation:\n        permission: ${e.permissionKey}\n"
+            val offences = permissionFindings(spec, listOf(e))
+            check(offences.size == 1 && "remove from the staged set" in offences.single()) { "$id: $offences" }
+        }
+        val fourth = CatalogueReadPermissions.Entry("GET", "/p", "getOverridePreview", "exception.view")
+        val bare = "paths:\n  /p:\n    get:\n      operationId: getOverridePreview\n"
+        check(permissionFindings(bare, listOf(fourth)).size == 1) { "a fourth entry without x-operation passed" }
+        val lookAlike = CatalogueReadPermissions.Entry("GET", "/p", "searchDocument", "submission.view-status")
+        check(permissionFindings("paths: {}\n", listOf(lookAlike)).size == 1) { "look-alike passed" }
+    }
+
     private companion object {
+        /** Staged (INV-T-31240 adds the blocks, INV-T-31242 raises the pin and deletes this set). */
+        val NO_X_OPERATION_YET: Set<String> =
+            setOf("searchDocuments", "getEntityRenditionEvidence", "getRenditionSampleContent")
+
         val DOMAINS: List<CatalogueReadPermissions.DomainEntry> = CatalogueReadPermissions.DOMAIN_ENTRIES
 
         /** GET operations of the contract that have no permission decision yet (the filter refuses their routes). */

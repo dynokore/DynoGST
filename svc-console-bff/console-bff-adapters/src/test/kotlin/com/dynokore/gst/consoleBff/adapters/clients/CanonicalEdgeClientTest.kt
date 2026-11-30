@@ -18,12 +18,13 @@ import org.springframework.core.io.ByteArrayResource
 import org.springframework.http.client.ClientHttpRequestInterceptor
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.time.OffsetDateTime
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.function.Supplier
 
 /**
- * INV-AC-12290 (INV-T-12292): console-bff forwards the end user's token on the five canonical-svc operations marked
+ * INV-AC-12290 (INV-T-12292): console-bff forwards the end user's token on the six canonical-svc operations marked
  * end-user. The client is the generated one, the builder is the bean `internalRestClientBuilder` with the
  * interceptor service-runtime contributes, and the server is a stub HTTP server of canonical-svc.
  */
@@ -73,6 +74,13 @@ class CanonicalEdgeClientTest {
         mapOf(
             "getDocument" to { c -> c.getDocument(docUuid) },
             "getDocumentVersion" to { c -> c.getDocumentVersion(docUuid, 1) },
+            "listIngestedDocuments" to { c ->
+                c.listIngestedDocuments(
+                    "user-1",
+                    OffsetDateTime.parse("2026-11-01T00:00:00Z"),
+                    OffsetDateTime.parse("2026-11-02T00:00:00Z"),
+                )
+            },
             "listPreparedReassignments" to { c -> c.listPreparedReassignments("ENT-1") },
             "confirmPeriodReassignment" to { c -> c.confirmPeriodReassignment("ENT-1", reassignmentId) },
             "releaseHeldDocument" to { c ->
@@ -106,7 +114,7 @@ class CanonicalEdgeClientTest {
     private fun authorization(request: Seen): List<String>? = request.headers["authorization"]
 
     @Test
-    fun `INV-AC-12290 each of the five operations carries the ambient end-user token`() =
+    fun `INV-AC-12290 each of the six operations carries the ambient end-user token`() =
         withClient { client ->
             for ((name, op) in operations) {
                 seen.clear()
@@ -147,10 +155,11 @@ class CanonicalEdgeClientTest {
             }
         }
 
-    private val five =
+    private val six =
         setOf(
             "getDocument",
             "getDocumentVersion",
+            "listIngestedDocuments",
             "listPreparedReassignments",
             "confirmPeriodReassignment",
             "releaseHeldDocument",
@@ -162,8 +171,8 @@ class CanonicalEdgeClientTest {
         }.use { it.readBytes().toString(Charsets.UTF_8) }
 
     @Test
-    fun `INV-AC-12290 the console-bff end-user operations of the canonical contract are exactly the five covered`() {
-        endUserConsoleOperations(contractText) shouldBe five
+    fun `INV-AC-12290 the console-bff end-user operations of the canonical contract are exactly the six covered`() {
+        endUserConsoleOperations(contractText) shouldBe six
     }
 
     /** A copy of the pinned contract with [extraOperation] added as one more path item. */
@@ -173,35 +182,35 @@ class CanonicalEdgeClientTest {
         return copy
     }
 
-    private fun sixthOperation(name: String) =
+    private fun seventhOperation(name: String) =
         "  /internal/v1/canonical/probe-$name:\n    post:\n      operationId: $name\n" +
             "      x-caller-auth: end-user\n      x-sync-edge: console-bff->canonical-svc\n" +
             "      responses:\n        '200':\n          description: probe"
 
     @Test
-    fun `INV-AC-12290 probe a copy of the contract with a sixth console-bff end-user operation fails the set test`() {
-        (endUserConsoleOperations(withPath(sixthOperation("sixthOperation"))) == five) shouldBe false
-        endUserConsoleOperations(withPath(sixthOperation("sixthOperation"))) shouldBe five + "sixthOperation"
+    fun `INV-AC-12290 probe a copy of the contract with a seventh console-bff end-user operation fails the set test`() {
+        (endUserConsoleOperations(withPath(seventhOperation("seventhOperation"))) == six) shouldBe false
+        endUserConsoleOperations(withPath(seventhOperation("seventhOperation"))) shouldBe six + "seventhOperation"
     }
 
     @Test
     fun `INV-AC-12290 probe a copy of the contract without releaseHeldDocument fails the set test`() {
         val without = contractText.replace("operationId: releaseHeldDocument", "operationId: releaseHeldDocumentGone")
-        (endUserConsoleOperations(without) == five) shouldBe false
-        endUserConsoleOperations(without) shouldBe five - "releaseHeldDocument" + "releaseHeldDocumentGone"
+        (endUserConsoleOperations(without) == six) shouldBe false
+        endUserConsoleOperations(without) shouldBe six - "releaseHeldDocument" + "releaseHeldDocumentGone"
         val removed =
             contractText.replace(
                 "x-caller-auth: end-user\n      x-sync-edge: console-bff->canonical-svc",
                 "x-caller-auth: workload",
             )
-        (endUserConsoleOperations(removed) == five) shouldBe false
+        (endUserConsoleOperations(removed) == six) shouldBe false
     }
 
     @Test
     fun `INV-AC-12290 probe a copy of the contract with the look-alike releaseHeldDocuments fails the set test`() {
         val lookAlike = contractText.replace("operationId: releaseHeldDocument", "operationId: releaseHeldDocuments")
-        (endUserConsoleOperations(lookAlike) == five) shouldBe false
-        endUserConsoleOperations(lookAlike) shouldBe five - "releaseHeldDocument" + "releaseHeldDocuments"
+        (endUserConsoleOperations(lookAlike) == six) shouldBe false
+        endUserConsoleOperations(lookAlike) shouldBe six - "releaseHeldDocument" + "releaseHeldDocuments"
     }
 
     @Test
