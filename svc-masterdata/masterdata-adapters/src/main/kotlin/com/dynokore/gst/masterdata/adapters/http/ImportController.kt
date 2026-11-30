@@ -80,7 +80,7 @@ open class ImportController(
     override fun enterRate(
         idempotencyKey: UUID,
         enterRateRequest: EnterRateRequest,
-    ): ResponseEntity<ExchangeRate> = rates.handle(enterRateRequest)
+    ): ResponseEntity<ExchangeRate> = rates.handle(enterRateRequest, idempotencyKey)
 
     override fun dryRunCounterpartyImport(
         idempotencyKey: UUID,

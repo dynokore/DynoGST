@@ -4,6 +4,7 @@ import com.dynokore.gst.masterdata.adapters.connection.HttpConnectionTester
 import com.dynokore.gst.masterdata.adapters.connection.InstallationEnvironment
 import com.dynokore.gst.masterdata.adapters.connection.RecordingConnectionTester
 import com.dynokore.gst.masterdata.adapters.http.ManualRateEntry
+import com.dynokore.gst.masterdata.adapters.http.ManualRateEntryAudit
 import com.dynokore.gst.masterdata.adapters.permission.OperationPermissionKeys
 import com.dynokore.gst.masterdata.adapters.persistence.JooqCallRecords
 import com.dynokore.gst.masterdata.adapters.persistence.JooqConnectionStore
@@ -32,6 +33,7 @@ import com.dynokore.platform.adapterruntime.RetryPolicy
 import com.dynokore.platform.adapterruntime.TimeoutPolicy
 import com.dynokore.platform.adapterruntime.deadletter.InMemoryDeadLetterSink
 import com.dynokore.platform.adapterruntime.resilience4j.Resilience4jResilientExecutor
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.serviceruntime.binding.SecretStore
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TransactionRunner
@@ -39,6 +41,7 @@ import org.jooq.DSLContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 
@@ -148,11 +151,16 @@ class ConnectionUseCases {
     )
 
     @Bean
+    @Suppress("LongParameterList") // the parts of one entry and of its audit write
     fun manualRateEntry(
         enter: EnterRate,
         tenants: TenantContext,
         clock: Clock,
-    ) = ManualRateEntry(enter, tenants, clock)
+        tx: TransactionRunner,
+        store: RateStore,
+        writer: AuditWriter,
+        mapper: ObjectMapper,
+    ) = ManualRateEntry(enter, tenants, clock, tx, store, ManualRateEntryAudit(writer, tenants, mapper))
 
     private companion object {
         const val INSTALLATION_ENVIRONMENT = "masterdata.installation-environment"
