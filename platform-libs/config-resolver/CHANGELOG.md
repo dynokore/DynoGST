@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [6.2.1] - 2026-11-30
+### Fixed
+- INV-T-30794 (INV-AC-30793, INV-REQ-2588): the audit entry of `acknowledgeControlRelaxation` always has a reason. Where no reason text is given (absent or white space only), it is the causation value of the command. The stored acknowledgement row and the response are unchanged.
+
 ## [6.2.0] - 2026-11-30
 ### Added
 - INV-T-30028 (INV-AC-30027): `PolicyRefused.ownerReason`, the reason of the owning service's `ConstraintVerdict.Refuse`; null for every other refusal. Only `PolicyChecks` passes it, in that branch. The three-argument constructor stays and the exception message is unchanged. The reason reaches the caller of `setPolicy` through service-runtime.

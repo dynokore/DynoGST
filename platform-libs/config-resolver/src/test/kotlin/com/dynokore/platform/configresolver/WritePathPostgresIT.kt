@@ -7,6 +7,7 @@ import com.dynokore.platform.configresolver.WriteCatalogue.DUE_DATE
 import com.dynokore.platform.configresolver.WriteCatalogue.EVERY_LEVEL
 import com.dynokore.platform.configresolver.WriteCatalogue.PLATFORM_MAXIMUM
 import com.dynokore.platform.configresolver.WriteHarness.Companion.clockAt
+import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.tenancykernel.TenantId
 import org.jooq.impl.DSL
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDate
 import java.util.UUID
 
@@ -182,6 +184,47 @@ class WritePathPostgresIT : WritePathBase() {
         assertEquals(PolicyRefusal.NOT_LOOSER, r.refusedPut(otherValue))
         r.put(set(DUE_DATE, r.e1, level, move, relaxation = solo.relaxation))
         assertEquals(1L, r.acknowledgements())
+    }
+
+    @ParameterizedTest(name = "{displayName}[{0}]")
+    @ValueSource(strings = ["postgres:16", "postgres:17", "postgres:18"])
+    fun `INV-AC-30793 an acknowledgement without reason text records the causation as its audit reason`(image: String) {
+        val r = Run(image)
+        val calls = listOf("accepted risk" to "cause-text", null to "cause-none", "  \t " to "cause-blank")
+        val outcomes =
+            calls.map { (reason, causation) ->
+                val command =
+                    ackCmd(DUE_DATE, r.e1, ScopeLevel.ENTITY, one("NEXT_WORKING_DAY"), approver, "tax.approver")
+                        .copy(reason = reason, causation = CausationId(causation))
+                val before = r.events().size
+                val relaxation = r.ack(command).relaxation
+                val entry =
+                    r
+                        .events()
+                        .drop(before)
+                        .filter { it.kind == "audit" }
+                        .map { JsonMapper.shared().readTree(it.dataJson) }
+                        .single()
+                assertEquals("acknowledgeControlRelaxation", entry.get("action").stringValue())
+                entry.get("reason").stringValue() to r.storedReason(relaxation)
+            }
+        assertEquals(listOf("accepted risk", "cause-none", "cause-blank"), outcomes.map { it.first })
+        assertEquals(listOf("accepted risk", null, null), outcomes.map { it.second })
+        assertEquals(3L, r.acknowledgements())
+    }
+
+    /** The reason column of the one acknowledgement row stored for [relaxation]. */
+    private fun Run.storedReason(relaxation: RelaxationId): String? {
+        val reason = DSL.field(DSL.name("reason"), SQLDataType.CLOB)
+        val rows =
+            h.inTenant(t) {
+                h.dsl
+                    .select(reason)
+                    .from(DSL.table(DSL.name("svc", "config_relaxation_acknowledgement")))
+                    .where(DSL.field(DSL.name("relaxation_id"), SQLDataType.UUID).eq(relaxation.value))
+                    .fetch()
+            }
+        return rows.single().value1()
     }
 
     @ParameterizedTest(name = "{displayName}[{0}]")

@@ -288,7 +288,8 @@ class JdbcPolicyWriter(
                 actor = command.actor.principal,
                 action = ACKNOWLEDGE_CONTROL_RELAXATION,
                 scope = target.scopeText,
-                reason = row.reason,
+                // INV-AC-30793: the entry always has a reason; the stored row keeps only a given one.
+                reason = row.reason ?: command.causation.value,
                 priorStateJson = payloads.acknowledgedState(relaxation, earlier),
             ),
             payloads.contextOf(key, target, command.correlation, command.causation),
