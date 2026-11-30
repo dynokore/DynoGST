@@ -280,6 +280,35 @@ private fun neverFilled(assignment: String) {
     }
 }
 
+/** Two closed parts of one tenant: the empty one is filled; the one with sales lines at its close is untouched. */
+private fun fillBesideAPartWithSalesLines() {
+    world { w ->
+        val otherDay = day.plusDays(1)
+        w.store("S0", "100.00", false, WindowState.OPEN, otherDay)
+        w.open()
+        w.run()
+        val empty = idOfKey(w.tenant, salesKey)
+        val withLines = idOfKey(w.tenant, "window:BU-L:POS:D:$otherDay:$otherDay")
+        w.store("L-S", "7.50", false)
+
+        w.run()
+
+        holder(w.tenant, "L-S") shouldBe empty
+        filledLateOf(empty) shouldBe "true"
+        filledLateOf(withLines) shouldBe "false"
+        val before = content(withLines)
+        val count = aggregateCount(w.tenant)
+        w.store("L-C", "-2.25", true, date = otherDay)
+
+        w.listed() shouldBe emptyList()
+        w.run()
+
+        holder(w.tenant, "L-C") shouldBe "none"
+        aggregateCount(w.tenant) shouldBe count
+        content(withLines) shouldBe before
+    }
+}
+
 private fun backendOf(connection: Connection): Int =
     connection
         .createStatement()
@@ -778,33 +807,8 @@ class LateEmptySalesPartDbTest {
     }
 
     @Test
-    fun `INV-AC-29881 a fill records itself on the filled part only and another part of the tenant keeps its rules`() {
-        world { w ->
-            val otherDay = day.plusDays(1)
-            w.store("S0", "100.00", false, WindowState.OPEN, otherDay)
-            w.open()
-            w.run()
-            val empty = idOfKey(w.tenant, salesKey)
-            val withLines = idOfKey(w.tenant, "window:BU-L:POS:D:$otherDay:$otherDay")
-            w.store("L-S", "7.50", false)
-
-            w.run()
-
-            holder(w.tenant, "L-S") shouldBe empty
-            filledLateOf(empty) shouldBe "true"
-            filledLateOf(withLines) shouldBe "false"
-            val before = content(withLines)
-            val count = aggregateCount(w.tenant)
-            w.store("L-C", "-2.25", true, date = otherDay)
-
-            w.listed() shouldBe emptyList()
-            w.run()
-
-            holder(w.tenant, "L-C") shouldBe "none"
-            aggregateCount(w.tenant) shouldBe count
-            content(withLines) shouldBe before
-        }
-    }
+    fun `INV-AC-29881 a fill records itself on the filled part only and another part of the tenant keeps its rules`() =
+        fillBesideAPartWithSalesLines()
 
     @Test
     fun `INV-AC-29881 the runtime role may update only the credit note and the fill record of a part row`() {
