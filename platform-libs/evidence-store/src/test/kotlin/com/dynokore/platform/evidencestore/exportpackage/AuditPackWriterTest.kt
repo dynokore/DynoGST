@@ -502,4 +502,67 @@ class AuditPackWriterTest {
             assertEquals(emptyList<String>(), methods.map { it.name }.filter { it.startsWith("$name$") }, name)
         }
     }
+
+    // The package of INV-AC-30093: a 36-character entity reference, one item of each content class and a
+    // report whose lines are at most 80 characters, one of them with a 64-character period digest.
+    private val printEntityRef = "6f1c2a9e-4b7d-4e3a-9c15-8d2f0a6b7e41"
+    private val printReport = "Result: PASSED\nperiodDigest: ${"0123456789abcdef".repeat(4)}\nChain-Length: 12\n"
+
+    private fun printPackage() =
+        AuditPackWriter.write(
+            PackageScope.EntityPeriod(tenant, EntityRef(printEntityRef), PeriodRef("2026-Q3")),
+            onePerClass(),
+            at,
+            printReport,
+            sig,
+            pem,
+        )
+
+    private fun textLines(
+        f: PackageFiles,
+        path: String,
+    ) = String(f.bytes(path)!!, Charsets.UTF_8).removeSuffix("\n").split("\n")
+
+    @Test
+    fun `INV-AC-30093 every line of the three description files has at most 80 code points`() {
+        assertEquals(36, printEntityRef.length)
+        val f = printPackage()
+        listOf("README.txt", "bag-info.txt", "verification-report.txt").forEach { path ->
+            textLines(f, path).forEach { line ->
+                assertTrue(line.codePointCount(0, line.length) <= 80, "$path: '$line'")
+            }
+        }
+        assertTrue(textLines(f, "bag-info.txt").contains("Entity: $printEntityRef"))
+        assertTrue(
+            textLines(f, "verification-report.txt").any { it.matches(Regex("periodDigest: [0-9a-f]{64}")) },
+        )
+        assertArrayEquals(printReport.toByteArray(Charsets.UTF_8), f.bytes("verification-report.txt"))
+    }
+
+    @Test
+    fun `INV-AC-30093 the README text is only re-broken`() {
+        val collapsed = textLines(printPackage(), "README.txt").joinToString(" ").replace(Regex("\\s+"), " ")
+        assertEquals(
+            "This directory is a BagIt 1.0 package (RFC 8493) of evidence items. " +
+                "Content is under data/, one directory per content class: " +
+                "data/transmitted-xml/ data/acknowledgements/ data/decision-traces/ " +
+                "data/reconciliation-work-papers/ data/source-document-references/ data/audit-log/ " +
+                "bag-info.txt states the scope, the time, the total size (Payload-Oxum) " +
+                "and the item count of each class. " +
+                "manifest-sha256.txt lists the SHA-256 of every file under data/; " +
+                "tagmanifest-sha256.txt lists the SHA-256 of the other description files. " +
+                "verification-report.txt, when present, states the integrity status of the period at export time " +
+                "and is listed in tagmanifest-sha256.txt. " +
+                "verification-report.p7s, when present, is the detached CMS signature (RFC 5652) over that report " +
+                "and verification-key.pem is the certificate to verify it; " +
+                "both are listed in tagmanifest-sha256.txt. " +
+                "To check the content, run this from the package root: sha256sum -c manifest-sha256.txt",
+            collapsed,
+        )
+    }
+
+    @Test
+    fun `INV-AC-30093 the README keeps the sha256sum command on one line`() {
+        assertTrue(textLines(printPackage(), "README.txt").contains("  sha256sum -c manifest-sha256.txt"))
+    }
 }

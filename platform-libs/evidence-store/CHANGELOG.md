@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-11-30
+### Changed
+- The audit pack's README.txt is re-broken so that every line has at most 80 characters; the words are unchanged, and no other byte the writer composes changes (INV-REQ-1029, INV-T-30094; INV-AC-30093).
+
 ## [3.0.0] - 2026-11-25
 ### Changed
 - Breaking: the four-argument forms of `AuditPackWriter.write` and `AuditPackAssembler.assemble` are removed (no shim); only the six-argument forms remain, with no default values. An entity-and-period package requires all three of a non-blank verification report, a non-empty report signature and a non-blank verification key; a whole-tenant package requires all three to be null; otherwise `IllegalArgumentException` naming the argument. `PackageVerifier` requires `verification-report.p7s` and `verification-key.pem` when the bag-info `Package-Kind` is exactly `AUDIT_PACK` and reports each missing one once as `REPORT_SIGNATURE_INCOMPLETE`; other kinds require neither. It still does not check the signature cryptographically (INV-REQ-663, INV-T-27780; INV-AC-27779).
