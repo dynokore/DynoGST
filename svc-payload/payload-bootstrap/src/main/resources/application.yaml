@@ -45,4 +45,10 @@ inv:
     # tenant-free object of the schema that the start-up classification (TableClasses.verify, INV-ADR-3968 item 4a)
     # cannot see as library-declared: the sys-owned claim function of the queue (QueueSchema.CLAIM_DUE, a table-valued
     # function in the generated code). The signed-binding key table is not generated (INV-T-7430), so it is not declared.
-    platform-scoped-tables: payload.claim_due, payload.capability
+    # INV-T-30305: and the two sys-owned functions of config-resolver (ConfigSchema.PURGE_TENANT,
+    # ConfigSchema.WRITE_INSTALLATION_SETTING), each a table-valued function in the generated code.
+    platform-scoped-tables: >-
+      payload.claim_due,
+      payload.capability,
+      payload.config_purge_tenant,
+      payload.write_installation_setting
