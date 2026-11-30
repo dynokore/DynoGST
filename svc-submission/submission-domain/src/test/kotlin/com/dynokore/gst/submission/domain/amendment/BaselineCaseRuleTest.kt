@@ -60,6 +60,11 @@ class BaselineCaseRuleTest {
     }
 
     @Test
+    fun `INV-AC-30714 a lower dead lettered version below an acknowledged one is unsafe`() {
+        decide(v(1, DEAD_LETTERED, attempts = 1), v(2, ACKNOWLEDGED, attempts = 1)) shouldBe Unsafe
+    }
+
+    @Test
     fun `INV-AC-30714 e the highest acknowledged above a superseded version is the baseline`() {
         decide(v(1, SUPERSEDED, attempts = 1), v(2, ACKNOWLEDGED, attempts = 1)) shouldBe Compare(2)
     }
