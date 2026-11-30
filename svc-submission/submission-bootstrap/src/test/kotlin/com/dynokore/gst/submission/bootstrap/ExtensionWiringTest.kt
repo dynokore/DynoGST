@@ -157,6 +157,7 @@ class ExtensionWiringTest {
                 "accessPointRouteChangedConsumer",
                 "acknowledgementReceivedConsumer",
                 "netDerivationRefusedConsumer",
+                "unreviewedActivationRecordedConsumer",
             )
     }
 

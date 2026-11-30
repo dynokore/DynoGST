@@ -111,6 +111,8 @@ class CompletenessConsumersWiringTest {
                 SubmissionEvents.ACCESS_POINT_ROUTE_CHANGED_TYPE to SubmissionEvents.ACCESS_POINT_ROUTE_CHANGED_TOPIC,
                 SubmissionEvents.ACKNOWLEDGEMENT_RECEIVED_TYPE to SubmissionEvents.ACKNOWLEDGEMENT_RECEIVED_TOPIC,
                 "com.dynokore.gst.canonical.NetDerivationRefused.v1" to "gst.canonical.net-derivation-refused.v1",
+                "com.dynokore.gst.rules.UnreviewedActivationRecorded.v1" to
+                    "gst.rules.unreviewed-activation-recorded.v1",
             )
     }
 

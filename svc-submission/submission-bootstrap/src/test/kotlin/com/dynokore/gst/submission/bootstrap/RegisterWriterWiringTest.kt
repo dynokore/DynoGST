@@ -34,6 +34,9 @@ import java.nio.file.Path
 import java.time.Clock
 import java.util.UUID
 
+private val UNREVIEWED_ACTIVATION_ENTRY =
+    "com.dynokore.gst.rules.UnreviewedActivationRecorded.v1" to "gst.rules.unreviewed-activation-recorded.v1"
+
 /**
  * INV-AC-20515 (INV-REQ-570): the service built as TPL-18 writes it, over a lazy pool (no database), lists
  * `CanonicalVersionCreated` and `PeriodDueDateChanged` as consumed events and declares a subscription, a handler and
@@ -120,6 +123,7 @@ class RegisterWriterWiringTest {
                 SubmissionEvents.ACCESS_POINT_ROUTE_CHANGED_TYPE to SubmissionEvents.ACCESS_POINT_ROUTE_CHANGED_TOPIC,
                 SubmissionEvents.ACKNOWLEDGEMENT_RECEIVED_TYPE to SubmissionEvents.ACKNOWLEDGEMENT_RECEIVED_TOPIC,
                 "com.dynokore.gst.canonical.NetDerivationRefused.v1" to "gst.canonical.net-derivation-refused.v1",
+                UNREVIEWED_ACTIVATION_ENTRY,
             )
         SubmissionEvents.entries.map { it.eventType }.contains(canonicalType) shouldBe false
         SubmissionEvents.entries.map { it.eventType }.contains(dueDateType) shouldBe false
@@ -165,6 +169,7 @@ class RegisterWriterWiringTest {
                 "accessPointRouteChangedConsumer",
                 "acknowledgementReceivedConsumer",
                 "netDerivationRefusedConsumer",
+                "unreviewedActivationRecordedConsumer",
             )
     }
 

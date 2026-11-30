@@ -140,6 +140,9 @@ object SubmissionEvents {
     const val MAPPING_PACK_ACTIVATED_TOPIC = "gst.rules.mapping-pack-activated.v1"
     const val MAPPING_PACK_ACTIVATED_TYPE = "com.dynokore.gst.rules.MappingPackActivated.v1"
 
+    const val UNREVIEWED_ACTIVATION_RECORDED_TOPIC = "gst.rules.unreviewed-activation-recorded.v1"
+    const val UNREVIEWED_ACTIVATION_RECORDED_TYPE = "com.dynokore.gst.rules.UnreviewedActivationRecorded.v1"
+
     /**
      * `DocumentHeld` and `DocumentReleased` (producer canonical-svc, no content topic) feed the provisional register
      * entries (INV-REQ-570 behavior 2). `PayloadReady` (topics.yaml: producer payload-svc, content topic),
@@ -156,7 +159,8 @@ object SubmissionEvents {
      * (producer masterdata-svc, no content topic, INV-REQ-1006, the stored corrections) and
      * `PriorSubmissionEvidenceImported` (producer evidence-svc, no content topic, INV-REQ-1109, the imported prior
      * evidence) and `MappingPackActivated` (producer rules-svc, no content topic, INV-REQ-980, the pack activation
-     * history); submission-svc is only their subscriber.
+     * history) and `UnreviewedActivationRecorded` (producer rules-svc, no content topic, INV-REQ-952, the unreviewed
+     * pack activations the readiness run lists); submission-svc is only their subscriber.
      */
     val consumed: List<CatalogueEntry> =
         listOf(
@@ -292,6 +296,14 @@ object SubmissionEvents {
             CatalogueEntry(
                 MAPPING_PACK_ACTIVATED_TYPE,
                 MAPPING_PACK_ACTIVATED_TOPIC,
+                setOf("rules-svc"),
+                contentTopic = false,
+                recordTopic = false,
+                retainedWhileResolvable = false,
+            ),
+            CatalogueEntry(
+                UNREVIEWED_ACTIVATION_RECORDED_TYPE,
+                UNREVIEWED_ACTIVATION_RECORDED_TOPIC,
                 setOf("rules-svc"),
                 contentTopic = false,
                 recordTopic = false,
