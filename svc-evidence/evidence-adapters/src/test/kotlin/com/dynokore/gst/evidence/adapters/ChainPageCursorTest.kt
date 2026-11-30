@@ -25,8 +25,8 @@ class ChainPageCursorTest {
     private val k1 = "k".repeat(32)
     private val k2 = "o".repeat(32)
     private val k3 = "z".repeat(32)
-    private val current = "evidence.chain-cursor-key"
-    private val previous = "evidence.chain-cursor-key-previous"
+    private val current = "evidence/chain-cursor-key"
+    private val previous = "evidence/chain-cursor-key-previous"
     private val tenant = TenantId(UUID.fromString("00000000-0000-0000-0000-000000000001"))
     private val otherTenant = TenantId(UUID.fromString("00000000-0000-0000-0000-000000000002"))
     private val at = Instant.parse("2026-11-10T02:00:00Z")
@@ -37,7 +37,9 @@ class ChainPageCursorTest {
         name: String,
         value: String,
     ) {
-        Files.writeString(mount.resolve(name), value)
+        val file = mount.resolve(name)
+        Files.createDirectories(file.parent)
+        Files.writeString(file, value)
     }
 
     private fun cursors() = ChainPageCursor(MountedFileSecretStore(mount))

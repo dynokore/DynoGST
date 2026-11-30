@@ -276,16 +276,16 @@ class LookupWiringTest {
     @Test
     fun `INV-AC-29278 the cursor bean reads evidence chain-cursor-key and the sample check key makes no cursor`() {
         val position = ChainCursor(clock.instant(), ChainItemKind.PAYLOAD, 0)
-        val own = OneSecret("evidence.chain-cursor-key")
+        val own = OneSecret("evidence/chain-cursor-key")
         val cursors = configuration.chainPageCursor(own)
         val token = cursors.issue(tenant, "user-42", "A1", position, clock.instant())
-        assertThat(own.read).containsExactly("evidence.chain-cursor-key")
+        assertThat(own.read).containsExactly("evidence/chain-cursor-key")
         assertThat(cursors.open(token, tenant, "user-42", "A1", clock.instant())).isEqualTo(position)
 
-        val lookAlike = OneSecret("evidence.sample-check-cursor-key")
+        val lookAlike = OneSecret("evidence/sample-check-cursor-key")
         assertThatThrownBy {
             configuration.chainPageCursor(lookAlike).issue(tenant, "user-42", "A1", position, clock.instant())
         }.isInstanceOf(IllegalStateException::class.java)
-        assertThat(lookAlike.read).containsExactly("evidence.chain-cursor-key")
+        assertThat(lookAlike.read).containsExactly("evidence/chain-cursor-key")
     }
 }

@@ -94,7 +94,9 @@ class LookupControllerTest {
         value: String,
         name: String = ChainPageCursor.CURRENT_SECRET,
     ) {
-        Files.writeString(mount.resolve(name), value)
+        val file = mount.resolve(name)
+        Files.createDirectories(file.parent)
+        Files.writeString(file, value)
     }
 
     @BeforeEach

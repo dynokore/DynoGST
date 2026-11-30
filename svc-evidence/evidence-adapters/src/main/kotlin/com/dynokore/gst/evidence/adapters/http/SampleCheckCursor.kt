@@ -126,8 +126,8 @@ class SampleCheckCursor(
     }
 
     companion object {
-        const val CURRENT_SECRET = "evidence.sample-check-cursor-key"
-        const val PREVIOUS_SECRET = "evidence.sample-check-cursor-key-previous"
+        const val CURRENT_SECRET = "evidence/sample-check-cursor-key"
+        const val PREVIOUS_SECRET = "evidence/sample-check-cursor-key-previous"
         const val LAYOUT = "v1"
         val MAX_AGE: Duration = Duration.ofHours(24)
         private const val PARTS = 3

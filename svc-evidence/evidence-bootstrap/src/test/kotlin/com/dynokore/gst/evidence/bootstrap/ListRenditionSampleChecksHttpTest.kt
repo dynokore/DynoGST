@@ -67,7 +67,9 @@ class ListRenditionSampleChecksHttpTest {
     fun start() {
         System.setProperty(RenditionRoleMapBeans.PROPERTY, "true")
         dir = Files.createTempDirectory("rsc")
-        Files.writeString(dir.resolve("evidence.sample-check-cursor-key"), "k".repeat(KEY_LENGTH))
+        val key = dir.resolve("evidence/sample-check-cursor-key")
+        Files.createDirectories(key.parent)
+        Files.writeString(key, "k".repeat(KEY_LENGTH))
         service =
             RetentionService.start(dir, listOf(WorkloadTokensOnly::class.java, RenditionRoleMapBeans::class.java))
     }

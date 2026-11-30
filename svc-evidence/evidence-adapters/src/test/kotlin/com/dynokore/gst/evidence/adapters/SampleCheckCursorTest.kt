@@ -27,7 +27,10 @@ class SampleCheckCursorTest {
     private fun put(
         name: String,
         value: String,
-    ) = Files.writeString(mount.resolve(name), value)
+    ) = mount.resolve(name).let {
+        Files.createDirectories(it.parent)
+        Files.writeString(it, value)
+    }
 
     private fun cursor() = SampleCheckCursor(MountedFileSecretStore(mount))
 
