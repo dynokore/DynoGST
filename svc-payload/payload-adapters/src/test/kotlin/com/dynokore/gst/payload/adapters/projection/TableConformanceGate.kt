@@ -138,12 +138,24 @@ object TableConformanceGate {
         }
         val selectedBy = linkedMapOf<Node, MutableList<GateRow>>()
         for (row in rows) {
-            val rowFailure = pathFailure(row)
-            if (rowFailure != null) {
-                failures += rowFailure
+            val expected = expectedFirstStep(row.documentTypeCodes)
+            if (firstStep(row.syntaxPath) != expected) {
+                failures +=
+                    "(c) row ${row.businessTermId} path ${row.syntaxPath} has first step ${firstStep(
+                        row.syntaxPath,
+                    )}, " +
+                    "expected $expected for ${row.documentTypeCodes}"
                 continue
             }
             val own = row.creditNoteSyntaxPath
+            if (own != null &&
+                (row.documentTypeCodes.toSet() != setOf("380", "381") || firstStep(own) != "CreditNote")
+            ) {
+                failures +=
+                    "(c) row ${row.businessTermId} creditNoteSyntaxPath $own needs first step CreditNote and the " +
+                    "type codes 380 and 381, has ${row.documentTypeCodes}"
+                continue
+            }
             val path = if (typeCode == "381" && own != null) own else row.syntaxPath
             val nodes = select(document, path, typeCode)
             if (nodes.length == 0) failures += "(a) row ${row.businessTermId} path $path selects no node"
@@ -151,27 +163,6 @@ object TableConformanceGate {
         }
         failures += leafFailures(leaves(root), selectedBy)
         return failures
-    }
-
-    /** The (c) failure of a row: a path with the wrong first step, or a creditNoteSyntaxPath that is not allowed. */
-    private fun pathFailure(row: GateRow): String? {
-        val expected = expectedFirstStep(row.documentTypeCodes)
-        val own = row.creditNoteSyntaxPath
-        return when {
-            firstStep(row.syntaxPath) != expected -> {
-                "(c) row ${row.businessTermId} path ${row.syntaxPath} has first step ${firstStep(row.syntaxPath)}, " +
-                    "expected $expected for ${row.documentTypeCodes}"
-            }
-
-            own != null && (row.documentTypeCodes.toSet() != setOf("380", "381") || firstStep(own) != "CreditNote") -> {
-                "(c) row ${row.businessTermId} creditNoteSyntaxPath $own needs first step CreditNote and the " +
-                    "type codes 380 and 381, has ${row.documentTypeCodes}"
-            }
-
-            else -> {
-                null
-            }
-        }
     }
 
     private fun leafFailures(
