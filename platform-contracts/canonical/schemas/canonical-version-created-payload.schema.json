@@ -543,7 +543,19 @@
                   "type": "string",
                   "format": "decimal",
                   "pattern": "^-?\\d{1,17}(\\.\\d{1,2})?$",
-                  "description": "Amount due for payment, stated by the caller, stored as stated, never derived from another total. A version without it has no payable amount; canonical-svc never fills one in."
+                  "description": "Amount due for payment, stated by the caller, stored as stated, never derived from another total. A version without it has no payable amount; canonical-svc never fills one in. On a document that the System composes itself it equals the composed total including tax, and no paidAmount or roundingAmount is stated."
+                },
+                "paidAmount": {
+                  "type": "string",
+                  "format": "decimal",
+                  "pattern": "^-?\\d{1,17}(\\.\\d{1,2})?$",
+                  "description": "Paid amount, stated by the caller; written unchanged as cbc:PrepaidAmount; the System never computes it (INV-REQ-810)."
+                },
+                "roundingAmount": {
+                  "type": "string",
+                  "format": "decimal",
+                  "pattern": "^-?\\d{1,17}(\\.\\d{1,2})?$",
+                  "description": "Rounding amount, stated by the caller; written unchanged as cbc:PayableRoundingAmount; the System never computes it (INV-REQ-810)."
                 },
                 "sgdTotalExcludingTax": {
                   "type": "string",

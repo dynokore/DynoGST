@@ -167,3 +167,6 @@ amountDue	property	schemas/transaction-request.schema.json	INV-REQ-810
 currency	property	schemas/transaction-request.schema.json	INV-REQ-810
 exchangeRate	property	schemas/transaction-request.schema.json	INV-REQ-810
 exchangeRateSource	property	schemas/transaction-request.schema.json	INV-REQ-810
+# INV-T-30323. The paid and rounding amounts (INV-REQ-810).
+paidAmount	property	schemas/transaction-request.schema.json	INV-REQ-810
+roundingAmount	property	schemas/transaction-request.schema.json	INV-REQ-810

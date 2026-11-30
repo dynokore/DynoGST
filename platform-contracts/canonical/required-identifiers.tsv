@@ -282,3 +282,8 @@ mdeScenarios	property	schemas/canonical-version-created-payload.schema.json	INV-
 # INV-T-30323. The amount due (INV-REQ-810).
 amountDue	property	openapi.yaml	INV-REQ-810
 amountDue	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-810
+# INV-T-30323. The paid and rounding amounts (INV-REQ-810).
+paidAmount	property	openapi.yaml	INV-REQ-810
+roundingAmount	property	openapi.yaml	INV-REQ-810
+paidAmount	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-810
+roundingAmount	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-810

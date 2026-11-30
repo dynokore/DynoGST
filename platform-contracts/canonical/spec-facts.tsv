@@ -29,3 +29,8 @@ openapi.yaml	/components/schemas/Totals/required	equals	["totalExcludingTax","to
 openapi.yaml	/components/schemas/Totals/properties/amountDue/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
 schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocument/properties/totals/properties/value/required	equals	["totalExcludingTax","totalTax","totalIncludingTax"]	INV-REQ-810
 schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocument/properties/totals/properties/value/properties/amountDue/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
+# INV-T-30323 (INV-AC-30558): paidAmount and roundingAmount have the totalIncludingTax pattern.
+openapi.yaml	/components/schemas/Totals/properties/paidAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
+openapi.yaml	/components/schemas/Totals/properties/roundingAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
+schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocument/properties/totals/properties/value/properties/paidAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
+schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocument/properties/totals/properties/value/properties/roundingAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810

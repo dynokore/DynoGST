@@ -25,6 +25,8 @@
     "totalExcludingTax": "1000.00",
     "totalTax": "90.00",
     "totalIncludingTax": "1090.00",
-    "amountDue": "1090.000"
+    "amountDue": "889.600",
+    "paidAmount": "200.00",
+    "roundingAmount": "-0.40"
   }
 }

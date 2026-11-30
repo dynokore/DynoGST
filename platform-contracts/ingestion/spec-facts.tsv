@@ -15,3 +15,6 @@ openapi.yaml	/paths/~1v1~1transactions/post/x-requirements	contains	"INV-REQ-119
 # INV-T-30323 (INV-AC-30322): amountDue has the totalIncludingTax pattern and is never made required.
 schemas/transaction-request.schema.json	/$defs/totals/required	equals	["totalExcludingTax","totalTax","totalIncludingTax"]	INV-REQ-810
 schemas/transaction-request.schema.json	/$defs/totals/properties/amountDue/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
+# INV-T-30323 (INV-AC-30558): paidAmount and roundingAmount have the totalIncludingTax pattern.
+schemas/transaction-request.schema.json	/$defs/totals/properties/paidAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
+schemas/transaction-request.schema.json	/$defs/totals/properties/roundingAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810

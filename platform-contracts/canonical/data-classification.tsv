@@ -13,6 +13,8 @@ openapi.yaml	Totals.totalExcludingTax	NONE
 openapi.yaml	Totals.totalTax	NONE
 openapi.yaml	Totals.totalIncludingTax	NONE
 openapi.yaml	Totals.amountDue	NONE
+openapi.yaml	Totals.paidAmount	NONE
+openapi.yaml	Totals.roundingAmount	NONE
 openapi.yaml	Totals.sgdTotalExcludingTax	NONE
 openapi.yaml	Totals.sgdTotalTax	NONE
 openapi.yaml	Totals.sgdTotalIncludingTax	NONE
