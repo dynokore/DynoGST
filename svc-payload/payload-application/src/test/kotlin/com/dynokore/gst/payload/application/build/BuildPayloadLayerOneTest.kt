@@ -52,6 +52,7 @@ class BuildPayloadLayerOneTest {
             },
         releases = acceptingSelector(),
         layerTwo = { _, _, _, _ -> MdeResult.Complete },
+        recorder = { },
     )
 
     private fun result(vararg f: ClassifiedFinding) = LayerOneResult(f.toList(), listOf(decision), packs)

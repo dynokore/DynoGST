@@ -5,6 +5,7 @@ import com.dynokore.gst.payload.adapters.build.BuildPayloadJobHandler
 import com.dynokore.gst.payload.adapters.build.ConnectionFamilyLookup
 import com.dynokore.gst.payload.adapters.build.JooqBuildInputsReader
 import com.dynokore.gst.payload.adapters.build.JooqBuildOutcomes
+import com.dynokore.gst.payload.adapters.build.JooqBuiltPayloadRecords
 import com.dynokore.gst.payload.adapters.build.JooqTypeDecisionReader
 import com.dynokore.gst.payload.adapters.build.OutboxPayloadRejectedPublisher
 import com.dynokore.gst.payload.adapters.build.PackMdeLayerTwoCheck
@@ -15,6 +16,7 @@ import com.dynokore.gst.payload.application.MdePackSource
 import com.dynokore.gst.payload.application.build.BuildInputsReader
 import com.dynokore.gst.payload.application.build.BuildOutcomes
 import com.dynokore.gst.payload.application.build.BuildPayload
+import com.dynokore.gst.payload.application.build.BuiltPayloadRecorder
 import com.dynokore.gst.payload.application.build.LayerOneCheck
 import com.dynokore.gst.payload.application.build.NOT_WIRED
 import com.dynokore.gst.payload.application.build.PayloadProjector
@@ -59,6 +61,12 @@ class BuildPayloadConfiguration {
         dsl: DSLContext,
         tenants: TenantContext,
     ): BuildOutcomes = JooqBuildOutcomes(dsl) { tenants.current().value }
+
+    @Bean
+    fun builtPayloadRecorder(
+        dsl: DSLContext,
+        tenants: TenantContext,
+    ): BuiltPayloadRecorder = JooqBuiltPayloadRecords(dsl) { tenants.current().value }
 
     @Bean
     fun payloadRejectedPublisher(
@@ -113,6 +121,7 @@ class BuildPayloadConfiguration {
         outcomes: BuildOutcomes,
         layerOne: ObjectProvider<LayerOneCheck>,
         releases: SpecificationReleaseSelector,
+        recorder: BuiltPayloadRecorder,
     ): BuildPayload =
         BuildPayload(
             inputs,
@@ -125,6 +134,7 @@ class BuildPayloadConfiguration {
             layerOne.getIfAvailable { NOT_WIRED },
             releases,
             PackMdeLayerTwoCheck(),
+            recorder,
         )
 
     @Bean

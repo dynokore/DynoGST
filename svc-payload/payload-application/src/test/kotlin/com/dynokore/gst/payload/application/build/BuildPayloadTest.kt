@@ -62,6 +62,7 @@ class BuildPayloadTest {
             layerOne = layerOne,
             releases = acceptingSelector(),
             layerTwo = layerTwo,
+            recorder = { },
         )
     }
 

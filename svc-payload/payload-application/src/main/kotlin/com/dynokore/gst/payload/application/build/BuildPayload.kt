@@ -230,6 +230,7 @@ class BuildPayload(
     private val layerOne: LayerOneCheck,
     private val releases: SpecificationReleaseSelector,
     private val layerTwo: MdeLayerTwoCheck,
+    private val recorder: BuiltPayloadRecorder,
 ) {
     fun run(
         docUuid: UUID,
@@ -311,7 +312,9 @@ class BuildPayload(
         when (val verdict = ValidationVerdict.of(result.findings, completeness)) {
             is ValidationVerdict.Passed -> {
                 val regeneration = regeneration(version, release, mdeVersion, result.packVersions)
-                publish(input, docUuid, version, decision, bytes, family, regeneration)
+                val facts = readyFacts(input, docUuid, version, decision, bytes, family, regeneration)
+                record(facts, release, projection, result.packVersions)
+                ready.publish(facts)
             }
 
             is ValidationVerdict.Blocked -> {
@@ -366,7 +369,33 @@ class BuildPayload(
         PayloadRejectedFacts(input.entityRef, docUuid, version, code, trace, packVersions, decisions),
     )
 
-    private fun publish(
+    /**
+     * Records what the build read, once, before `PayloadReady` is staged, in the caller's transaction (INV-AC-30262):
+     * a projection that names no pack writes no record, and a recorder exception propagates.
+     */
+    private fun record(
+        facts: PayloadReadyFacts,
+        release: String,
+        projection: Projection.Built,
+        layerOnePacks: List<PackVersionFact>,
+    ) {
+        val identifier = projection.packIdentifier ?: return
+        val mdeVersion = checkNotNull(projection.packVersion) { "a named pack has a version" }
+        recorder.record(
+            BuiltPayloadRecord(
+                docUuid = facts.docUuid,
+                version = facts.version,
+                specificationFamily = facts.specificationVersion,
+                specificationRelease = release,
+                mdePackIdentifier = identifier,
+                mdePackVersion = mdeVersion,
+                schematronPackVersion = layerOnePacks.singleOrNull { it.packType == SCHEMATRON_PACK_TYPE }?.version,
+                builtSha256 = facts.payloadSha256,
+            ),
+        )
+    }
+
+    private fun readyFacts(
         input: BuildInput,
         docUuid: UUID,
         version: Int,
@@ -374,18 +403,16 @@ class BuildPayload(
         bytes: ByteArray,
         family: String,
         regeneration: RegenerationFacts,
-    ) = ready.publish(
-        PayloadReadyFacts(
-            entityRef = input.entityRef,
-            docUuid = docUuid,
-            version = version,
-            submissionType = SubmissionType.fromDecision(decision).payloadSpelling,
-            specificationVersion = family,
-            payloadBytes = bytes,
-            payloadSha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
-            aggregateId = input.aggregateId,
-            regeneration = regeneration,
-        ),
+    ) = PayloadReadyFacts(
+        entityRef = input.entityRef,
+        docUuid = docUuid,
+        version = version,
+        submissionType = SubmissionType.fromDecision(decision).payloadSpelling,
+        specificationVersion = family,
+        payloadBytes = bytes,
+        payloadSha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
+        aggregateId = input.aggregateId,
+        regeneration = regeneration,
     )
 
     companion object {

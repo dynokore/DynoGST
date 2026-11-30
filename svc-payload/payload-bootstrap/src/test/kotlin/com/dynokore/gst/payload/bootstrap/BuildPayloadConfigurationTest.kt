@@ -58,6 +58,7 @@ class BuildPayloadConfigurationTest {
                 SpecificationReleaseSelector(ConfiguredAcceptanceCalendars.parse(PayloadContext.CALENDAR)) {
                     LocalDate.of(2000, 7, 15)
                 },
+            recorder = { },
         )
 
     @Test

@@ -88,6 +88,7 @@ class BuildPayloadReleaseSelectionTest {
                     submissionDate
                 },
             ),
+        recorder = { },
     )
 
     @Test
