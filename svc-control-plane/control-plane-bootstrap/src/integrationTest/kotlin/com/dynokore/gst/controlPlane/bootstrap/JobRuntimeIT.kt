@@ -39,7 +39,8 @@ class JobRuntimeIT {
                 "insert into control_plane.job_retention (id, job_window) values (true, interval '30 days') " +
                     "on conflict (id) do nothing",
             )
-        // ... and the binding key the context's secret store holds, written as the key table's owner (control_plane_sys)
+        // ... and the binding key the context's secret store holds, written as the key table's owner
+        // (control_plane_sys)
         ControlPlaneHarness.ownerDsl().transaction { configuration ->
             val tx = DSL.using(configuration)
             tx.execute("set local role control_plane_sys")

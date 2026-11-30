@@ -119,7 +119,8 @@ class BlankCheckRepairDbIT {
                         .trim('{', '}')
                         .split(',')
                         .filter { it.isNotEmpty() }
-                // REVOKE ... FROM PUBLIC leaves no `=X/owner` entry; GRANT EXECUTE ... TO control_plane_runtime adds one
+                // REVOKE ... FROM PUBLIC leaves no `=X/owner` entry; GRANT EXECUTE ... TO control_plane_runtime adds
+                // one
                 val revokes = "from public" in text.lowercase()
                 assertEquals(revokes, acl.none { it.startsWith("=") } && acl.isNotEmpty(), "${fn.name} $acl")
                 val grants = "to control_plane_runtime" in text.lowercase()
