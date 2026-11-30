@@ -74,6 +74,7 @@ class JooqDocumentStore(
             .set(DOCUMENT.PARTITION_DATE, document.first.transactionDate)
             .set(DOCUMENT.TRANSACTION_DATE, document.first.transactionDate)
             .set(DOCUMENT.PRESCRIBED_PERIOD_ID, document.prescribedPeriodId)
+            .set(DOCUMENT.PRESCRIBED_PERIOD_REF, document.prescribedPeriodRef)
             .set(DOCUMENT.CURRENT_VERSION, FIRST_VERSION)
             .set(DOCUMENT.STATE, document.state.name)
             .execute()

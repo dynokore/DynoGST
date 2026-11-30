@@ -33,6 +33,7 @@ data class NewVersion(
 /**
  * A new logical document with its version 1. `partition_date` and the first `transaction_date` are the transaction
  * date of [first]. [entityRef] is stored as given; null stores no entity reference.
+ * [prescribedPeriodRef] is the period reference the document is created with; null stores none, blank is refused.
  */
 data class NewDocument(
     val docUuid: UUID,
@@ -49,8 +50,12 @@ data class NewDocument(
     val prescribedPeriodId: UUID?,
     val first: NewVersion,
     val entityRef: String? = null,
+    val prescribedPeriodRef: String? = null,
 ) {
     init {
+        require(prescribedPeriodRef == null || prescribedPeriodRef.isNotBlank()) {
+            "prescribed period reference is blank"
+        }
         require(documentNumber.length in 1..MAX_DOCUMENT_NUMBER) { "document number length is outside 1..100" }
     }
 
