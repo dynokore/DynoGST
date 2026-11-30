@@ -115,9 +115,11 @@ class SigningKeySelectionTest {
             fact(kid, SigningKeyFacts.RETIRED, retired)
         }
 
-        fun store(): JooqVerificationKeyStore = store(Clock.fixed(t0, ZoneOffset.UTC))
+        fun store(): JooqVerificationKeyStore =
+            store(Clock.fixed(t0, ZoneOffset.UTC))
 
-        fun store(clock: Clock) = JooqVerificationKeyStore(dsl, PlatformReads(tenants, tx, actor), slots, clock)
+        fun store(clock: Clock) =
+            JooqVerificationKeyStore(dsl, PlatformReads(tenants, tx, actor), slots, clock)
 
         /** Publishes [keys] as one call; the first is the key being signed with. */
         fun publish(vararg keys: PublishedKey): List<PublishedKey> {
@@ -145,13 +147,7 @@ class SigningKeySelectionTest {
         at: Instant,
         until: Instant = at.plus(Duration.ofHours(2)),
     ): PublishedKey {
-        val kid =
-            "f" +
-                UUID
-                    .randomUUID()
-                    .toString()
-                    .replace("-", "")
-                    .take(15)
+        val kid = "f" + UUID.randomUUID().toString().replace("-", "").take(15)
         return PublishedKey(kid, use, if (use == link) "RS256" else "ES256", "MFkw-$kid", at, until)
     }
 
@@ -217,12 +213,7 @@ class SigningKeySelectionTest {
 
     private fun count(sql: String): Int =
         BoundaryFixture.asSuperuser { c ->
-            c.createStatement().use { st ->
-                st.executeQuery(sql).use {
-                    it.next()
-                    it.getInt(1)
-                }
-            }
+            c.createStatement().use { st -> st.executeQuery(sql).use { it.next(); it.getInt(1) } }
         }
 
     private fun errors(
@@ -291,13 +282,12 @@ class SigningKeySelectionTest {
     private fun storedUntil(kid: String): String =
         BoundaryFixture.asSuperuser { c ->
             c.createStatement().use { st ->
-                st
-                    .executeQuery(
-                        "select valid_from::text || valid_until::text from access.verification_key where kid = '$kid'",
-                    ).use {
-                        it.next()
-                        it.getString(1)
-                    }
+                st.executeQuery(
+                    "select valid_from::text || valid_until::text from access.verification_key where kid = '$kid'",
+                ).use {
+                    it.next()
+                    it.getString(1)
+                }
             }
         }
 
@@ -362,11 +352,7 @@ class SigningKeySelectionTest {
 
     /** Stores only the current key of the three uses, each recorded as first current. */
     private fun currentsStored(env: Env): Map<String, SlotKey> {
-        val s =
-            env.slots
-                .read()
-                .filter { !it.next }
-                .associateBy { it.use }
+        val s = env.slots.read().filter { !it.next }.associateBy { it.use }
         listOf(machine, operator, link).forEach {
             env.publish(key(s.getValue(it), t0))
             env.fact(s.getValue(it).kid, SigningKeyFacts.FIRST_CURRENT, t0)
@@ -509,16 +495,14 @@ class SigningKeySelectionTest {
         withEnv { env ->
             BoundaryFixture.asSuperuser { c ->
                 c.createStatement().use { st ->
-                    st
-                        .executeQuery(
-                            "select relrowsecurity, relforcerowsecurity from pg_class " +
-                                "where oid = 'access.signing_key_fact'::regclass",
-                        ).use {
-                            it.next()
-                            assertThat(it.getBoolean(1)).isTrue()
-                            assertThat(it.getBoolean(2)).isTrue()
-                        }
-
+                    st.executeQuery(
+                        "select relrowsecurity, relforcerowsecurity from pg_class " +
+                            "where oid = 'access.signing_key_fact'::regclass",
+                    ).use {
+                        it.next()
+                        assertThat(it.getBoolean(1)).isTrue()
+                        assertThat(it.getBoolean(2)).isTrue()
+                    }
                     fun priv(
                         table: String,
                         p: String,

@@ -1,9 +1,9 @@
 package com.dynokore.gst.access.adapters.persistence
 
-import com.dynokore.gst.access.adapters.events.PublishedKey
 import com.dynokore.gst.access.adapters.persistence.jooq.tables.references.REVOCATION_ENTRY
 import com.dynokore.gst.access.adapters.persistence.jooq.tables.references.REVOCATION_HEAD
 import com.dynokore.gst.access.adapters.persistence.jooq.tables.references.VERIFICATION_KEY
+import com.dynokore.gst.access.adapters.events.PublishedKey
 import com.dynokore.gst.access.adapters.token.SigningKeySlots
 import com.dynokore.gst.access.application.authorise.PlatformRead
 import com.dynokore.gst.access.application.keys.EntryPosition
