@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -14,13 +15,13 @@ class ProjectedServiceAccountTokenSourceTest {
         @TempDir mountRoot: Path,
     ) {
         val tokenFile = mountRoot.resolve("token")
-        val source = ProjectedServiceAccountTokenSource(tokenFile)
+        val source = ProjectedServiceAccountTokenSource(listOf(CalleeToken("http://callee", tokenFile.toString())))
 
         Files.writeString(tokenFile, "old-token\n")
-        source.current() shouldBe WorkloadToken("old-token")
+        source.current(URI("http://callee")) shouldBe WorkloadToken("old-token")
 
         Files.writeString(tokenFile, "new-token\n") // simulates the kubelet's own periodic projection refresh
-        source.current() shouldBe WorkloadToken("new-token")
+        source.current(URI("http://callee")) shouldBe WorkloadToken("new-token")
     }
 
     @Test
@@ -29,8 +30,8 @@ class ProjectedServiceAccountTokenSourceTest {
     ) {
         shouldThrow<WorkloadTokenUnavailable> {
             ProjectedServiceAccountTokenSource(
-                mountRoot.resolve("missing"),
-            ).current()
+                listOf(CalleeToken("http://callee", mountRoot.resolve("missing").toString())),
+            ).current(URI("http://callee"))
         }
     }
 }

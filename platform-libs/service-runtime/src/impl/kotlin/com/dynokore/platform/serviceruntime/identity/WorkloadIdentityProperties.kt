@@ -2,10 +2,16 @@ package com.dynokore.platform.serviceruntime.identity
 
 import org.springframework.beans.factory.InitializingBean
 import org.springframework.boot.context.properties.ConfigurationProperties
+import java.net.URI
+import java.net.URISyntaxException
 
 /**
- * STK-26. [tokenPath] is the projected service-account token volume every pod
- * mounts, the same shape in both deployment forms (ARC-11). [jwkSetUri] and
+ * STK-26. [calleeTokens] lists, for each service this one calls, the base URL of it and the file of the projected
+ * service-account token made for its audience, the same shape in both deployment forms (ARC-11). The origin of a
+ * request chooses the entry, and a request whose origin has no entry is refused and not sent (INV-AC-30019). The
+ * default is the empty list: every outbound call is refused. [afterPropertiesSet] fails the start for an entry whose
+ * base URL is not an absolute http or https URI with a host, has user information, a query or a fragment, whose token
+ * path is blank, or whose origin equals that of another entry. [jwkSetUri] and
  * [issuer] point at the cluster's own service-account OIDC issuer — never the
  * customer's/platform's end-user `IdentityProvider` (STK-27), a different,
  * narrower trust root entirely.
@@ -24,7 +30,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  */
 @ConfigurationProperties(prefix = "service-runtime.workload-identity")
 data class WorkloadIdentityProperties(
-    val tokenPath: String = "/var/run/secrets/tokens/workload",
+    val calleeTokens: List<CalleeToken> = emptyList(),
     val jwkSetUri: String = "https://kubernetes.default.svc/openid/v1/jwks",
     val issuer: String? = null,
     val audience: String? = null,
@@ -50,6 +56,26 @@ data class WorkloadIdentityProperties(
         check(callers.map { it.subject }.toSet().size == callers.size) {
             "service-runtime.workload-identity.callers: two entries have the same subject"
         }
+        checkCalleeTokens()
+    }
+
+    /** The messages name an entry by its index: a refused base URL may hold user information. */
+    private fun checkCalleeTokens() {
+        val origins =
+            calleeTokens.mapIndexed { index, entry ->
+                val origin =
+                    checkNotNull(Origin.ofBaseUrl(entry.baseUrl)) {
+                        "service-runtime.workload-identity.callee-tokens[$index]: base-url must be an absolute http " +
+                            "or https URI with a host and without user information, query or fragment"
+                    }
+                check(entry.tokenPath.isNotBlank()) {
+                    "service-runtime.workload-identity.callee-tokens[$index]: token-path is blank"
+                }
+                origin
+            }
+        check(origins.toSet().size == origins.size) {
+            "service-runtime.workload-identity.callee-tokens: two entries have the same origin"
+        }
     }
 
     companion object {
@@ -66,3 +92,49 @@ data class WorkloadCaller(
     val service: String,
     val subject: String,
 )
+
+/**
+ * One entry of [WorkloadIdentityProperties.calleeTokens]: a request to the origin of [baseUrl] carries the content of
+ * the file [tokenPath]. A path in [baseUrl] takes no part in the choice.
+ */
+data class CalleeToken(
+    val baseUrl: String,
+    val tokenPath: String,
+)
+
+/**
+ * The origin of an http or https URI (RFC 6454): scheme and host in lower case, and the port, an absent one being the
+ * default port of the scheme.
+ */
+internal data class Origin(
+    val scheme: String,
+    val host: String,
+    val port: Int,
+) {
+    override fun toString(): String = "$scheme://$host:$port"
+
+    companion object {
+        private val DEFAULT_PORTS = mapOf("http" to 80, "https" to 443)
+
+        /** Null where [uri] is not an absolute http or https URI with a host. */
+        fun of(uri: URI): Origin? {
+            val scheme = uri.scheme?.lowercase()
+            val defaultPort = DEFAULT_PORTS[scheme]
+            val host = uri.host?.lowercase()
+            if (scheme == null || defaultPort == null || host == null) return null
+            return Origin(scheme, host, if (uri.port == -1) defaultPort else uri.port)
+        }
+
+        /** The origin of a configured base URL; null where [WorkloadIdentityProperties] does not accept the text. */
+        fun ofBaseUrl(baseUrl: String): Origin? {
+            val uri =
+                try {
+                    URI(baseUrl)
+                } catch (_: URISyntaxException) {
+                    null
+                }
+            val bare = uri != null && uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+            return if (bare) of(checkNotNull(uri)) else null
+        }
+    }
+}

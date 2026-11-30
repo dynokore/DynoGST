@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [3.0.6] - 2026-11-30
+### Changed
+- Version step only (G-DVS, INV-T-30020, INV-AC-30019): the published bytes change because the dependency `service-runtime` steps to 15.0.0; no code change in this module.
+
 ## [3.0.5] - 2026-11-29
 ### Changed
 - Version step only (G-DVS, INV-T-29832, INV-AC-29830): the published bytes change because the dependency `service-runtime` steps to 14.2.1; no code change in this module.

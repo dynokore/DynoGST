@@ -6,6 +6,21 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.0.0] - 2026-11-30
+### Removed
+- INV-T-30020 (INV-AC-30019, INV-REQ-1202), breaking: the method `WorkloadTokenSource.current()` without an argument, and the property `service-runtime.workload-identity.token-path` (`WorkloadIdentityProperties.tokenPath`), which had a default value.
+
+### Changed
+- Breaking: `WorkloadTokenSource.current(destination: URI)` takes the destination of the request. `ProjectedServiceAccountTokenSource` takes the list of `CalleeToken` instead of one file path, and the constructor of `WorkloadTokenUnavailable` takes a message and an optional cause instead of a path.
+- Each called service gets the token made for it, chosen by the origin of the request. A request to an origin with no entry, or whose mapped file is missing, unreadable or blank, fails with `WorkloadTokenUnavailable` and is not sent. The list is empty by default, so every call through `internalRestClientBuilder` is then refused.
+- What a consumer changes: remove `service-runtime.workload-identity.token-path`; set `service-runtime.workload-identity.callee-tokens`, one `base-url` and `token-path` for each origin the service calls through `internalRestClientBuilder` (that of `service-runtime.peers.access-svc.base-url`, which the flow-context issuer calls, included); pass the destination to `current` in an own `WorkloadTokenSource` or in a direct call of one. The start fails for an invalid or duplicated entry.
+
+### Added
+- `service-runtime.workload-identity.callee-tokens` and `CalleeToken`.
+
+### Fixed
+- Security: `workloadTokenPropagationInterceptor` was not registered in the full composition, because its condition was on the type `ClientHttpRequestInterceptor`, which `deadlinePropagationInterceptor` already satisfied; the clients of `internalRestClientBuilder` therefore sent no workload token. Its condition is now the bean name.
+
 ## [14.2.1] - 2026-11-29
 ### Fixed
 - INV-T-29832 (INV-AC-29830, INV-REQ-1202), security: HEAD is now checked as GET. Spring MVC runs the GET handler for a HEAD request, but no GET line matched it, so it skipped the machine-token check, the high-risk live authorise, the entity-reference check and the flow-context check (and the outbound call carried no flow context). These now use the GET line of a HEAD request's path when no HEAD line serves it; its operation key, log and meter values name the GET operation. The sync-edge callers, the break-glass lists and the operations the end-user filter leaves alone still match the method by equality, so they admit no HEAD through a GET line.

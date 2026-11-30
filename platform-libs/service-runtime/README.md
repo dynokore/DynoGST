@@ -103,6 +103,30 @@ INV-REQ-1079), the base `LicenceCheck` (tenancy-svc, INV-REQ-1076), `MessageDeli
 and `EndUserPrincipalResolver`; and the per-edge or per-adapter `ResilientExecutor`, `VersionedAdapterRouter` and
 `SigningKey`. No other L1 module depends on service-runtime (`CompositionRootDirectionTest`).
 
+## Outbound workload tokens (INV-T-30020; INV-REQ-1202, INV-AC-30019)
+
+A workload token is made for one audience, so each called service gets its own. List the called services under
+`service-runtime.workload-identity.callee-tokens`; the origin of a request (scheme, host and port, RFC 6454) chooses
+the entry. Each entry has two keys: `base-url`, for example `http://tenancy-svc:8080`, one entry for each origin this
+service calls; and `token-path`, the file of the projected service-account token whose audience is that service.
+
+The environment names of the first entry are `SERVICERUNTIME_WORKLOADIDENTITY_CALLEETOKENS_0_BASEURL` and
+`SERVICERUNTIME_WORKLOADIDENTITY_CALLEETOKENS_0_TOKENPATH`.
+
+Every client built from `internalRestClientBuilder` sends, in `X-Workload-Token`, the content of the file mapped to the
+origin of the request, read again on every call. Origins compare for equality: scheme and host without case, an absent
+port being the default port of the scheme. A path or query of the request, or a path in `base-url`, takes no part.
+
+**Refusal (deny by default).** A request whose origin has no entry (another port, host or scheme, or a host that only
+begins or ends like a listed one) fails with `WorkloadTokenUnavailable` and is not sent. So does a request whose own
+mapped file is missing, unreadable or blank; the token of another entry is never sent. The list is empty by default:
+every call is then refused, and the context still starts. A redirect answer is not followed. The start fails for an
+entry whose `base-url` is not an absolute http or https URI with a host, or has user information, a query or a
+fragment, whose `token-path` is blank, or whose origin equals that of another entry.
+
+A service replaces the interceptor only with a bean named `workloadTokenPropagationInterceptor`, and the source with
+its own `WorkloadTokenSource` bean (`current(destination)`).
+
 ## Tenant predicate on jOOQ (INV-T-4134; INV-ADR-3968 item 4a, owner rulings INV-Q-4113, INV-Q-4196)
 
 `TenancyJooqWiring` gives every service one `org.jooq.Configuration` and one `DSLContext`, over tenancy-kernel's

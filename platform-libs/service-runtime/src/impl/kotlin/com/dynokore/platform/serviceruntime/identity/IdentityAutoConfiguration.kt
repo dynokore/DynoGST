@@ -20,13 +20,13 @@ import org.springframework.security.oauth2.jwt.JwtClaimValidator
 import org.springframework.security.oauth2.jwt.JwtValidators
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.web.client.RestClient
-import java.nio.file.Path
 import java.time.Clock
 
 /**
  * Wires STK-26's callee side (INV-AC-2200: "verified by callee") and caller
  * side (the [WorkloadTokenPropagationInterceptor] a service's own
- * `RestClient.Builder` picks up, `InternalRestClientAutoConfiguration`).
+ * `RestClient.Builder` picks up, `InternalRestClientAutoConfiguration`), which sends each called service the token
+ * configured for the origin of the request and refuses a request to any other origin (INV-AC-30019).
  * [WorkloadTokenAuthenticationFilter] runs on every request by default: an
  * internal-only edge is reached only from inside the mesh in the first place
  * (SDS §18.14), so the ordinary case needs no override; a service that also
@@ -43,7 +43,7 @@ class IdentityAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(WorkloadTokenSource::class)
     fun workloadTokenSource(properties: WorkloadIdentityProperties): WorkloadTokenSource =
-        ProjectedServiceAccountTokenSource(Path.of(properties.tokenPath))
+        ProjectedServiceAccountTokenSource(properties.calleeTokens)
 
     @Bean
     @ConditionalOnMissingBean(WorkloadTokenVerifier::class)
@@ -53,8 +53,13 @@ class IdentityAutoConfiguration {
         return JwtWorkloadTokenVerifier(decoder)
     }
 
+    /**
+     * The condition is the bean name: a condition on the declared type, `ClientHttpRequestInterceptor`, would leave
+     * this bean out wherever another interceptor is registered first (`deadlinePropagationInterceptor`), and the
+     * clients of `internalRestClientBuilder` would carry no workload token (INV-AC-30019).
+     */
     @Bean
-    @ConditionalOnMissingBean
+    @ConditionalOnMissingBean(name = ["workloadTokenPropagationInterceptor"])
     fun workloadTokenPropagationInterceptor(tokenSource: WorkloadTokenSource): ClientHttpRequestInterceptor =
         WorkloadTokenPropagationInterceptor(tokenSource)
 
