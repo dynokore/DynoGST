@@ -149,6 +149,11 @@
                   "type": "string",
                   "description": "The syntax path the term is bound to in this specification version.",
                   "minLength": 1
+                },
+                "creditNoteSyntaxPath": {
+                  "type": "string",
+                  "description": "The syntax path of the term in a credit note, stated only where it differs from syntaxPath by more than the root element. For document type code 381 a consumer uses it when present and otherwise syntaxPath with the first step Invoice replaced by CreditNote; for 380 it is never used.",
+                  "pattern": "^/CreditNote/.+$"
                 }
               },
               "required": [
@@ -231,6 +236,33 @@
                 "required": [
                   "requiredInScenarios"
                 ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "documentTypeCodes": {
+                  "type": "array",
+                  "minItems": 2
+                }
+              },
+              "required": [
+                "documentTypeCodes"
+              ]
+            },
+            "else": {
+              "properties": {
+                "specifications": {
+                  "type": "array",
+                  "items": {
+                    "not": {
+                      "required": [
+                        "creditNoteSyntaxPath"
+                      ]
+                    }
+                  }
+                }
               }
             }
           }
