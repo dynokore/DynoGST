@@ -18,7 +18,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
 /**
- * Pack versions in the `controlplane` schema through jOOQ (TPL-11, INV-T-4201). Runs in the open transaction of the
+ * Pack versions in the `control_plane` schema through jOOQ (TPL-11, INV-T-4201). Runs in the open transaction of the
  * command, on the DSLContext of tenancy-jooq: the registry is platform data, so the transaction is bound to the
  * reserved platform tenant by the caller.
  */

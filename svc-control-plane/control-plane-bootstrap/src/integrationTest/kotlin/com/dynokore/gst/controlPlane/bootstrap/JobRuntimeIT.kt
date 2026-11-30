@@ -23,7 +23,7 @@ import java.time.Duration
 
 /**
  * The job runtime of the service's own composition against the real database (INV-AC-2126): the migrations have been
- * applied by the harness as controlplane_migrate, so Flyway is off in the context.
+ * applied by the harness as control_plane_migrate, so Flyway is off in the context.
  */
 class JobRuntimeIT {
     private fun withRuntime(
@@ -36,18 +36,18 @@ class JobRuntimeIT {
         ControlPlaneHarness
             .ownerDsl()
             .execute(
-                "insert into controlplane.job_retention (id, job_window) values (true, interval '30 days') " +
+                "insert into control_plane.job_retention (id, job_window) values (true, interval '30 days') " +
                     "on conflict (id) do nothing",
             )
-        // ... and the binding key the context's secret store holds, written as the key table's owner (controlplane_sys)
+        // ... and the binding key the context's secret store holds, written as the key table's owner (control_plane_sys)
         ControlPlaneHarness.ownerDsl().transaction { configuration ->
             val tx = DSL.using(configuration)
-            tx.execute("set local role controlplane_sys")
-            BindingKeyMigration.writeKeys(tx, "controlplane", BINDING_KEY)
+            tx.execute("set local role control_plane_sys")
+            BindingKeyMigration.writeKeys(tx, "control_plane", BINDING_KEY)
         }
         // the pool's credential is a secret under the mount (service-runtime.datasource.credential), never a property
         Files.createDirectories(mount.resolve("db"))
-        Files.writeString(mount.resolve("db").resolve("controlplane_runtime"), database.getPassword())
+        Files.writeString(mount.resolve("db").resolve("control_plane_runtime"), database.getPassword())
         controlPlaneRunner(
             mount,
             "spring.datasource.url=${database.getURL().substringBefore('?')}",
@@ -83,7 +83,7 @@ class JobRuntimeIT {
         ControlPlaneHarness
             .ownerDsl()
             .select(DSL.field("status", String::class.java))
-            .from(DSL.table("controlplane.job_run"))
+            .from(DSL.table("control_plane.job_run"))
             .where(DSL.field("job").eq(name))
             .fetch(DSL.field("status", String::class.java))
 
@@ -91,7 +91,7 @@ class JobRuntimeIT {
         ControlPlaneHarness
             .ownerDsl()
             .select(DSL.field("type", String::class.java))
-            .from(DSL.table("controlplane.outbox"))
+            .from(DSL.table("control_plane.outbox"))
             .where(DSL.field("data::text").like("%\"$name\"%"))
             .fetch(DSL.field("type", String::class.java))
 

@@ -49,7 +49,7 @@ class AuditPurgeConfiguration {
     fun auditPurgeIdSource(): AuditPurgeIdSource = AuditPurgeIdSource { UUID.randomUUID() }
 
     /**
-     * The purger over `controlplane.purge_audit_entries`, in one transaction: the purge's own entry and the delete
+     * The purger over `control_plane.purge_audit_entries`, in one transaction: the purge's own entry and the delete
      * commit together or not at all. The `AuditWriter` bean is the local writer under service-runtime's session
      * decorator, which stays an [AuditStager].
      */

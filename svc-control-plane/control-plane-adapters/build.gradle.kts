@@ -15,12 +15,12 @@ val bindingKernel: Configuration by configurations.creating {
 }
 
 gstJooqCodegen {
-    schema = "controlplane"
+    schema = "control_plane"
     packageName = "com.dynokore.gst.controlPlane.adapters.persistence.jooq"
     initScripts.from("src/integrationTest/resources/roles.sql")
     bindingSource.from(bindingKernel)
-    bindingSysRole = "controlplane_sys"
-    bindingRuntimeRole = "controlplane_runtime"
+    bindingSysRole = "control_plane_sys"
+    bindingRuntimeRole = "control_plane_runtime"
 }
 
 sourceSets {

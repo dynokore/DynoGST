@@ -25,7 +25,7 @@ class CommercialPersistenceIT {
     private fun has(
         table: String,
         privilege: String,
-    ) = probe.fetchValue("select has_table_privilege(current_user, ?, ?)", "controlplane.$table", privilege) == true
+    ) = probe.fetchValue("select has_table_privilege(current_user, ?, ?)", "control_plane.$table", privilege) == true
 
     @Test
     fun `a plan version round-trips and a second insert of the same version is refused`() {
@@ -60,7 +60,7 @@ class CommercialPersistenceIT {
             org.jooq.impl.DSL
                 .table(
                     org.jooq.impl.DSL
-                        .name("controlplane", "qualification"),
+                        .name("control_plane", "qualification"),
                 ),
             org.jooq.impl.DSL
                 .field(

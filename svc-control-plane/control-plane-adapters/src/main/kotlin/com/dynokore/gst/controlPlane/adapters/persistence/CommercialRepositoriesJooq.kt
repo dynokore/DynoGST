@@ -15,7 +15,7 @@ import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
-/** Plan versions in the `controlplane` schema through jOOQ (TPL-11), in the open transaction of the command. */
+/** Plan versions in the `control_plane` schema through jOOQ (TPL-11), in the open transaction of the command. */
 class PlanRepositoryJooq(
     private val dsl: DSLContext,
     private val clock: Clock,
@@ -52,7 +52,7 @@ class PlanRepositoryJooq(
     }
 }
 
-/** Qualification outcomes in the `controlplane` schema through jOOQ (TPL-11), in the command transaction. */
+/** Qualification outcomes in the `control_plane` schema through jOOQ (TPL-11), in the command transaction. */
 class QualificationRepositoryJooq(
     private val dsl: DSLContext,
     private val clock: Clock,

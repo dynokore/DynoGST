@@ -19,7 +19,7 @@ class JobRuntimeTablesIT {
                 .ownerDsl()
                 .select(DSL.field("table_name", String::class.java))
                 .from(DSL.table("information_schema.tables"))
-                .where(DSL.field("table_schema").eq("controlplane"))
+                .where(DSL.field("table_schema").eq("control_plane"))
                 .fetch(DSL.field("table_name", String::class.java))
         names shouldContainAll
             listOf(

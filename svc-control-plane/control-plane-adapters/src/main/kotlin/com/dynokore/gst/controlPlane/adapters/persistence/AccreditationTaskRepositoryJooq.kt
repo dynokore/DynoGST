@@ -18,7 +18,7 @@ import org.jooq.impl.DSL
 import java.time.Instant
 import java.time.ZoneOffset
 
-/** Accreditation tasks in the `controlplane` schema through jOOQ (TPL-11): insert, read and conclude only. */
+/** Accreditation tasks in the `control_plane` schema through jOOQ (TPL-11): insert, read and conclude only. */
 class AccreditationTaskRepositoryJooq(
     private val dsl: DSLContext,
 ) : AccreditationTaskRepository {

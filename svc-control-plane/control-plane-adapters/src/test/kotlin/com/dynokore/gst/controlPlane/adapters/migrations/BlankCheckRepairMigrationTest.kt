@@ -18,20 +18,20 @@ class BlankCheckRepairMigrationTest {
     private val directory: Path = Path.of(System.getProperty("gst.migrations.dir"))
     private val migration: String = Files.readString(directory.resolve(file))
 
-    private val outbox = OutboxSchema.ddl("controlplane", "controlplane_runtime", "controlplane_sys")
-    private val audit = AuditSchema.auditEntryDdl("controlplane", "controlplane_runtime")
+    private val outbox = OutboxSchema.ddl("control_plane", "control_plane_runtime", "control_plane_sys")
+    private val audit = AuditSchema.auditEntryDdl("control_plane", "control_plane_runtime")
 
     private val functions = listOf("full_sync_delete", "event_dead_letter_record")
 
-    private val end = "revoke create on schema controlplane from controlplane_sys;"
+    private val end = "revoke create on schema control_plane from control_plane_sys;"
 
-    /** From `<keyword> controlplane.<name>(` to the end of its generator group. */
+    /** From `<keyword> control_plane.<name>(` to the end of its generator group. */
     private fun group(
         text: String,
         keyword: String,
         name: String,
     ): String {
-        val start = text.indexOf("$keyword controlplane.$name(")
+        val start = text.indexOf("$keyword control_plane.$name(")
         require(start >= 0) { "no function $name" }
         val stop = text.indexOf(end, start)
         require(stop >= 0) { "the group of $name has no end" }
@@ -63,7 +63,7 @@ class BlankCheckRepairMigrationTest {
         }
         assertEquals(0, Regex("""(?mi)^create function\b""").findAll(migration).count())
         assertEquals(functions.size, Regex("""(?mi)^create or replace function\b""").findAll(migration).count())
-        val positions = functions.map { migration.indexOf("create or replace function controlplane.$it(") }
+        val positions = functions.map { migration.indexOf("create or replace function control_plane.$it(") }
         assertEquals(positions.sorted(), positions)
     }
 
@@ -81,9 +81,9 @@ class BlankCheckRepairMigrationTest {
             val expr = checkExpression(column)
             assertTrue("\\uFEFF" in expr, column)
             val alter =
-                "alter table controlplane.audit_entry drop constraint $name, add constraint $name check ($expr) not valid;"
+                "alter table control_plane.audit_entry drop constraint $name, add constraint $name check ($expr) not valid;"
             assertEquals(1, migration.lines().count { it == alter }, column)
-            val validate = "alter table controlplane.audit_entry validate constraint $name;"
+            val validate = "alter table control_plane.audit_entry validate constraint $name;"
             assertEquals(1, migration.lines().count { it == validate }, column)
             assertTrue(migration.indexOf(alter) < migration.indexOf(validate), column)
         }

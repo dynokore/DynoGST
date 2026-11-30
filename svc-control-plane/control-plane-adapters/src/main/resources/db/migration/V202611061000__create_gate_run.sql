@@ -3,7 +3,7 @@
 -- PLATFORM data (no tenant column). recorded_by is the user ID of the caller, never a role name. The runtime login
 -- reads and appends; the service never updates or deletes a row.
 
-CREATE TABLE controlplane.gate_run (
+CREATE TABLE control_plane.gate_run (
     id                 uuid        PRIMARY KEY,
     train_version      text        NOT NULL CHECK (length(train_version) BETWEEN 1 AND 32),
     gate               text        NOT NULL CHECK (gate IN ('SCENARIOS', 'REGENERATION', 'SECURITY', 'CERTIFICATION')),
@@ -16,7 +16,7 @@ CREATE TABLE controlplane.gate_run (
     recorded_by        text        NOT NULL CHECK (length(recorded_by) BETWEEN 1 AND 64),
     recorded_at        timestamptz NOT NULL
 );
-CREATE UNIQUE INDEX gate_run_key ON controlplane.gate_run (train_version, gate, coalesce(environment, '-'));
-COMMENT ON TABLE controlplane.gate_run IS 'platform-scoped: no tenant data';
+CREATE UNIQUE INDEX gate_run_key ON control_plane.gate_run (train_version, gate, coalesce(environment, '-'));
+COMMENT ON TABLE control_plane.gate_run IS 'platform-scoped: no tenant data';
 
-GRANT SELECT, INSERT ON controlplane.gate_run TO controlplane_runtime;
+GRANT SELECT, INSERT ON control_plane.gate_run TO control_plane_runtime;

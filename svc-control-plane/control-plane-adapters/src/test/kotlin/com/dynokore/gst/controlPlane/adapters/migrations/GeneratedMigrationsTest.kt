@@ -118,8 +118,8 @@ class GeneratedMigrationsTest {
         /** The ten code points of the blank-check class that the generator writes as escapes. */
         val BLANK_CODE_POINTS =
             setOf(0x00A0, 0x1680, 0x2000, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF)
-        const val SCHEMA = "controlplane"
-        const val RUNTIME = "controlplane_runtime"
-        const val SYS = "controlplane_sys"
+        const val SCHEMA = "control_plane"
+        const val RUNTIME = "control_plane_runtime"
+        const val SYS = "control_plane_sys"
     }
 }

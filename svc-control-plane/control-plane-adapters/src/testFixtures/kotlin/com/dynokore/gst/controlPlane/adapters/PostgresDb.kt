@@ -16,20 +16,20 @@ import javax.sql.DataSource
 
 /**
  * One PostgreSQL per test JVM. The role family of provisioning (roles.sql, schema.sql) runs once as the container's
- * init script (coordinator ruling INV-Q-5245, route R1); then Flyway applies every migration as controlplane_migrate
+ * init script (coordinator ruling INV-Q-5245, route R1); then Flyway applies every migration as control_plane_migrate
  * in version order, the way the migration Job does (TPL-12, twelve-factor dev/prod parity: Flyway drops U+FEFF from
  * the scripts it reads, so the blank checks here are the ones production gets), so no test body issues DDL. Tests act
- * as the runtime login, controlplane_runtime: NOSUPERUSER, NOBYPASSRLS, owns nothing (S2-05, V-01). Catalog and grant
+ * as the runtime login, control_plane_runtime: NOSUPERUSER, NOBYPASSRLS, owns nothing (S2-05, V-01). Catalog and grant
  * probes go through [TenancyProbe], which refuses a superuser or BYPASSRLS session, so a grant assertion cannot pass
  * vacuously.
  */
 object PostgresDb {
-    private const val RUNTIME_LOGIN = "controlplane_runtime"
-    private const val RUNTIME_PASSWORD = "controlplane_runtime_pw"
+    private const val RUNTIME_LOGIN = "control_plane_runtime"
+    private const val RUNTIME_PASSWORD = "control_plane_runtime_pw"
     private const val STARTUP_MINUTES = 3L
     private const val STARTUP_ATTEMPTS = 3
-    private const val MIGRATE_LOGIN = "controlplane_migrate"
-    private const val MIGRATE_PASSWORD = "controlplane_migrate_pw"
+    private const val MIGRATE_LOGIN = "control_plane_migrate"
+    private const val MIGRATE_PASSWORD = "control_plane_migrate_pw"
     private const val DEFAULT_IMAGE =
         "postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336"
 
@@ -74,7 +74,7 @@ object PostgresDb {
             .configure()
             .dataSource(container.jdbcUrl, MIGRATE_LOGIN, MIGRATE_PASSWORD)
             .locations("filesystem:" + Path.of(System.getProperty("gst.migrations.dir")))
-            .schemas("controlplane")
+            .schemas("control_plane")
             .baselineOnMigrate(true)
             .baselineVersion("0")
             .load()

@@ -12,14 +12,14 @@ import java.sql.SQLException
 import java.util.UUID
 
 /**
- * The blank checks of the Flyway-built `controlplane` schema refuse a value made only of U+FEFF (INV-T-12238,
+ * The blank checks of the Flyway-built `control_plane` schema refuse a value made only of U+FEFF (INV-T-12238,
  * INV-AC-12239; INV-REQ-854). The database is the one PostgresDb builds from every migration through Flyway, as
- * controlplane_migrate; Flyway drops U+FEFF from V202610210810 and V202610271110, so without V202610281000 every probe
+ * control_plane_migrate; Flyway drops U+FEFF from V202610210810 and V202610271110, so without V202610281000 every probe
  * here fails. Expected facts are derived from the generator's own statement groups, never typed in.
  */
 class BlankCheckRepairDbIT {
-    private val outbox = OutboxSchema.ddl("controlplane", "controlplane_runtime", "controlplane_sys")
-    private val audit = AuditSchema.auditEntryDdl("controlplane", "controlplane_runtime")
+    private val outbox = OutboxSchema.ddl("control_plane", "control_plane_runtime", "control_plane_sys")
+    private val audit = AuditSchema.auditEntryDdl("control_plane", "control_plane_runtime")
 
     /** An affected function: its name, its regprocedure and the end of its generator group. */
     private data class Fn(
@@ -29,17 +29,17 @@ class BlankCheckRepairDbIT {
 
     private val functions =
         listOf(
-            Fn("full_sync_delete", "controlplane.full_sync_delete(text, text)"),
+            Fn("full_sync_delete", "control_plane.full_sync_delete(text, text)"),
             Fn(
                 "event_dead_letter_record",
-                "controlplane.event_dead_letter_record(text, text, bigint, uuid, text, text)",
+                "control_plane.event_dead_letter_record(text, text, bigint, uuid, text, text)",
             ),
         )
 
     /** The generator's statements for [fn]: the create statement through the revoke that ends its group. */
     private fun statements(fn: Fn): String {
-        val end = "revoke create on schema controlplane from controlplane_sys;"
-        val start = outbox.indexOf("create function controlplane.${fn.name}(")
+        val end = "revoke create on schema control_plane from control_plane_sys;"
+        val start = outbox.indexOf("create function control_plane.${fn.name}(")
         require(start >= 0) { "no function ${fn.name}" }
         val stop = outbox.indexOf(end, start)
         require(stop >= 0) { "the group of ${fn.name} has no end" }
@@ -81,7 +81,7 @@ class BlankCheckRepairDbIT {
     private fun count(table: String): Long =
         PostgresDb.adminConnection().use { connection ->
             connection.createStatement().use { statement ->
-                statement.executeQuery("select count(*) from controlplane.$table").use {
+                statement.executeQuery("select count(*) from control_plane.$table").use {
                     it.next()
                     it.getLong(1)
                 }
@@ -119,11 +119,11 @@ class BlankCheckRepairDbIT {
                         .trim('{', '}')
                         .split(',')
                         .filter { it.isNotEmpty() }
-                // REVOKE ... FROM PUBLIC leaves no `=X/owner` entry; GRANT EXECUTE ... TO controlplane_runtime adds one
+                // REVOKE ... FROM PUBLIC leaves no `=X/owner` entry; GRANT EXECUTE ... TO control_plane_runtime adds one
                 val revokes = "from public" in text.lowercase()
                 assertEquals(revokes, acl.none { it.startsWith("=") } && acl.isNotEmpty(), "${fn.name} $acl")
-                val grants = "to controlplane_runtime" in text.lowercase()
-                assertEquals(grants, "controlplane_runtime=X/${found.owner}" in acl, "${fn.name} $acl")
+                val grants = "to control_plane_runtime" in text.lowercase()
+                assertEquals(grants, "control_plane_runtime=X/${found.owner}" in acl, "${fn.name} $acl")
                 assertTrue("\\uFEFF" in found.source, fn.name)
                 assertTrue(found.source.none { it.code == FEFF_CODE }, fn.name)
             }
@@ -142,7 +142,7 @@ class BlankCheckRepairDbIT {
                 values[column] = value
                 connection
                     .prepareStatement(
-                        "insert into controlplane.audit_entry (id, tenant_id, entity_ref, recorded_at, source, " +
+                        "insert into control_plane.audit_entry (id, tenant_id, entity_ref, recorded_at, source, " +
                             "subject, " +
                             "instance_id, correlation_id, causation_id, actor, action, scope, reason) values " +
                             "(?::uuid, ?::uuid, 'e', now(), 's', 'sub', 'i', 'c', 'k', ?, ?, ?, ?)",
@@ -172,7 +172,7 @@ class BlankCheckRepairDbIT {
                 connection
                     .prepareStatement(
                         "select pg_get_constraintdef(oid), convalidated from pg_constraint " +
-                            "where conrelid = 'controlplane.audit_entry'::regclass and conname = ?",
+                            "where conrelid = 'control_plane.audit_entry'::regclass and conname = ?",
                     ).use { statement ->
                         statement.setString(1, name)
                         statement.executeQuery().use { rows ->
@@ -198,7 +198,7 @@ class BlankCheckRepairDbIT {
         val before = count("consumer_sequence")
         runtime().use { connection ->
             refused("22023") {
-                connection.prepareStatement("select controlplane.full_sync_delete(?, 's')").use { statement ->
+                connection.prepareStatement("select control_plane.full_sync_delete(?, 's')").use { statement ->
                     statement.setString(1, "$FEFF")
                     statement.executeQuery()
                 }
@@ -206,7 +206,7 @@ class BlankCheckRepairDbIT {
             assertEquals(before, count("consumer_sequence"))
             connection.autoCommit = false
             try {
-                connection.prepareStatement("select controlplane.full_sync_delete('a', 's')").use { statement ->
+                connection.prepareStatement("select control_plane.full_sync_delete('a', 's')").use { statement ->
                     statement.executeQuery().use { assertTrue(it.next()) }
                 }
             } finally {
@@ -219,7 +219,7 @@ class BlankCheckRepairDbIT {
         connection: Connection,
         consumer: String,
     ) = connection
-        .prepareStatement("select controlplane.event_dead_letter_record(?, 't', 1, null, 'r', 'raw')")
+        .prepareStatement("select control_plane.event_dead_letter_record(?, 't', 1, null, 'r', 'raw')")
         .use { statement ->
             statement.setString(1, consumer)
             statement.executeQuery().use { it.next() }

@@ -3,7 +3,7 @@
 -- the table comment. A task is never a release gate. The runtime login reads, inserts and, to conclude a task, updates
 -- the three conclusion columns only. One task per (release_ref, reason): a repeat of a release opens no second one.
 
-CREATE TABLE controlplane.accreditation_task (
+CREATE TABLE control_plane.accreditation_task (
     task_ref     text        PRIMARY KEY CHECK (length(task_ref) BETWEEN 1 AND 128),
     status       text        NOT NULL CHECK (status IN ('OPEN', 'CONCLUDED')),
     reason       text        NOT NULL CHECK (reason IN ('ACCREDITATION_LAPSED', 'REASSESSMENT_NEEDED')),
@@ -16,26 +16,26 @@ CREATE TABLE controlplane.accreditation_task (
     CHECK ((concluded_at IS NULL) = (conclusion IS NULL)),
     UNIQUE (release_ref, reason)
 );
-COMMENT ON TABLE controlplane.accreditation_task IS 'platform-scoped: no tenant data';
-CREATE INDEX accreditation_task_order ON controlplane.accreditation_task (opened_at DESC, task_ref ASC);
+COMMENT ON TABLE control_plane.accreditation_task IS 'platform-scoped: no tenant data';
+CREATE INDEX accreditation_task_order ON control_plane.accreditation_task (opened_at DESC, task_ref ASC);
 
-GRANT SELECT, INSERT ON controlplane.accreditation_task TO controlplane_runtime;
-GRANT UPDATE (status, concluded_at, conclusion) ON controlplane.accreditation_task TO controlplane_runtime;
+GRANT SELECT, INSERT ON control_plane.accreditation_task TO control_plane_runtime;
+GRANT UPDATE (status, concluded_at, conclusion) ON control_plane.accreditation_task TO control_plane_runtime;
 
 -- The release record holds the check of its own release (INV-T-7323): the pack version's record gains the columns the
 -- train row already has; the runtime login may set the three of a train row once the task step has run.
-ALTER TABLE controlplane.pack_release_record
+ALTER TABLE control_plane.pack_release_record
     ADD COLUMN needs_reaccreditation boolean NOT NULL DEFAULT false,
     ADD COLUMN alert_ref text CHECK (length(alert_ref) BETWEEN 1 AND 128),
     ADD COLUMN task_ref  text CHECK (length(task_ref) BETWEEN 1 AND 128);
 
-GRANT UPDATE (needs_reaccreditation, alert_ref, task_ref) ON controlplane.release_train TO controlplane_runtime;
+GRANT UPDATE (needs_reaccreditation, alert_ref, task_ref) ON control_plane.release_train TO control_plane_runtime;
 
 -- The durable retry of the accreditation step (INV-Q-17708 A, the transactional outbox pattern): the row is written
 -- by the repository save that stores the release record, in the release transaction, and deleted by the step in the
 -- transaction that ends its work. PLATFORM data (no tenant column). A row that reaches the maximum attempts is kept as
 -- EXHAUSTED; the code never deletes it.
-CREATE TABLE controlplane.accreditation_step_pending (
+CREATE TABLE control_plane.accreditation_step_pending (
     release_kind         text        NOT NULL CHECK (release_kind IN ('TRAIN', 'PACK')),
     release_ref          text        NOT NULL CHECK (length(release_ref) BETWEEN 1 AND 128),
     assessment_requested boolean     NOT NULL,
@@ -48,9 +48,9 @@ CREATE TABLE controlplane.accreditation_step_pending (
     created_at           timestamptz NOT NULL,
     PRIMARY KEY (release_kind, release_ref)
 );
-COMMENT ON TABLE controlplane.accreditation_step_pending IS 'platform-scoped: no tenant data';
-CREATE INDEX accreditation_step_pending_due ON controlplane.accreditation_step_pending (next_attempt_at, created_at)
+COMMENT ON TABLE control_plane.accreditation_step_pending IS 'platform-scoped: no tenant data';
+CREATE INDEX accreditation_step_pending_due ON control_plane.accreditation_step_pending (next_attempt_at, created_at)
     WHERE status = 'PENDING';
 
-GRANT SELECT, INSERT, DELETE ON controlplane.accreditation_step_pending TO controlplane_runtime;
-GRANT UPDATE (status, attempts, next_attempt_at, last_error) ON controlplane.accreditation_step_pending TO controlplane_runtime;
+GRANT SELECT, INSERT, DELETE ON control_plane.accreditation_step_pending TO control_plane_runtime;
+GRANT UPDATE (status, attempts, next_attempt_at, last_error) ON control_plane.accreditation_step_pending TO control_plane_runtime;

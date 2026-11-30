@@ -81,7 +81,7 @@ import kotlin.concurrent.thread
 
 /**
  * The purge operation as the operator calls it (INV-AC-3823): the controller, the use case, the live `authorise`
- * binding (a stub access-svc over HTTP) and the purge function of `controlplane.audit_entry`, as the runtime login.
+ * binding (a stub access-svc over HTTP) and the purge function of `control_plane.audit_entry`, as the runtime login.
  * The request is the one a servlet container hands the controller: its headers and its body.
  */
 class AuditPurgeHttpIT {
@@ -93,9 +93,13 @@ class AuditPurgeHttpIT {
 
     /** The Idempotency-Key table as the service declares it to the tenant layer (platform keys: platform tenant). */
     private val idempotencyDsl: DSLContext =
-        TenancyJooq.dslContext(mapOf(DSL.name("controlplane", "idempotency_key") to TableClass.TENANT), tenants, runner)
+        TenancyJooq.dslContext(
+            mapOf(DSL.name("control_plane", "idempotency_key") to TableClass.TENANT),
+            tenants,
+            runner,
+        )
     private val stager: AuditStager =
-        LocalAuditWriter(dsl, "controlplane", "control-plane-svc", "control-plane-svc-1", clock)
+        LocalAuditWriter(dsl, "control_plane", "control-plane-svc", "control-plane-svc-1", clock)
     private val store = AuditPurgeStoreJooq(dsl, stager)
 
     /** The permission strings the stub access-svc answers ALLOW for; any other question is DENY. */
@@ -129,11 +133,11 @@ class AuditPurgeHttpIT {
     fun reset() {
         ControlPlaneHarness.ownerDsl().transaction { configuration ->
             val tx = DSL.using(configuration)
-            tx.execute("set local role controlplane_sys")
-            BindingKeyMigration.writeKeys(tx, "controlplane", BINDING_KEY)
+            tx.execute("set local role control_plane_sys")
+            BindingKeyMigration.writeKeys(tx, "control_plane", BINDING_KEY)
         }
-        admin("truncate controlplane.audit_entry")
-        admin("delete from controlplane.idempotency_key")
+        admin("truncate control_plane.audit_entry")
+        admin("delete from control_plane.idempotency_key")
         allowed.clear()
         allowed += KEY
     }
@@ -158,11 +162,11 @@ class AuditPurgeHttpIT {
             }
         }
 
-    private fun count() = adminText("select count(*) from controlplane.audit_entry")!!.toLong()
+    private fun count() = adminText("select count(*) from control_plane.audit_entry")!!.toLong()
 
     private fun seed(recordedAt: Instant) =
         admin(
-            "insert into controlplane.audit_entry (id, tenant_id, entity_ref, recorded_at, source, subject, " +
+            "insert into control_plane.audit_entry (id, tenant_id, entity_ref, recorded_at, source, subject, " +
                 "instance_id, correlation_id, causation_id, actor, action, scope) values ('${UUID.randomUUID()}', " +
                 "'$PLATFORM', 'e', '${recordedAt.atOffset(ZoneOffset.UTC)}', '/gst/control-plane-svc', 's', 'i', " +
                 "'c', 'c', 'operator-1', 'grantRole', 'x')",
@@ -232,7 +236,11 @@ class AuditPurgeHttpIT {
             ),
             TaskCursor { ByteArray(32) },
             runner,
-            IdempotencyStore(TenantScope(tenants, runner, runner, "control-plane-svc"), idempotencyDsl, "controlplane"),
+            IdempotencyStore(
+                TenantScope(tenants, runner, runner, "control-plane-svc"),
+                idempotencyDsl,
+                "control_plane",
+            ),
         )
     }
 
@@ -323,11 +331,11 @@ class AuditPurgeHttpIT {
         first.floor shouldBe "P6Y"
         first.cutOff.toInstant().epochSecond shouldBe cutOff.epochSecond
         first.purgeId shouldNotBe first.auditEntryId
-        adminText("select reason from controlplane.audit_entry where id = '${first.auditEntryId}'") shouldBe
+        adminText("select reason from control_plane.audit_entry where id = '${first.auditEntryId}'") shouldBe
             "retention review"
-        adminText("select action from controlplane.audit_entry where id = '${first.auditEntryId}'") shouldBe
+        adminText("select action from control_plane.audit_entry where id = '${first.auditEntryId}'") shouldBe
             "purgeAuditEntries"
-        adminText("select actor from controlplane.audit_entry where id = '${first.auditEntryId}'") shouldBe ACTOR
+        adminText("select actor from control_plane.audit_entry where id = '${first.auditEntryId}'") shouldBe ACTOR
         count() shouldBe 2
         val second = call(controller(floors), cutOff, UUID.randomUUID()).body!!
         second.deletedCount shouldBe 0
@@ -345,17 +353,17 @@ class AuditPurgeHttpIT {
             call(controller(floors), cutOff, key, null, mapOf("X-Correlation-Id" to "corr-from-request"))
                 .body!!
         val id = answer.auditEntryId
-        adminText("select reason from controlplane.audit_entry where id = '$id'") shouldBe key.toString()
-        adminText("select correlation_id from controlplane.audit_entry where id = '$id'") shouldBe "corr-from-request"
-        adminText("select causation_id from controlplane.audit_entry where id = '$id'") shouldBe key.toString()
+        adminText("select reason from control_plane.audit_entry where id = '$id'") shouldBe key.toString()
+        adminText("select correlation_id from control_plane.audit_entry where id = '$id'") shouldBe "corr-from-request"
+        adminText("select causation_id from control_plane.audit_entry where id = '$id'") shouldBe key.toString()
         // a blank reason is no reason (another key: the same key with another body is a different request, SRT-009)
         val blankKey = UUID.randomUUID()
         val blank = call(controller(floors), cutOff, blankKey, "   ").body!!
-        adminText("select reason from controlplane.audit_entry where id = '${blank.auditEntryId}'") shouldBe
+        adminText("select reason from control_plane.audit_entry where id = '${blank.auditEntryId}'") shouldBe
             blankKey.toString()
     }
 
-    private fun keyRows() = adminText("select count(*) from controlplane.idempotency_key")!!.toLong()
+    private fun keyRows() = adminText("select count(*) from control_plane.idempotency_key")!!.toLong()
 
     private fun seedForReplay(): AuditPurgeFloorSource {
         seed(yearsAgo(YEARS_11))
@@ -370,12 +378,12 @@ class AuditPurgeHttpIT {
         val key = UUID.randomUUID()
         val first = call(controller(floors), cutOff, key, "retention review")
         val rowsAfterFirst = count()
-        val idsAfterFirst = adminText("select string_agg(id::text, ',' order by id) from controlplane.audit_entry")
+        val idsAfterFirst = adminText("select string_agg(id::text, ',' order by id) from control_plane.audit_entry")
         val replay = call(controller(floors), cutOff, key, "retention review")
         replay.statusCode shouldBe first.statusCode
         replay.body shouldBe first.body
         count() shouldBe rowsAfterFirst
-        adminText("select string_agg(id::text, ',' order by id) from controlplane.audit_entry") shouldBe idsAfterFirst
+        adminText("select string_agg(id::text, ',' order by id) from control_plane.audit_entry") shouldBe idsAfterFirst
         keyRows() shouldBe 1
     }
 

@@ -3,7 +3,7 @@
 -- comment. Append-only: the runtime login reads and inserts; a later record supersedes an earlier one in the status and
 -- the earlier one stays readable. recorded_by holds the user ID of the caller, never a role name (INV-Q-10647).
 
-CREATE TABLE controlplane.accreditation_record (
+CREATE TABLE control_plane.accreditation_record (
     id                       uuid        PRIMARY KEY,
     granted_on               date        NOT NULL,
     current_until            date        NOT NULL,
@@ -15,6 +15,6 @@ CREATE TABLE controlplane.accreditation_record (
     CHECK (current_until >= granted_on),
     UNIQUE (imda_reference, current_until)
 );
-COMMENT ON TABLE controlplane.accreditation_record IS 'platform-scoped: no tenant data';
+COMMENT ON TABLE control_plane.accreditation_record IS 'platform-scoped: no tenant data';
 
-GRANT SELECT, INSERT ON controlplane.accreditation_record TO controlplane_runtime;
+GRANT SELECT, INSERT ON control_plane.accreditation_record TO control_plane_runtime;

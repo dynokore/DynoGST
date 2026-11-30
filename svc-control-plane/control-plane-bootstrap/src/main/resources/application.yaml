@@ -5,47 +5,47 @@ spring:
   # One DataSource, declared only here and in the Helm values: Spring Boot's `dataSource`, the service's one bounded HikariCP
   # pool (STK-17, INV-REQ-1230 b1). No code names or builds a DataSource
   datasource:
-    username: controlplane_runtime                  # the one runtime LOGIN: NOSUPERUSER, NOBYPASSRLS, owns no table, a member of no role
+    username: control_plane_runtime                  # the one runtime LOGIN: NOSUPERUSER, NOBYPASSRLS, owns no table, a member of no role
     hikari:                                         # maximum-pool-size is not set: service-runtime sizes it as the sum of the lanes (STK-17)
       minimum-idle: 1
       idle-timeout: 60000
       max-lifetime: 1800000
   flyway:
-    schemas: controlplane
-    default-schema: controlplane
-    user: controlplane_migrate                      # read only by the migration Job's MigrationRunner (TPL-12, ARC-20)
+    schemas: control_plane
+    default-schema: control_plane
+    user: control_plane_migrate                      # read only by the migration Job's MigrationRunner (TPL-12, ARC-20)
 service-runtime:
-  modules.schema: controlplane
+  modules.schema: control_plane
   modules.audit.writer: local                       # LocalAuditWriter although the service has an outbox: the audit entry commits with the change (INV-Q-2958, INV-Q-11431)
-  idempotency.schema: controlplane
+  idempotency.schema: control_plane
   workload-identity.audience: control-plane-svc
   pool:
     runs-reprocessing: false
-  datasource.credential: db/controlplane_runtime    # a SecretRef under this service's secret mount (STK-29, CS-24)
+  datasource.credential: db/control_plane_runtime    # a SecretRef under this service's secret mount (STK-29, CS-24)
 inv.tenancy.platform-scoped-tables:                 # INV-ADR-3968 item 4a: the registry is platform data, no tenant column
-  - controlplane.pack_version
-  - controlplane.pack_author
-  - controlplane.signing_record
-  - controlplane.pack_staging_record
-  - controlplane.pack_release
-  - controlplane.pack_feed_index
-  - controlplane.plan_version
-  - controlplane.qualification
-  - controlplane.region
-  - controlplane.region_statement
-  - controlplane.tenant_provisioning_request
-  - controlplane.licence
-  - controlplane.release_train
-  - controlplane.support_window
-  - controlplane.pack_release_record
-  - controlplane.accreditation_record
-  - controlplane.gate_run
-  - controlplane.accreditation_task
-  - controlplane.accreditation_step_pending
-  - controlplane.first_invitation_reissue
-  - controlplane.tenant_schedule
-  - controlplane.write_installation_setting         # config-resolver's table-valued functions (ConfigSchema.ddl) are generated as tables
-  - controlplane.config_purge_tenant                # without a tenant column; they read the signed binding themselves
+  - control_plane.pack_version
+  - control_plane.pack_author
+  - control_plane.signing_record
+  - control_plane.pack_staging_record
+  - control_plane.pack_release
+  - control_plane.pack_feed_index
+  - control_plane.plan_version
+  - control_plane.qualification
+  - control_plane.region
+  - control_plane.region_statement
+  - control_plane.tenant_provisioning_request
+  - control_plane.licence
+  - control_plane.release_train
+  - control_plane.support_window
+  - control_plane.pack_release_record
+  - control_plane.accreditation_record
+  - control_plane.gate_run
+  - control_plane.accreditation_task
+  - control_plane.accreditation_step_pending
+  - control_plane.first_invitation_reissue
+  - control_plane.tenant_schedule
+  - control_plane.write_installation_setting         # config-resolver's table-valued functions (ConfigSchema.ddl) are generated as tables
+  - control_plane.config_purge_tenant                # without a tenant column; they read the signed binding themselves
 control-plane:
   tenancy:
     create-timeout: PT1.5S                          # createTenant is bounded inside console-bff's 2 s (INV-REQ-1203, INV-REQ-1204 b7)

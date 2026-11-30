@@ -75,7 +75,7 @@ class GateRunPersistenceIT {
         train: String,
         recordedBy: String?,
     ) = dsl.execute(
-        "insert into controlplane.gate_run (id, train_version, gate, environment, candidate_result," +
+        "insert into control_plane.gate_run (id, train_version, gate, environment, candidate_result," +
             " candidate_findings, baseline_findings, recorded_by, recorded_at)" +
             " values (?, ?, 'SECURITY', null, 'PASSED', '{}', '{}', ?, now())",
         UUID.randomUUID(),
@@ -105,12 +105,12 @@ class GateRunPersistenceIT {
         repository.insert(record(train))
         shouldThrow<DataAccessException> {
             dsl.execute(
-                "update controlplane.gate_run set candidate_result = 'FAILED' where train_version = ?",
+                "update control_plane.gate_run set candidate_result = 'FAILED' where train_version = ?",
                 train.value,
             )
         }.message.shouldNotBeNull() shouldContain "permission denied"
         shouldThrow<DataAccessException> {
-            dsl.execute("delete from controlplane.gate_run where train_version = ?", train.value)
+            dsl.execute("delete from control_plane.gate_run where train_version = ?", train.value)
         }.message.shouldNotBeNull() shouldContain "permission denied"
         repository.find(record(train).key).shouldNotBeNull()
     }
@@ -152,7 +152,7 @@ class GateRunPersistenceIT {
             environment: String?,
             result: String,
         ) = dsl.execute(
-            "insert into controlplane.gate_run (id, train_version, gate, environment, candidate_result," +
+            "insert into control_plane.gate_run (id, train_version, gate, environment, candidate_result," +
                 " candidate_findings, baseline_findings, recorded_by, recorded_at)" +
                 " values (?, ?, ?, ?, ?, '{}', '{}', 'rita', now())",
             UUID.randomUUID(),

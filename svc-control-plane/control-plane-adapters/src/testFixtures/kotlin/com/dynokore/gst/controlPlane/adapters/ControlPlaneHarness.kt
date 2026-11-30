@@ -15,16 +15,16 @@ import java.nio.file.Path
  */
 object ControlPlaneHarness {
     /**
-     * Provisioning installs the functions as controlplane_sys before the migration Job runs (INV-T-4156, TPL-12);
-     * the schema is owned by controlplane_migrate, so sys gets CREATE on it for this one statement group only.
+     * Provisioning installs the functions as control_plane_sys before the migration Job runs (INV-T-4156, TPL-12);
+     * the schema is owned by control_plane_migrate, so sys gets CREATE on it for this one statement group only.
      */
     fun bindingFunctions(): String =
         listOf(
-            "GRANT USAGE, CREATE ON SCHEMA controlplane TO controlplane_sys;",
-            "SET ROLE controlplane_sys;",
-            BindingKeyMigration.ddl("controlplane", "controlplane_sys", "controlplane_runtime"),
+            "GRANT USAGE, CREATE ON SCHEMA control_plane TO control_plane_sys;",
+            "SET ROLE control_plane_sys;",
+            BindingKeyMigration.ddl("control_plane", "control_plane_sys", "control_plane_runtime"),
             "RESET ROLE;",
-            "REVOKE CREATE ON SCHEMA controlplane FROM controlplane_sys;",
+            "REVOKE CREATE ON SCHEMA control_plane FROM control_plane_sys;",
         ).joinToString("\n")
 
     /**
@@ -35,8 +35,8 @@ object ControlPlaneHarness {
         DSL.using(
             PGSimpleDataSource().apply {
                 setUrl((PostgresDb.runtimeDataSource as PGSimpleDataSource).getUrl())
-                user = "controlplane_migrate"
-                password = "controlplane_migrate_pw"
+                user = "control_plane_migrate"
+                password = "control_plane_migrate_pw"
             },
             SQLDialect.POSTGRES,
         )

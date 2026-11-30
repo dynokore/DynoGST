@@ -80,7 +80,7 @@ class AccreditationReadHttpIT {
             .configure(
                 DefaultConfiguration().set(SQLDialect.POSTGRES),
                 TenancyTables.declared(
-                    mapOf(DSL.name("controlplane", "accreditation_record") to TableClass.PLATFORM_SCOPED),
+                    mapOf(DSL.name("control_plane", "accreditation_record") to TableClass.PLATFORM_SCOPED),
                 ),
                 tenants,
                 transactions,
@@ -129,7 +129,7 @@ class AccreditationReadHttpIT {
             IdempotencyStore(
                 TenantScope(tenants, transactions, transactions, "control-plane-svc"),
                 dsl,
-                "controlplane",
+                "control_plane",
             ),
         )
 
@@ -145,11 +145,11 @@ class AccreditationReadHttpIT {
     fun reset() {
         ControlPlaneHarness.ownerDsl().transaction { configuration ->
             val tx = DSL.using(configuration)
-            tx.execute("set local role controlplane_sys")
-            BindingKeyMigration.writeKeys(tx, "controlplane", BINDING_KEY)
+            tx.execute("set local role control_plane_sys")
+            BindingKeyMigration.writeKeys(tx, "control_plane", BINDING_KEY)
         }
         PostgresDb.adminConnection().use {
-            it.createStatement().use { s -> s.execute("truncate controlplane.accreditation_record") }
+            it.createStatement().use { s -> s.execute("truncate control_plane.accreditation_record") }
         }
         held.clear()
         asOperator()

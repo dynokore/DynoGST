@@ -84,12 +84,14 @@ class TenantScheduleIT {
         TenancyJooq
             .configure(
                 DefaultConfiguration().set(SQLDialect.POSTGRES),
-                TenancyTables.declared(TABLES.associate { DSL.name("controlplane", it) to TableClass.PLATFORM_SCOPED }),
+                TenancyTables.declared(
+                    TABLES.associate { DSL.name("control_plane", it) to TableClass.PLATFORM_SCOPED },
+                ),
                 tenants,
                 transactions,
             ).dsl()
     private val audit =
-        LocalAuditWriter(dsl, "controlplane", ControlPlaneEventCatalogue.SERVICE, "control-plane-svc-1", clock)
+        LocalAuditWriter(dsl, "control_plane", ControlPlaneEventCatalogue.SERVICE, "control-plane-svc-1", clock)
     private val runner = TransactionalOperationRunner(transactions, dsl, audit)
     private val schedules = TenantScheduleRepositoryJooq(dsl)
     private val seq =
@@ -141,7 +143,7 @@ class TenantScheduleIT {
         seq.set(0)
         PostgresDb.adminConnection().use {
             it.createStatement().use { s ->
-                s.execute("truncate controlplane.tenant_schedule, controlplane.audit_entry, controlplane.outbox")
+                s.execute("truncate control_plane.tenant_schedule, control_plane.audit_entry, control_plane.outbox")
             }
         }
     }
@@ -190,7 +192,7 @@ class TenantScheduleIT {
             c.createStatement().use { s ->
                 s
                     .executeQuery(
-                        "select actor, action, reason from controlplane.audit_entry order by recorded_at, id",
+                        "select actor, action, reason from control_plane.audit_entry order by recorded_at, id",
                     ).use { rs ->
                         val out = ArrayList<Triple<String, String, String?>>()
                         while (rs.next()) out += Triple(rs.getString(1), rs.getString(2), rs.getString(3))
@@ -386,7 +388,7 @@ class TenantScheduleIT {
     private fun rows() =
         PostgresDb.adminConnection().use { c ->
             c.createStatement().use { s ->
-                s.executeQuery("select count(*) from controlplane.tenant_schedule").use { rs ->
+                s.executeQuery("select count(*) from control_plane.tenant_schedule").use { rs ->
                     rs.next()
                     rs.getInt(1)
                 }
@@ -576,8 +578,8 @@ class TenantScheduleIT {
     init {
         ControlPlaneHarness.ownerDsl().transaction { configuration ->
             val tx = DSL.using(configuration)
-            tx.execute("set local role controlplane_sys")
-            BindingKeyMigration.writeKeys(tx, "controlplane", BINDING_KEY)
+            tx.execute("set local role control_plane_sys")
+            BindingKeyMigration.writeKeys(tx, "control_plane", BINDING_KEY)
         }
     }
 }

@@ -50,7 +50,7 @@ class RegistryPersistenceIT {
     private fun has(
         table: String,
         privilege: String,
-    ) = probe.fetchValue("select has_table_privilege(current_user, ?, ?)", "controlplane.$table", privilege) == true
+    ) = probe.fetchValue("select has_table_privilege(current_user, ?, ?)", "control_plane.$table", privilege) == true
 
     @Test
     fun `a draft round-trips with its authors and a signature records the signer`() {
@@ -87,7 +87,7 @@ class RegistryPersistenceIT {
             shouldThrow<Exception> {
                 probe.unbound {
                     fetchValue(
-                        "insert into controlplane.signing_record (pack_ref, signer, signing_key_ref, signed_at) " +
+                        "insert into control_plane.signing_record (pack_ref, signer, signing_key_ref, signed_at) " +
                             "values (?, 'pat', 'KEY', now())",
                         draft.ref.value,
                     )
@@ -103,7 +103,7 @@ class RegistryPersistenceIT {
             shouldThrow<Exception> {
                 probe.unbound {
                     fetchValue(
-                        "insert into controlplane.pack_staging_record " +
+                        "insert into control_plane.pack_staging_record " +
                             "(pack_ref, result, pack_content_hash, recorded_by) values (?, 'PASSED', ?, 'runtime')",
                         draft.ref.value,
                         hash.hex,
@@ -166,7 +166,7 @@ class RegistryPersistenceIT {
     fun `the function is owned by the sys role and is a definer function`() {
         probe.fetchValue(
             "select pg_get_userbyid(proowner) from pg_proc where proname = 'record_staging_result'",
-        ) shouldBe "controlplane_sys"
+        ) shouldBe "control_plane_sys"
         probe.fetchValue(
             "select count(*) from pg_proc where proname = 'record_staging_result' and prosecdef",
         ) shouldBe 1L

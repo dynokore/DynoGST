@@ -6,7 +6,7 @@ import com.dynokore.gst.controlPlane.adapters.persistence.QualificationRepositor
 import com.dynokore.gst.controlPlane.adapters.persistence.StagingEvidenceReaderJooq
 import com.dynokore.gst.controlPlane.adapters.persistence.SupportWindowRepositoryJooq
 import com.dynokore.gst.controlPlane.adapters.persistence.TrainRepositoryJooq
-import com.dynokore.gst.controlPlane.adapters.persistence.jooq.Controlplane
+import com.dynokore.gst.controlPlane.adapters.persistence.jooq.ControlPlane
 import com.dynokore.gst.controlPlane.application.commercial.ManagePlan
 import com.dynokore.gst.controlPlane.application.commercial.PlanRepository
 import com.dynokore.gst.controlPlane.application.commercial.QualificationRepository
@@ -45,7 +45,7 @@ class UseCases {
 
     /** The generated jOOQ schema, which service-runtime classifies at start-up (TableClasses.verify, INV-Q-4815). */
     @Bean
-    fun controlplaneSchema(): Schema = Controlplane.CONTROLPLANE
+    fun controlplaneSchema(): Schema = ControlPlane.CONTROL_PLANE
 
     @Bean
     fun packRepository(

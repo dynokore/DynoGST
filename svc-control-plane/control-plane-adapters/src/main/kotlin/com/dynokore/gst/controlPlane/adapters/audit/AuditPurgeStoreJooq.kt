@@ -17,7 +17,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * The purger port over `controlplane.purge_audit_entries` (INV-T-3984), through the jOOQ DSL. The envelope fields
+ * The purger port over `control_plane.purge_audit_entries` (INV-T-3984), through the jOOQ DSL. The envelope fields
  * of the purge's own entry are staged here by audit-log's [AuditStager]; the function checks them, sets actor,
  * tenant, action, scope, prior state and time itself, and writes the entry before the delete. It runs in the
  * command's transaction, bound to the platform tenant and the actor, so the function's `bound_actor()` is the caller.
@@ -68,7 +68,7 @@ class AuditPurgeStoreJooq(
     }
 
     private companion object {
-        const val SCHEMA = "controlplane"
+        const val SCHEMA = "control_plane"
         const val FUNCTION = "purge_audit_entries"
         const val ACTION = "purgeAuditEntries"
         const val SCOPE = "platform (control-plane-svc audit_entry)"

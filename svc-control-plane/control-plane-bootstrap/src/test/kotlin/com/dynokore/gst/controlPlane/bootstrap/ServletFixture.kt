@@ -27,13 +27,13 @@ object ServletFixture {
             .resourceLoader(DefaultResourceLoader(loader))
             .properties(
                 "spring.datasource.url=jdbc:postgresql://localhost:5432/controlplane",
-                "spring.datasource.username=controlplane_runtime",
+                "spring.datasource.username=control_plane_runtime",
                 "service-runtime.workload-identity.audience=control-plane-svc",
                 "gst.service=control-plane-svc",
                 "gst.instance-id=control-plane-svc-0",
                 "service-runtime.pool.profile=minimal",
-                "service-runtime.modules.schema=controlplane",
-                "service-runtime.idempotency.schema=controlplane",
+                "service-runtime.modules.schema=control_plane",
+                "service-runtime.idempotency.schema=control_plane",
                 "service-runtime.event-loops.enabled=false",
                 "spring.flyway.enabled=false",
                 "gst.bindings.secret-store.mount-root=$mountRoot",

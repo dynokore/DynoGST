@@ -1,8 +1,8 @@
 -- V202611081000__create_config_resolver.sql (INV-T-9238; INV-REQ-1239, INV-Q-8972 A, TPL-12)
--- Generated: config-resolver's ConfigSchema.ddl("controlplane", "controlplane_runtime", "controlplane_sys") of the BOM 0.175.0
+-- Generated: config-resolver's ConfigSchema.ddl("control_plane", "control_plane_runtime", "control_plane_sys") of the BOM 0.175.0
 -- train: the policy store behind the shared setPolicy for VP-45. GeneratedMigrationsTest fails when this file differs
 -- from what the pinned module generates. The binding functions are created before the migrations (TPL-12).
-create table controlplane.config_setting (
+create table control_plane.config_setting (
     seq bigint generated always as identity primary key,
     id uuid not null unique,
     tenant_id uuid not null,
@@ -23,12 +23,12 @@ create table controlplane.config_setting (
     check ((scope_level in ('TENANT', 'GROUP')) = (entity_id is null)),
     check ((source = 'PROFILE') = (profile_id is not null and profile_version is not null))
 );
-create index config_setting_lookup on controlplane.config_setting
+create index config_setting_lookup on control_plane.config_setting
     (tenant_id, vp_key, scope_level, scope_id, source, effective_from desc, seq desc);
-create unique index config_setting_relaxation_ref on controlplane.config_setting (tenant_id, relaxation_ref)
+create unique index config_setting_relaxation_ref on control_plane.config_setting (tenant_id, relaxation_ref)
     where relaxation_ref is not null;
-comment on column controlplane.config_setting.reason is 'class: content';
-create table controlplane.config_installation_setting (
+comment on column control_plane.config_setting.reason is 'class: content';
+create table control_plane.config_installation_setting (
     seq bigint generated always as identity primary key,
     id uuid not null unique,
     vp_key text not null check (vp_key ~ '^VP-[0-9]{2,3}$'),
@@ -39,11 +39,11 @@ create table controlplane.config_installation_setting (
     reason text not null check (reason !~ '^[\u0001-\u001F\u007F-\u009F \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*$'),
     recorded_at timestamptz not null
 );
-create index config_installation_setting_lookup on controlplane.config_installation_setting
+create index config_installation_setting_lookup on control_plane.config_installation_setting
     (vp_key, effective_from desc, seq desc);
-comment on column controlplane.config_installation_setting.reason is 'class: content';
-comment on table controlplane.config_installation_setting is 'platform-scoped: no tenant data';
-create table controlplane.config_resolved_value (
+comment on column control_plane.config_installation_setting.reason is 'class: content';
+comment on table control_plane.config_installation_setting is 'platform-scoped: no tenant data';
+create table control_plane.config_resolved_value (
     id uuid primary key,
     tenant_id uuid not null,
     entity_id text,
@@ -68,7 +68,7 @@ create table controlplane.config_resolved_value (
     check ((source = 'DEFAULT') = (source_setting_id is null)),
     check ((source = 'PROFILE') = (profile_id is not null and profile_version is not null))
 );
-create table controlplane.config_relaxation_acknowledgement (
+create table control_plane.config_relaxation_acknowledgement (
     seq bigint generated always as identity primary key,
     id uuid not null unique,
     relaxation_id uuid not null,
@@ -88,48 +88,48 @@ create table controlplane.config_relaxation_acknowledgement (
     unique (tenant_id, relaxation_id, principal),
     check ((scope_level in ('TENANT', 'GROUP')) = (entity_id is null))
 );
-create index config_relaxation_acknowledgement_scope on controlplane.config_relaxation_acknowledgement
+create index config_relaxation_acknowledgement_scope on control_plane.config_relaxation_acknowledgement
     (tenant_id, vp_key, scope_level, scope_id);
-comment on column controlplane.config_relaxation_acknowledgement.principal is 'class: personal';
-comment on column controlplane.config_relaxation_acknowledgement.reason is 'class: content';
-ALTER TABLE controlplane.config_setting ENABLE ROW LEVEL SECURITY;
-ALTER TABLE controlplane.config_setting FORCE ROW LEVEL SECURITY;
-CREATE POLICY config_setting_tenant_isolation ON controlplane.config_setting
-    USING      (tenant_id = (select controlplane.bound_tenant()))
-    WITH CHECK (tenant_id = (select controlplane.bound_tenant()));
-ALTER TABLE controlplane.config_resolved_value ENABLE ROW LEVEL SECURITY;
-ALTER TABLE controlplane.config_resolved_value FORCE ROW LEVEL SECURITY;
-CREATE POLICY config_resolved_value_tenant_isolation ON controlplane.config_resolved_value
-    USING      (tenant_id = (select controlplane.bound_tenant()))
-    WITH CHECK (tenant_id = (select controlplane.bound_tenant()));
-ALTER TABLE controlplane.config_relaxation_acknowledgement ENABLE ROW LEVEL SECURITY;
-ALTER TABLE controlplane.config_relaxation_acknowledgement FORCE ROW LEVEL SECURITY;
-CREATE POLICY config_relaxation_acknowledgement_tenant_isolation ON controlplane.config_relaxation_acknowledgement
-    USING      (tenant_id = (select controlplane.bound_tenant()))
-    WITH CHECK (tenant_id = (select controlplane.bound_tenant()));
-grant usage on schema controlplane to controlplane_runtime, controlplane_sys;
-grant select, insert on controlplane.config_setting, controlplane.config_resolved_value, controlplane.config_relaxation_acknowledgement to controlplane_runtime;
-grant select on controlplane.config_installation_setting to controlplane_runtime;
-grant insert on controlplane.config_installation_setting to controlplane_sys;
-grant select (tenant_id, subject_type, subject_ref) on controlplane.config_resolved_value to controlplane_sys;
-grant select (tenant_id) on controlplane.config_relaxation_acknowledgement to controlplane_sys;
+comment on column control_plane.config_relaxation_acknowledgement.principal is 'class: personal';
+comment on column control_plane.config_relaxation_acknowledgement.reason is 'class: content';
+ALTER TABLE control_plane.config_setting ENABLE ROW LEVEL SECURITY;
+ALTER TABLE control_plane.config_setting FORCE ROW LEVEL SECURITY;
+CREATE POLICY config_setting_tenant_isolation ON control_plane.config_setting
+    USING      (tenant_id = (select control_plane.bound_tenant()))
+    WITH CHECK (tenant_id = (select control_plane.bound_tenant()));
+ALTER TABLE control_plane.config_resolved_value ENABLE ROW LEVEL SECURITY;
+ALTER TABLE control_plane.config_resolved_value FORCE ROW LEVEL SECURITY;
+CREATE POLICY config_resolved_value_tenant_isolation ON control_plane.config_resolved_value
+    USING      (tenant_id = (select control_plane.bound_tenant()))
+    WITH CHECK (tenant_id = (select control_plane.bound_tenant()));
+ALTER TABLE control_plane.config_relaxation_acknowledgement ENABLE ROW LEVEL SECURITY;
+ALTER TABLE control_plane.config_relaxation_acknowledgement FORCE ROW LEVEL SECURITY;
+CREATE POLICY config_relaxation_acknowledgement_tenant_isolation ON control_plane.config_relaxation_acknowledgement
+    USING      (tenant_id = (select control_plane.bound_tenant()))
+    WITH CHECK (tenant_id = (select control_plane.bound_tenant()));
+grant usage on schema control_plane to control_plane_runtime, control_plane_sys;
+grant select, insert on control_plane.config_setting, control_plane.config_resolved_value, control_plane.config_relaxation_acknowledgement to control_plane_runtime;
+grant select on control_plane.config_installation_setting to control_plane_runtime;
+grant insert on control_plane.config_installation_setting to control_plane_sys;
+grant select (tenant_id, subject_type, subject_ref) on control_plane.config_resolved_value to control_plane_sys;
+grant select (tenant_id) on control_plane.config_relaxation_acknowledgement to control_plane_sys;
 grant select (tenant_id, vp_key, scope_level, scope_id, source, option_keys, option_values, effective_from, seq)
-    on controlplane.config_setting to controlplane_sys;
-create policy config_setting_sys_select on controlplane.config_setting for select to controlplane_sys using (true);
-grant delete on controlplane.config_setting, controlplane.config_resolved_value, controlplane.config_relaxation_acknowledgement to controlplane_sys;
-create function controlplane.config_installation_mode() returns text
-language sql immutable set search_path = pg_catalog, controlplane, pg_temp as $$ select 'OUTBOX' $$;
-grant create on schema controlplane to controlplane_sys;
-alter function controlplane.config_installation_mode() owner to controlplane_sys;
-revoke all on function controlplane.config_installation_mode() from public;
-revoke create on schema controlplane from controlplane_sys;
-create function controlplane.write_installation_setting(p_vp_key text, p_option_keys text[], p_option_values jsonb,
+    on control_plane.config_setting to control_plane_sys;
+create policy config_setting_sys_select on control_plane.config_setting for select to control_plane_sys using (true);
+grant delete on control_plane.config_setting, control_plane.config_resolved_value, control_plane.config_relaxation_acknowledgement to control_plane_sys;
+create function control_plane.config_installation_mode() returns text
+language sql immutable set search_path = pg_catalog, control_plane, pg_temp as $$ select 'OUTBOX' $$;
+grant create on schema control_plane to control_plane_sys;
+alter function control_plane.config_installation_mode() owner to control_plane_sys;
+revoke all on function control_plane.config_installation_mode() from public;
+revoke create on schema control_plane from control_plane_sys;
+create function control_plane.write_installation_setting(p_vp_key text, p_option_keys text[], p_option_values jsonb,
     p_effective_from date, p_reason text, p_audit jsonb, p_policy_changed jsonb)
     returns table (setting_id uuid, stored_at timestamptz)
-language plpgsql security definer set search_path = pg_catalog, controlplane, pg_temp as $$
+language plpgsql security definer set search_path = pg_catalog, control_plane, pg_temp as $$
 declare
-    v_actor text := (select controlplane.bound_actor());
-    v_mode constant text := controlplane.config_installation_mode();
+    v_actor text := (select control_plane.bound_actor());
+    v_mode constant text := control_plane.config_installation_mode();
     v_subject text;
     v_value jsonb;
     v_row record;
@@ -140,7 +140,7 @@ begin
     if v_actor is null or v_actor ~ '^[\u0001-\u001F\u007F-\u009F \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*$|[\u0001-\u001F\u007F-\u009F]' then
         raise exception 'the bound actor is not set: an installation value records its actor' using errcode = '42501';
     end if;
-    if (select controlplane.bound_tenant()) is distinct from 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid then
+    if (select control_plane.bound_tenant()) is distinct from 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid then
         raise exception 'an installation value is written under the platform tenant only' using errcode = '42501';
     end if;
     if p_vp_key is null or p_option_keys is null or p_effective_from is null or p_reason is null
@@ -266,18 +266,18 @@ begin
     end if;
 
     v_now := clock_timestamp();
-    insert into controlplane.config_installation_setting
+    insert into control_plane.config_installation_setting
         (id, vp_key, option_keys, option_values, effective_from, set_by, reason, recorded_at)
     values (v_id, p_vp_key, p_option_keys, p_option_values, p_effective_from, v_actor, p_reason, v_now);
     if v_mode = 'OUTBOX' then
-        insert into controlplane.outbox
+        insert into control_plane.outbox
             (id, topic, type, source, subject, event_time, tenant_id, entity_ref, doc_uuid, transaction_date,
              docsequence, instance_id, correlation_id, causation_id, data)
         values (p_audit ->> 'id', 'gst.platform.audit-entry-recorded.v1', p_audit ->> 'type', p_audit ->> 'source',
             p_audit ->> 'subject', v_now, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff', null, null, null,
             p_audit ->> 'instance_id', p_audit ->> 'correlation_id', p_audit ->> 'causation_id',
             p_audit -> 'data');
-        insert into controlplane.outbox
+        insert into control_plane.outbox
             (id, topic, type, source, subject, event_time, tenant_id, entity_ref, doc_uuid, transaction_date,
              docsequence, instance_id, correlation_id, causation_id, data)
         values (p_policy_changed ->> 'id', 'gst.platform.policy-changed.v1', p_policy_changed ->> 'type',
@@ -286,7 +286,7 @@ begin
             p_policy_changed ->> 'correlation_id', p_policy_changed ->> 'causation_id',
             p_policy_changed -> 'data');
     else
-        insert into controlplane.audit_entry
+        insert into control_plane.audit_entry
             (id, tenant_id, entity_ref, recorded_at, source, subject, doc_uuid, transaction_date,
              instance_id, correlation_id, causation_id, actor, action, scope, reason, prior_state)
         values ((p_audit ->> 'id')::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff', v_now, p_audit ->> 'source',
@@ -297,16 +297,16 @@ begin
     return query select v_id, v_now;
 end
 $$;
-grant create on schema controlplane to controlplane_sys;
-alter function controlplane.write_installation_setting(text, text[], jsonb, date, text, jsonb, jsonb) owner to controlplane_sys;
-revoke all on function controlplane.write_installation_setting(text, text[], jsonb, date, text, jsonb, jsonb) from public;
-grant execute on function controlplane.write_installation_setting(text, text[], jsonb, date, text, jsonb, jsonb) to controlplane_runtime;
-revoke create on schema controlplane from controlplane_sys;
-create function controlplane.config_purge_subject(p_subject_type text, p_subject_ref text) returns bigint
-language plpgsql security definer set search_path = pg_catalog, controlplane, pg_temp as $$
+grant create on schema control_plane to control_plane_sys;
+alter function control_plane.write_installation_setting(text, text[], jsonb, date, text, jsonb, jsonb) owner to control_plane_sys;
+revoke all on function control_plane.write_installation_setting(text, text[], jsonb, date, text, jsonb, jsonb) from public;
+grant execute on function control_plane.write_installation_setting(text, text[], jsonb, date, text, jsonb, jsonb) to control_plane_runtime;
+revoke create on schema control_plane from control_plane_sys;
+create function control_plane.config_purge_subject(p_subject_type text, p_subject_ref text) returns bigint
+language plpgsql security definer set search_path = pg_catalog, control_plane, pg_temp as $$
 declare
-    v_actor text := (select controlplane.bound_actor());
-    v_tenant uuid := (select controlplane.bound_tenant());
+    v_actor text := (select control_plane.bound_actor());
+    v_tenant uuid := (select control_plane.bound_tenant());
     v_deleted bigint;
 begin
     if v_actor is null or v_actor ~ '^[\u0001-\u001F\u007F-\u009F \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*$|[\u0001-\u001F\u007F-\u009F]' then
@@ -318,23 +318,23 @@ begin
     if p_subject_type is null or p_subject_ref is null then
         raise exception 'the subject is required' using errcode = '22023';
     end if;
-    delete from controlplane.config_resolved_value
+    delete from control_plane.config_resolved_value
     where tenant_id = v_tenant and subject_type = p_subject_type and subject_ref = p_subject_ref;
     get diagnostics v_deleted = row_count;
     return v_deleted;
 end
 $$;
-grant create on schema controlplane to controlplane_sys;
-alter function controlplane.config_purge_subject(text, text) owner to controlplane_sys;
-revoke all on function controlplane.config_purge_subject(text, text) from public;
-grant execute on function controlplane.config_purge_subject(text, text) to controlplane_runtime;
-revoke create on schema controlplane from controlplane_sys;
-create function controlplane.config_purge_tenant(p_tenant uuid)
+grant create on schema control_plane to control_plane_sys;
+alter function control_plane.config_purge_subject(text, text) owner to control_plane_sys;
+revoke all on function control_plane.config_purge_subject(text, text) from public;
+grant execute on function control_plane.config_purge_subject(text, text) to control_plane_runtime;
+revoke create on schema control_plane from control_plane_sys;
+create function control_plane.config_purge_tenant(p_tenant uuid)
     returns table (resolved_values bigint, settings bigint, relaxation_acknowledgements bigint)
-language plpgsql security definer set search_path = pg_catalog, controlplane, pg_temp as $$
+language plpgsql security definer set search_path = pg_catalog, control_plane, pg_temp as $$
 declare
-    v_actor text := (select controlplane.bound_actor());
-    v_tenant uuid := (select controlplane.bound_tenant());
+    v_actor text := (select control_plane.bound_actor());
+    v_tenant uuid := (select control_plane.bound_tenant());
     v_resolved bigint;
     v_settings bigint;
     v_acknowledgements bigint;
@@ -345,24 +345,24 @@ begin
     if v_tenant is null or v_tenant = 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid or p_tenant is distinct from v_tenant then
         raise exception 'a tenant is purged only in its own transaction' using errcode = '42501';
     end if;
-    delete from controlplane.config_resolved_value where tenant_id = v_tenant;
+    delete from control_plane.config_resolved_value where tenant_id = v_tenant;
     get diagnostics v_resolved = row_count;
-    delete from controlplane.config_setting where tenant_id = v_tenant;
+    delete from control_plane.config_setting where tenant_id = v_tenant;
     get diagnostics v_settings = row_count;
-    delete from controlplane.config_relaxation_acknowledgement where tenant_id = v_tenant;
+    delete from control_plane.config_relaxation_acknowledgement where tenant_id = v_tenant;
     get diagnostics v_acknowledgements = row_count;
     return query select v_resolved, v_settings, v_acknowledgements;
 end
 $$;
-grant create on schema controlplane to controlplane_sys;
-alter function controlplane.config_purge_tenant(uuid) owner to controlplane_sys;
-revoke all on function controlplane.config_purge_tenant(uuid) from public;
-grant execute on function controlplane.config_purge_tenant(uuid) to controlplane_runtime;
-revoke create on schema controlplane from controlplane_sys;
-create function controlplane.config_option_value_maximum(p_vp_key text, p_option_key text) returns numeric
-language plpgsql stable security definer set search_path = pg_catalog, controlplane, pg_temp as $$
+grant create on schema control_plane to control_plane_sys;
+alter function control_plane.config_purge_tenant(uuid) owner to control_plane_sys;
+revoke all on function control_plane.config_purge_tenant(uuid) from public;
+grant execute on function control_plane.config_purge_tenant(uuid) to control_plane_runtime;
+revoke create on schema control_plane from control_plane_sys;
+create function control_plane.config_option_value_maximum(p_vp_key text, p_option_key text) returns numeric
+language plpgsql stable security definer set search_path = pg_catalog, control_plane, pg_temp as $$
 declare
-    v_tenant uuid := (select controlplane.bound_tenant());
+    v_tenant uuid := (select control_plane.bound_tenant());
 begin
     if v_tenant is distinct from 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid then
         raise exception 'the installation-wide maximum is read in a platform transaction'
@@ -379,7 +379,7 @@ begin
             select tenant_id, scope_level, scope_id, source, option_keys, option_values, effective_from, seq,
                 bool_or(source = 'OVERRIDE') over (partition by tenant_id, scope_level, scope_id)
                     as has_override
-            from controlplane.config_setting
+            from control_plane.config_setting
             where vp_key = p_vp_key
         ), chosen as (
             select * from scoped where source = 'OVERRIDE' or not has_override
@@ -410,8 +410,8 @@ begin
     );
 end
 $$;
-grant create on schema controlplane to controlplane_sys;
-alter function controlplane.config_option_value_maximum(text, text) owner to controlplane_sys;
-revoke all on function controlplane.config_option_value_maximum(text, text) from public;
-grant execute on function controlplane.config_option_value_maximum(text, text) to controlplane_runtime;
-revoke create on schema controlplane from controlplane_sys;
+grant create on schema control_plane to control_plane_sys;
+alter function control_plane.config_option_value_maximum(text, text) owner to control_plane_sys;
+revoke all on function control_plane.config_option_value_maximum(text, text) from public;
+grant execute on function control_plane.config_option_value_maximum(text, text) to control_plane_runtime;
+revoke create on schema control_plane from control_plane_sys;

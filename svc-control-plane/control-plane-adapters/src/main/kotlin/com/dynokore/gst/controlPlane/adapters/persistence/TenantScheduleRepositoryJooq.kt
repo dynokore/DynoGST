@@ -13,7 +13,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
-/** Tenant schedules in the `controlplane` schema through jOOQ (TPL-11), in the open transaction of the step. */
+/** Tenant schedules in the `control_plane` schema through jOOQ (TPL-11), in the open transaction of the step. */
 class TenantScheduleRepositoryJooq(
     private val dsl: DSLContext,
 ) : TenantScheduleRepository {

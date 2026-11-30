@@ -33,7 +33,7 @@ class ProvisioningPersistenceIT {
     private fun has(
         table: String,
         privilege: String,
-    ) = probe.fetchValue("select has_table_privilege(current_user, ?, ?)", "controlplane.$table", privilege) == true
+    ) = probe.fetchValue("select has_table_privilege(current_user, ?, ?)", "control_plane.$table", privilege) == true
 
     private fun record(
         contract: String = "CTR-${UUID.randomUUID().toString().take(8)}",
@@ -65,8 +65,8 @@ class ProvisioningPersistenceIT {
         statement shouldBe "Tenant data is stored and processed in Singapore."
         regions.statement(RegionKey("sg")) shouldBe null
         listOf("amazon", "google", "microsoft", "aws", "azure").forEach { statement shouldNotContainIgnoringCase it }
-        dsl.fetchValue("select display_name from controlplane.region where region_key = 'SG'") shouldBe "Singapore"
-        dsl.fetchValue("select count(*) from controlplane.region") shouldBe 1
+        dsl.fetchValue("select display_name from control_plane.region where region_key = 'SG'") shouldBe "Singapore"
+        dsl.fetchValue("select count(*) from control_plane.region") shouldBe 1
     }
 
     @Test
@@ -74,7 +74,7 @@ class ProvisioningPersistenceIT {
         listOf("region", "region_statement", "tenant_provisioning_request", "licence").forEach { table ->
             dsl.fetchValue(
                 "select obj_description(?::regclass, 'pg_class')",
-                "controlplane.$table",
+                "control_plane.$table",
             ) shouldBe "platform-scoped: no tenant data"
         }
         listOf("region", "region_statement").forEach { table ->
@@ -84,12 +84,12 @@ class ProvisioningPersistenceIT {
             has(table, "DELETE") shouldBe false
         }
         listOf(
-            "insert into controlplane.region (region_key, display_name) values ('XX', 'Xland')",
-            "update controlplane.region set display_name = 'Sg' where region_key = 'SG'",
-            "delete from controlplane.region where region_key = 'SG'",
-            "insert into controlplane.region_statement (region_key, statement) values ('SG', 'x')",
-            "update controlplane.region_statement set statement = 'x'",
-            "delete from controlplane.region_statement",
+            "insert into control_plane.region (region_key, display_name) values ('XX', 'Xland')",
+            "update control_plane.region set display_name = 'Sg' where region_key = 'SG'",
+            "delete from control_plane.region where region_key = 'SG'",
+            "insert into control_plane.region_statement (region_key, statement) values ('SG', 'x')",
+            "update control_plane.region_statement set statement = 'x'",
+            "delete from control_plane.region_statement",
         ).forEach { statement -> shouldThrow<Exception> { dsl.execute(statement) } }
     }
 
@@ -115,7 +115,7 @@ class ProvisioningPersistenceIT {
             RegionKey("SG")
         shouldThrow<Exception> {
             dsl.execute(
-                "update controlplane.tenant_provisioning_request set data_region = 'XX' where contract_reference = ?",
+                "update control_plane.tenant_provisioning_request set data_region = 'XX' where contract_reference = ?",
                 saved.provisioning.contractReference.value,
             )
         }
@@ -140,7 +140,7 @@ class ProvisioningPersistenceIT {
         listOf("TENANT_ALREADY_HAS_ADMINISTRATORS", "invited", "INVITED ", "", "REFUSED").forEach { value ->
             shouldThrow<Exception> {
                 dsl.execute(
-                    "update controlplane.tenant_provisioning_request set first_administrator_outcome = ? " +
+                    "update control_plane.tenant_provisioning_request set first_administrator_outcome = ? " +
                         "where contract_reference = ?",
                     value,
                     saved.provisioning.contractReference.value,

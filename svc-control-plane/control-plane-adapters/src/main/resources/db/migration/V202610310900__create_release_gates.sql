@@ -4,7 +4,7 @@
 -- published train and a recorded window are final (a later train supersedes, never unpublishes). The release record of
 -- a pack version is the one row the runtime login may also update: the staging run joins the corpus run at publication.
 
-CREATE TABLE controlplane.release_train (
+CREATE TABLE control_plane.release_train (
     train_version         text        PRIMARY KEY CHECK (length(train_version) BETWEEN 1 AND 32),
     kind                  text        NOT NULL CHECK (kind IN ('TRAIN', 'PATCH')),
     exposure_reducing     boolean     NOT NULL,
@@ -16,24 +16,24 @@ CREATE TABLE controlplane.release_train (
     task_ref              text        CHECK (length(task_ref) BETWEEN 1 AND 128),
     recorded_at           timestamptz NOT NULL
 );
-COMMENT ON TABLE controlplane.release_train IS 'platform-scoped: no tenant data';
+COMMENT ON TABLE control_plane.release_train IS 'platform-scoped: no tenant data';
 
-CREATE TABLE controlplane.support_window (
+CREATE TABLE control_plane.support_window (
     window_version text        PRIMARY KEY CHECK (length(window_version) BETWEEN 1 AND 16),
     train_versions text[]      NOT NULL CHECK (cardinality(train_versions) <= 20),
     recorded_at    timestamptz NOT NULL
 );
-COMMENT ON TABLE controlplane.support_window IS 'platform-scoped: no tenant data';
+COMMENT ON TABLE control_plane.support_window IS 'platform-scoped: no tenant data';
 
-CREATE TABLE controlplane.pack_release_record (
-    pack_ref           text        PRIMARY KEY REFERENCES controlplane.pack_version (pack_ref),
+CREATE TABLE control_plane.pack_release_record (
+    pack_ref           text        PRIMARY KEY REFERENCES control_plane.pack_version (pack_ref),
     exposure_reducing  boolean     NOT NULL,
     runs               text        NOT NULL CHECK (runs::jsonb IS NOT NULL),
     classified_by      text        NOT NULL CHECK (length(classified_by) BETWEEN 1 AND 64),
     recorded_at        timestamptz NOT NULL
 );
-COMMENT ON TABLE controlplane.pack_release_record IS 'platform-scoped: no tenant data';
+COMMENT ON TABLE control_plane.pack_release_record IS 'platform-scoped: no tenant data';
 
-GRANT SELECT, INSERT ON controlplane.release_train TO controlplane_runtime;
-GRANT SELECT, INSERT ON controlplane.support_window TO controlplane_runtime;
-GRANT SELECT, INSERT, UPDATE ON controlplane.pack_release_record TO controlplane_runtime;
+GRANT SELECT, INSERT ON control_plane.release_train TO control_plane_runtime;
+GRANT SELECT, INSERT ON control_plane.support_window TO control_plane_runtime;
+GRANT SELECT, INSERT, UPDATE ON control_plane.pack_release_record TO control_plane_runtime;

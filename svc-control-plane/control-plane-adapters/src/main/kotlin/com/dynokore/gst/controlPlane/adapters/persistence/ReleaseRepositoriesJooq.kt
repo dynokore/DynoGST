@@ -68,7 +68,7 @@ internal object RunsJson {
         }
 }
 
-/** Release trains in the `controlplane` schema through jOOQ (TPL-11). */
+/** Release trains in the `control_plane` schema through jOOQ (TPL-11). */
 class TrainRepositoryJooq(
     private val dsl: DSLContext,
     private val firstDelay: Duration,

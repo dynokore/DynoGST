@@ -34,7 +34,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * The audited purge of `controlplane.audit_entry` as the runtime login (INV-AC-3823): the function
+ * The audited purge of `control_plane.audit_entry` as the runtime login (INV-AC-3823): the function
  * `purge_audit_entries` is the only way to delete, it writes the purge's own entry first, and the application floor
  * source answers undeterminable until evidence-svc serves the figure.
  */
@@ -45,7 +45,7 @@ class AuditPurgeIT {
         TransactionRunnerImpl(TenantAwareDataSource(PostgresDb.runtimeDataSource), tenants, null, BINDING_KEY)
     private val dsl: DSLContext = TenancyJooq.dslContext(emptyMap(), tenants, runner)
     private val stager: AuditStager =
-        LocalAuditWriter(dsl, "controlplane", "control-plane-svc", "control-plane-svc-1", clock)
+        LocalAuditWriter(dsl, "control_plane", "control-plane-svc", "control-plane-svc-1", clock)
     private val store = AuditPurgeStoreJooq(dsl, stager)
     private val context = RequestContext("corr-purge", "cmd-purge")
 
@@ -53,10 +53,10 @@ class AuditPurgeIT {
     fun reset() {
         ControlPlaneHarness.ownerDsl().transaction { configuration ->
             val tx = DSL.using(configuration)
-            tx.execute("set local role controlplane_sys")
-            BindingKeyMigration.writeKeys(tx, "controlplane", BINDING_KEY)
+            tx.execute("set local role control_plane_sys")
+            BindingKeyMigration.writeKeys(tx, "control_plane", BINDING_KEY)
         }
-        admin("truncate controlplane.audit_entry")
+        admin("truncate control_plane.audit_entry")
     }
 
     private fun admin(sql: String) {
@@ -77,7 +77,8 @@ class AuditPurgeIT {
         recordedAt: Instant,
         id: UUID = UUID.randomUUID(),
     ) = admin(
-        "insert into controlplane.audit_entry (id, tenant_id, entity_ref, recorded_at, source, subject, instance_id, " +
+        "insert into control_plane.audit_entry (id, tenant_id, entity_ref, recorded_at, source, subject, " +
+            "instance_id, " +
             "correlation_id, causation_id, actor, action, scope) values ('$id', '$PLATFORM', 'e', " +
             "'${recordedAt.atOffset(ZoneOffset.UTC)}', '/gst/control-plane-svc', 's', 'i', 'c', 'c', 'operator-1', " +
             "'grantRole', 'x')",
@@ -85,7 +86,7 @@ class AuditPurgeIT {
 
     private fun daysAgo(days: Long): Instant = Instant.now().minus(days, ChronoUnit.DAYS)
 
-    private fun count() = adminCount("select count(*) from controlplane.audit_entry")
+    private fun count() = adminCount("select count(*) from control_plane.audit_entry")
 
     private fun <T> asOperator(block: () -> T): T = tenants.bindPlatform(ACTOR) { runner.inTransaction(block) }
 
@@ -98,7 +99,7 @@ class AuditPurgeIT {
         actor
             .select(
                 DSL.function(
-                    DSL.name("controlplane", "purge_audit_entries"),
+                    DSL.name("control_plane", "purge_audit_entries"),
                     Long::class.java,
                     DSL.`val`(cutOff.atOffset(ZoneOffset.UTC)),
                     DSL.`val`(REASON),
@@ -126,14 +127,14 @@ class AuditPurgeIT {
     fun `INV-AC-3823 the runtime login cannot DELETE from audit_entry directly`() {
         seed(daysAgo(YEARS_7))
         PostgresDb.probe.fetchValue(
-            "select has_table_privilege(current_user, 'controlplane.audit_entry', 'DELETE')",
+            "select has_table_privilege(current_user, 'control_plane.audit_entry', 'DELETE')",
         ) shouldBe false
         PostgresDb.probe.fetchValue(
-            "select has_table_privilege(current_user, 'controlplane.audit_entry', 'SELECT')",
+            "select has_table_privilege(current_user, 'control_plane.audit_entry', 'SELECT')",
         ) shouldBe true
         val failure =
             shouldThrow<DataAccessException> {
-                unboundDsl().execute("delete from controlplane.audit_entry")
+                unboundDsl().execute("delete from control_plane.audit_entry")
             }
         failure.sqlState() shouldBe "42501"
         count() shouldBe 1
@@ -160,17 +161,17 @@ class AuditPurgeIT {
         result.deletedCount shouldBe 2
         count() shouldBe 2
         adminCount(
-            "select count(*) from controlplane.audit_entry where recorded_at < now() - interval '5 years'",
+            "select count(*) from control_plane.audit_entry where recorded_at < now() - interval '5 years'",
         ) shouldBe
             0
         adminCount(
-            "select count(*) from controlplane.audit_entry where id = '${result.auditEntryId}' and actor = '$ACTOR' " +
+            "select count(*) from control_plane.audit_entry where id = '${result.auditEntryId}' and actor = '$ACTOR' " +
                 "and action = 'purgeAuditEntries' and reason = '$REASON' and tenant_id = '$PLATFORM' " +
                 "and (prior_state->>'rowCount')::int = 2 and correlation_id = 'corr-purge' " +
                 "and causation_id = 'cmd-purge'",
         ) shouldBe 1
         adminCount(
-            "select count(*) from controlplane.audit_entry where actor in ('platform.engineer', 'tenant.admin')",
+            "select count(*) from control_plane.audit_entry where actor in ('platform.engineer', 'tenant.admin')",
         ) shouldBe
             0
     }
@@ -195,11 +196,11 @@ class AuditPurgeIT {
     @Test
     fun `INV-AC-3823 an own entry that cannot be written deletes nothing`() {
         seed(daysAgo(YEARS_7))
-        admin("revoke insert on controlplane.audit_entry from controlplane_sys")
+        admin("revoke insert on control_plane.audit_entry from control_plane_sys")
         try {
             shouldThrow<DataAccessException> { asOperator { rawPurge(daysAgo(YEARS_6)) } }
         } finally {
-            admin("grant insert on controlplane.audit_entry to controlplane_sys")
+            admin("grant insert on control_plane.audit_entry to control_plane_sys")
         }
         count() shouldBe 1
     }
@@ -213,14 +214,14 @@ class AuditPurgeIT {
         val first = asOperator { store.purge(ACTOR, cutOff, REASON, context) }
         first.deletedCount shouldBe 1
         adminCount(
-            "select count(*) from controlplane.audit_entry where id = '${first.auditEntryId}' " +
+            "select count(*) from control_plane.audit_entry where id = '${first.auditEntryId}' " +
                 "and action = 'purgeAuditEntries' and recorded_at > '${cutOff.atOffset(ZoneOffset.UTC)}'",
         ) shouldBe 1
         val second = asOperator { store.purge(ACTOR, cutOff, REASON, context) }
         second.deletedCount shouldBe 0
         second.auditEntryId shouldNotBe first.auditEntryId
-        adminCount("select count(*) from controlplane.audit_entry where id = '${first.auditEntryId}'") shouldBe 1
-        adminCount("select count(*) from controlplane.audit_entry where id = '${second.auditEntryId}'") shouldBe 1
+        adminCount("select count(*) from control_plane.audit_entry where id = '${first.auditEntryId}'") shouldBe 1
+        adminCount("select count(*) from control_plane.audit_entry where id = '${second.auditEntryId}'") shouldBe 1
     }
 
     @Test
@@ -235,14 +236,14 @@ class AuditPurgeIT {
         count() shouldBe 3
         val first = asOperator { store.purge(ACTOR, cutOff, REASON, context) }
         first.deletedCount shouldBe 1
-        adminCount("select count(*) from controlplane.audit_entry where id = '$r0'") shouldBe 0
-        adminCount("select count(*) from controlplane.audit_entry where id in ('$r1', '$r2')") shouldBe 2
+        adminCount("select count(*) from control_plane.audit_entry where id = '$r0'") shouldBe 0
+        adminCount("select count(*) from control_plane.audit_entry where id in ('$r1', '$r2')") shouldBe 2
         adminCount(
-            "select count(*) from controlplane.audit_entry where id = '${first.auditEntryId}' " +
+            "select count(*) from control_plane.audit_entry where id = '${first.auditEntryId}' " +
                 "and (prior_state->>'rowCount')::int = ${first.deletedCount}",
         ) shouldBe 1
         asOperator { store.purge(ACTOR, cutOff, REASON, context) }.deletedCount shouldBe 0
-        adminCount("select count(*) from controlplane.audit_entry where id = '$r1'") shouldBe 1
+        adminCount("select count(*) from control_plane.audit_entry where id = '$r1'") shouldBe 1
     }
 
     private fun unboundDsl(): DSLContext = DSL.using(PostgresDb.runtimeDataSource, org.jooq.SQLDialect.POSTGRES)

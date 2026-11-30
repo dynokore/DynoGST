@@ -13,7 +13,7 @@
 
 ## Owns
 
-Authoring workspace; signing key references; release history; plans and entitlement definitions; licences; tenant provisioning requests; received health telemetry; its own audit entries and job records, written through audit-log into the controlplane schema
+Authoring workspace; signing key references; release history; plans and entitlement definitions; licences; tenant provisioning requests; received health telemetry; its own audit entries and job records, written through audit-log into the control_plane schema
 
 ## Provides
 

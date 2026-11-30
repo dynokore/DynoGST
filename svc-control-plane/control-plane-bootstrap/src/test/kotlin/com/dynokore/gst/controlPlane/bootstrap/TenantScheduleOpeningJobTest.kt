@@ -165,7 +165,7 @@ class TenantScheduleOpeningJobTest {
             val runtime =
                 JobRuntime(
                     SERVICE,
-                    "controlplane",
+                    "control_plane",
                     context.getBean(TenantScope::class.java),
                     DSL.using(SQLDialect.POSTGRES),
                     context.getBean(OutboxWriter::class.java),

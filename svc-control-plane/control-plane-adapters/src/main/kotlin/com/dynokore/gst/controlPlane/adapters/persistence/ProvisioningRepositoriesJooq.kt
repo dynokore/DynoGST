@@ -24,7 +24,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
-/** The region list and its statements in the `controlplane` schema through jOOQ (TPL-11); read only. */
+/** The region list and its statements in the `control_plane` schema through jOOQ (TPL-11); read only. */
 class RegionListJooq(
     private val dsl: DSLContext,
 ) : RegionList {

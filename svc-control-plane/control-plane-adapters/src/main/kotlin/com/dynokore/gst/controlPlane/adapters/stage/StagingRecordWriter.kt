@@ -32,7 +32,7 @@ class StagingRecordWriter(
         // The Name form of DSL.function: no generated routine class is used (INV-Q-7457).
         val call =
             DSL.function(
-                DSL.name("controlplane", "record_staging_result"),
+                DSL.name("control_plane", "record_staging_result"),
                 SQLDataType.UUID,
                 text(outcome.packRef.value),
                 text(outcome.result.name),

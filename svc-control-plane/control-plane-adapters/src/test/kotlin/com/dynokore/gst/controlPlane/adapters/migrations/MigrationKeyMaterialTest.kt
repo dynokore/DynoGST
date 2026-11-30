@@ -55,7 +55,7 @@ class MigrationKeyMaterialTest {
         KeyMaterial
             .findings(
                 "gen.sql",
-                "create policy ${KeyMaterial.GENERATED_POLICY_NAME} on controlplane.config_setting using (true);",
+                "create policy ${KeyMaterial.GENERATED_POLICY_NAME} on control_plane.config_setting using (true);",
             ).shouldBeEmpty()
     }
 

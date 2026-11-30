@@ -28,7 +28,7 @@ class ReleasePersistenceIT {
     private fun has(
         table: String,
         privilege: String,
-    ) = probe.fetchValue("select has_table_privilege(current_user, ?, ?)", "controlplane.$table", privilege) == true
+    ) = probe.fetchValue("select has_table_privilege(current_user, ?, ?)", "control_plane.$table", privilege) == true
 
     @Test
     fun `a train round-trips with both scan results, the classification and the accreditation check`() {

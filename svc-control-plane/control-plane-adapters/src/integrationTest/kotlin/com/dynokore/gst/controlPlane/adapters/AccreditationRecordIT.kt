@@ -34,12 +34,13 @@ class AccreditationRecordIT {
         ActorId(actor),
     )
 
-    private fun count() = dsl.fetchValue("select count(*) from controlplane.accreditation_record")?.toString()?.toLong()
+    private fun count() =
+        dsl.fetchValue("select count(*) from control_plane.accreditation_record")?.toString()?.toLong()
 
     private fun has(privilege: String) =
         probe.fetchValue(
             "select has_table_privilege(current_user, ?, ?)",
-            "controlplane.accreditation_record",
+            "control_plane.accreditation_record",
             privilege,
         ) ==
             true
@@ -81,7 +82,7 @@ class AccreditationRecordIT {
         listOf<String?>(null, "", "a".repeat(65)).forEach { actor ->
             shouldThrow<DataAccessException> {
                 dsl.execute(
-                    "insert into controlplane.accreditation_record(id, granted_on, current_until, imda_reference, " +
+                    "insert into control_plane.accreditation_record(id, granted_on, current_until, imda_reference, " +
                         "covered_submission_types, sandbox_acknowledgements, recorded_at, recorded_by) " +
                         "values (?, date '2026-09-15', date '2027-09-14', ?, array['TYPE_1A'], '[]'::jsonb, now(), ?)",
                     UUID.randomUUID(),

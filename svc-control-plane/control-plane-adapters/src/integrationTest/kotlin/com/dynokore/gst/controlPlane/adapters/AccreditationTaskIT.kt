@@ -122,7 +122,7 @@ class AccreditationTaskIT {
                 DefaultConfiguration().set(SQLDialect.POSTGRES),
                 TenancyTables.declared(
                     TABLES.associate {
-                        DSL.name("controlplane", it) to TableClass.PLATFORM_SCOPED
+                        DSL.name("control_plane", it) to TableClass.PLATFORM_SCOPED
                     },
                 ),
                 tenants,
@@ -131,7 +131,7 @@ class AccreditationTaskIT {
     private val outbox =
         JdbcOutboxWriter(
             dsl,
-            "controlplane",
+            "control_plane",
             ControlPlaneEventCatalogue.SERVICE,
             "control-plane-svc-1",
             ControlPlaneEventCatalogue.catalogue(),
@@ -141,7 +141,7 @@ class AccreditationTaskIT {
         TransactionalOperationRunner(
             transactions,
             dsl,
-            LocalAuditWriter(dsl, "controlplane", ControlPlaneEventCatalogue.SERVICE, "control-plane-svc-1", clock),
+            LocalAuditWriter(dsl, "control_plane", ControlPlaneEventCatalogue.SERVICE, "control-plane-svc-1", clock),
         )
     private val policy =
         StepRetryPolicy(Duration.ofMinutes(1), Duration.ofMinutes(2), Duration.ofMinutes(8), 3, 10)
@@ -198,12 +198,12 @@ class AccreditationTaskIT {
     fun reset() {
         ControlPlaneHarness.ownerDsl().transaction { configuration ->
             val tx = DSL.using(configuration)
-            tx.execute("set local role controlplane_sys")
-            BindingKeyMigration.writeKeys(tx, "controlplane", BINDING_KEY)
+            tx.execute("set local role control_plane_sys")
+            BindingKeyMigration.writeKeys(tx, "control_plane", BINDING_KEY)
         }
         admin(
-            "truncate controlplane.accreditation_task, controlplane.accreditation_record, controlplane.outbox, " +
-                "controlplane.accreditation_step_pending",
+            "truncate control_plane.accreditation_task, control_plane.accreditation_record, control_plane.outbox, " +
+                "control_plane.accreditation_step_pending",
         )
     }
 
@@ -277,12 +277,14 @@ class AccreditationTaskIT {
 
     private fun taskRows(version: String) =
         rows(
-            "select task_ref, status, reason, alert_ref from controlplane.accreditation_task " +
+            "select task_ref, status, reason, alert_ref from control_plane.accreditation_task " +
                 "where release_ref = '$version'",
         )
 
     private fun outboxRows() =
-        rows("select type, tenant_id, entity_ref from controlplane.outbox where type like '%AccreditationAlertRaised%'")
+        rows(
+            "select type, tenant_id, entity_ref from control_plane.outbox where type like '%AccreditationAlertRaised%'",
+        )
 
     @Test
     fun `INV-AC-2340 a train that needs an assessment is published with one OPEN task and one platform event`() {
@@ -301,7 +303,7 @@ class AccreditationTaskIT {
         event[0] shouldBe "com.dynokore.gst.platform.AccreditationAlertRaised.v1"
         event[1] shouldBe TenantId.PLATFORM.value.toString()
         event[2] shouldBe EntityRef.PLATFORM.value
-        val payload = rows("select data::text from controlplane.outbox where type like '%AccreditationAlertRaised%'")
+        val payload = rows("select data::text from control_plane.outbox where type like '%AccreditationAlertRaised%'")
         payload.single()[0]!!.contains("\"alertRef\": \"${task[3]}\"") shouldBe true
         // the release record carries the task and the alert of the same release
         trainOf(version).accreditation shouldBe AccreditationCheck(true, task[3], task[0])
@@ -309,7 +311,7 @@ class AccreditationTaskIT {
 
     @Test
     fun `a lapsed accreditation with the request saying no opens exactly one lapse task`() {
-        admin("truncate controlplane.accreditation_record")
+        admin("truncate control_plane.accreditation_record")
         accreditation(today.minusDays(1))
         val version = "2026." + UUID.randomUUID().toString().take(6)
         release(version, false)
@@ -330,7 +332,7 @@ class AccreditationTaskIT {
         release(current, false)
         afterRelease(current, false)
         taskRows(current) shouldBe emptyList()
-        admin("truncate controlplane.accreditation_record")
+        admin("truncate control_plane.accreditation_record")
         val unrecorded = "2026." + UUID.randomUUID().toString().take(6)
         release(unrecorded, false)
         afterRelease(unrecorded, false)
@@ -349,7 +351,7 @@ class AccreditationTaskIT {
         // the table itself refuses a second task for the same release and reason
         shouldThrow<Exception> {
             admin(
-                "insert into controlplane.accreditation_task(task_ref, status, reason, opened_at, alert_ref, " +
+                "insert into control_plane.accreditation_task(task_ref, status, reason, opened_at, alert_ref, " +
                     "release_ref) values ('T-${UUID.randomUUID()}', 'OPEN', 'REASSESSMENT_NEEDED', now(), " +
                     "'A-x', '$version')",
             )
@@ -368,7 +370,7 @@ class AccreditationTaskIT {
         ): String {
             val extraColumns = if (tail.isEmpty()) "" else ", concluded_at, conclusion"
             val extraValues = if (tail.isEmpty()) "" else ", $tail"
-            return "insert into controlplane.accreditation_task(task_ref, status, reason, opened_at, alert_ref, " +
+            return "insert into control_plane.accreditation_task(task_ref, status, reason, opened_at, alert_ref, " +
                 "release_ref$extraColumns) values ('$ref', '$status', '$reason', now(), 'A-$ref', " +
                 "'$version'$extraValues)"
         }
@@ -415,11 +417,11 @@ class AccreditationTaskIT {
         val ref = taskRows(version).single()[0]!!
         shouldThrow<DataAccessException> {
             PostgresDb.dsl().execute(
-                "update controlplane.accreditation_task set reason = 'ACCREDITATION_LAPSED' where task_ref = '$ref'",
+                "update control_plane.accreditation_task set reason = 'ACCREDITATION_LAPSED' where task_ref = '$ref'",
             )
         }
         shouldThrow<DataAccessException> {
-            PostgresDb.dsl().execute("delete from controlplane.accreditation_task where task_ref = '$ref'")
+            PostgresDb.dsl().execute("delete from control_plane.accreditation_task where task_ref = '$ref'")
         }
         inPlatform { taskRepository.conclude(ref, clock.instant(), "ok") }!!.conclusion shouldBe "ok"
     }
@@ -460,7 +462,7 @@ class AccreditationTaskIT {
             IdempotencyStore(
                 TenantScope(tenants, transactions, transactions, "control-plane-svc"),
                 dsl,
-                "controlplane",
+                "control_plane",
             ),
         )
 
@@ -539,12 +541,12 @@ class AccreditationTaskIT {
 
     @Test
     fun `the list pages 120 tasks with limit 50 in three pages and returns each task_ref once`() {
-        admin("truncate controlplane.accreditation_task")
+        admin("truncate control_plane.accreditation_task")
         repeat(120) {
             val ref = "T-" + it.toString().padStart(3, '0')
             val openedAt = "timestamptz '2026-10-19 08:00:00+00' + interval '${it / 2} second'"
             admin(
-                "insert into controlplane.accreditation_task(task_ref, status, reason, opened_at, alert_ref, " +
+                "insert into control_plane.accreditation_task(task_ref, status, reason, opened_at, alert_ref, " +
                     "release_ref) values ('$ref', 'OPEN', 'REASSESSMENT_NEEDED', $openedAt, 'A-$ref', 'R-$ref')",
             )
         }
@@ -607,11 +609,11 @@ class AccreditationTaskIT {
     }
 
     private fun seedTasks(count: Int) {
-        admin("truncate controlplane.accreditation_task")
+        admin("truncate control_plane.accreditation_task")
         repeat(count) {
             val ref = "K-" + it.toString().padStart(3, '0')
             admin(
-                "insert into controlplane.accreditation_task(task_ref, status, reason, opened_at, alert_ref, " +
+                "insert into control_plane.accreditation_task(task_ref, status, reason, opened_at, alert_ref, " +
                     "release_ref) values ('$ref', 'OPEN', 'REASSESSMENT_NEEDED', now(), 'A-$ref', 'R-$ref')",
             )
         }
@@ -663,7 +665,7 @@ class AccreditationTaskIT {
     private fun pendingRows(ref: String) =
         rows(
             "select release_kind, status, attempts, last_error, assessment_requested from " +
-                "controlplane.accreditation_step_pending where release_ref = '$ref'",
+                "control_plane.accreditation_step_pending where release_ref = '$ref'",
         )
 
     /** One relay run at [at]: the due rows, then the step for each, as the job does. */
@@ -724,7 +726,7 @@ class AccreditationTaskIT {
         release(version, true)
         relay(clock.instant().plus(policy.firstDelay)) shouldBe 1
         taskRows(version).single()[1] shouldBe "OPEN"
-        rows("select correlation_id from controlplane.outbox where type like '%AccreditationAlertRaised%'")
+        rows("select correlation_id from control_plane.outbox where type like '%AccreditationAlertRaised%'")
             .single()[0] shouldBe "corr-$version"
         pendingRows(version) shouldBe emptyList()
     }

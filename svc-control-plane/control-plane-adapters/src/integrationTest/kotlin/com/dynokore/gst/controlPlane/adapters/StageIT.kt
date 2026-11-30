@@ -126,7 +126,7 @@ class StageIT {
             shouldThrow<Exception> {
                 PostgresDb.probe.unbound {
                     fetchValue(
-                        "insert into controlplane.pack_staging_record " +
+                        "insert into control_plane.pack_staging_record " +
                             "(pack_ref, result, pack_content_hash, recorded_by) values (?, 'PASSED', ?, 'runtime')",
                         other.value,
                         "0".repeat(64),

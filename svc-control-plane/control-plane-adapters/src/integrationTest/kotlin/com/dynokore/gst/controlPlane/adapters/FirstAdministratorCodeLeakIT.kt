@@ -189,8 +189,8 @@ class FirstAdministratorCodeLeakIT {
 
     private val storedRows =
         arrayOf(
-            "select t::text from controlplane.tenant_provisioning_request t",
-            "select r::text from controlplane.first_invitation_reissue r",
+            "select t::text from control_plane.tenant_provisioning_request t",
+            "select r::text from control_plane.first_invitation_reissue r",
         )
 
     @Test
@@ -213,7 +213,7 @@ class FirstAdministratorCodeLeakIT {
         provision("CTR-leak-slow", Duration.ofMillis(100))
         dsl.fetchCount(
             org.jooq.impl.DSL
-                .table("controlplane.tenant_provisioning_request"),
+                .table("control_plane.tenant_provisioning_request"),
             org.jooq.impl.DSL
                 .field("contract_reference")
                 .like("CTR-leak-%"),
@@ -238,7 +238,7 @@ class FirstAdministratorCodeLeakIT {
         reissue("CTR-reissue-leak", Duration.ofMillis(100))
         dsl.fetchCount(
             org.jooq.impl.DSL
-                .table("controlplane.first_invitation_reissue"),
+                .table("control_plane.first_invitation_reissue"),
             org.jooq.impl.DSL
                 .field("contract_reference")
                 .eq("CTR-reissue-leak"),

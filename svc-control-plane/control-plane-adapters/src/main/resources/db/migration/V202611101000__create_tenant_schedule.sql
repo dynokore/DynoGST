@@ -4,7 +4,7 @@
 -- deleted. One live (not CANCELLED) schedule per tenant. A change or a cancellation waits in the pending_* columns
 -- and the approved columns stay in force until the approval moves it.
 
-CREATE TABLE controlplane.tenant_schedule (
+CREATE TABLE control_plane.tenant_schedule (
     schedule_ref         text        PRIMARY KEY CHECK (length(schedule_ref) BETWEEN 1 AND 64),
     tenant_ref           text        NOT NULL CHECK (length(tenant_ref) BETWEEN 1 AND 64),
     contract_reference   text        NOT NULL CHECK (length(contract_reference) BETWEEN 1 AND 64),
@@ -28,8 +28,8 @@ CREATE TABLE controlplane.tenant_schedule (
     CHECK ((state = 'AWAITING_APPROVAL') = (approved_by IS NULL)),
     CHECK ((pending_change_go_live_at IS NULL AND pending_change_offboarding_at IS NULL) = (pending_change_by IS NULL))
 );
-COMMENT ON TABLE controlplane.tenant_schedule IS 'platform-scoped: no tenant data';
-CREATE UNIQUE INDEX tenant_schedule_live ON controlplane.tenant_schedule (tenant_ref) WHERE state <> 'CANCELLED';
-CREATE INDEX tenant_schedule_due ON controlplane.tenant_schedule (go_live_at) WHERE state = 'APPROVED' AND opened_at IS NULL;
+COMMENT ON TABLE control_plane.tenant_schedule IS 'platform-scoped: no tenant data';
+CREATE UNIQUE INDEX tenant_schedule_live ON control_plane.tenant_schedule (tenant_ref) WHERE state <> 'CANCELLED';
+CREATE INDEX tenant_schedule_due ON control_plane.tenant_schedule (go_live_at) WHERE state = 'APPROVED' AND opened_at IS NULL;
 
-GRANT SELECT, INSERT, UPDATE ON controlplane.tenant_schedule TO controlplane_runtime;
+GRANT SELECT, INSERT, UPDATE ON control_plane.tenant_schedule TO control_plane_runtime;

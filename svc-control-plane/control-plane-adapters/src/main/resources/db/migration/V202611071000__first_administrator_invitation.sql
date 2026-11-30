@@ -4,12 +4,12 @@
 -- 409 of access-svc. The invitation code is stored nowhere. A reissue attempt keeps the expiry fixed when the call
 -- first arrived, so a retry with the same Idempotency-Key sends access-svc the same request.
 
-ALTER TABLE controlplane.tenant_provisioning_request ALTER COLUMN invitation_ref DROP NOT NULL;
-ALTER TABLE controlplane.tenant_provisioning_request
+ALTER TABLE control_plane.tenant_provisioning_request ALTER COLUMN invitation_ref DROP NOT NULL;
+ALTER TABLE control_plane.tenant_provisioning_request
     ADD COLUMN first_administrator_outcome text
         CHECK (first_administrator_outcome IN ('INVITED', 'TENANT_ALREADY_HAS_ADMINISTRATOR'));
 
-CREATE TABLE controlplane.first_invitation_reissue (
+CREATE TABLE control_plane.first_invitation_reissue (
     idempotency_key       uuid        NOT NULL,
     contract_reference    text        NOT NULL CHECK (length(contract_reference) BETWEEN 1 AND 64),
     invitation_expires_at timestamptz NOT NULL,
@@ -18,9 +18,9 @@ CREATE TABLE controlplane.first_invitation_reissue (
     recorded_at           timestamptz NOT NULL,
     PRIMARY KEY (recorded_by, idempotency_key)
 );
-COMMENT ON TABLE controlplane.first_invitation_reissue IS 'platform-scoped: no tenant data';
+COMMENT ON TABLE control_plane.first_invitation_reissue IS 'platform-scoped: no tenant data';
 
-GRANT UPDATE (invitation_ref, first_administrator_outcome) ON controlplane.tenant_provisioning_request
-    TO controlplane_runtime;
-GRANT SELECT, INSERT ON controlplane.first_invitation_reissue TO controlplane_runtime;
-GRANT UPDATE (invitation_ref) ON controlplane.first_invitation_reissue TO controlplane_runtime;
+GRANT UPDATE (invitation_ref, first_administrator_outcome) ON control_plane.tenant_provisioning_request
+    TO control_plane_runtime;
+GRANT SELECT, INSERT ON control_plane.first_invitation_reissue TO control_plane_runtime;
+GRANT UPDATE (invitation_ref) ON control_plane.first_invitation_reissue TO control_plane_runtime;

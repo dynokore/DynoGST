@@ -174,11 +174,11 @@ class SetPolicyDecisionIT {
         val database = PostgresDb.runtimeDataSource as PGSimpleDataSource
         ControlPlaneHarness.ownerDsl().transaction { configuration ->
             val tx = DSL.using(configuration)
-            tx.execute("set local role controlplane_sys")
-            BindingKeyMigration.writeKeys(tx, "controlplane", BINDING_KEY)
+            tx.execute("set local role control_plane_sys")
+            BindingKeyMigration.writeKeys(tx, "control_plane", BINDING_KEY)
         }
         Files.createDirectories(mount.resolve("db"))
-        Files.writeString(mount.resolve("db").resolve("controlplane_runtime"), database.getPassword())
+        Files.writeString(mount.resolve("db").resolve("control_plane_runtime"), database.getPassword())
         val people = People()
         controlPlaneRunnerFor(
             mount,

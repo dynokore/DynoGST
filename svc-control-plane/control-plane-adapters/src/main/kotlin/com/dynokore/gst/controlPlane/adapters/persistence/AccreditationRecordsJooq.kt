@@ -15,7 +15,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
-/** Accreditation records in the `controlplane` schema through jOOQ (TPL-11): insert and read only. */
+/** Accreditation records in the `control_plane` schema through jOOQ (TPL-11): insert and read only. */
 class AccreditationRecordsJooq(
     private val dsl: DSLContext,
 ) : AccreditationRecords {
