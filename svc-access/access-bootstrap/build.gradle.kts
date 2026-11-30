@@ -4,6 +4,8 @@ plugins {
     id("org.springframework.boot")
 }
 
+springBoot { mainClass.set("com.dynokore.gst.access.bootstrap.AccessApplicationKt") }
+
 dependencies {
     implementation(platform(libs.platform.bom))
     implementation(platform(libs.springBoot.dependencies))
@@ -29,6 +31,9 @@ dependencies {
     implementation(libs.springBoot.starterActuator)
     implementation(libs.springBoot.starterJdbc)
     runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.springBoot.flyway)
+    runtimeOnly(libs.flyway.core)
+    runtimeOnly(libs.flyway.databasePostgresql)
     testImplementation(libs.springBoot.starterTest)
     testImplementation(libs.platform.konsistRules)
     testImplementation(libs.testcontainers.postgresql)
