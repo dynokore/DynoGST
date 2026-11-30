@@ -1,0 +1,27 @@
+{
+  "entityRef": "E-001",
+  "periodRef": "2026-Q1",
+  "ready": true,
+  "tiers": [],
+  "computedAt": "2026-03-20T03:15:22Z",
+  "identityTripleChanges": [
+    {
+      "changeRef": "ITC-0002",
+      "constitution": "COMPANY",
+      "effectiveFrom": "2026-04-01",
+      "state": "PENDING_CONFIRMATION",
+      "senderId": "0195:SGUEN201912345K",
+      "supplierId": "201912345K",
+      "supplierGstn": "M90312345A"
+    },
+    {
+      "changeRef": "ITC-0001",
+      "constitution": "COMPANY",
+      "effectiveFrom": "2026-02-01",
+      "state": "CONFIRMED",
+      "senderId": "0195:SGUEN201912345K",
+      "supplierId": "201912345K",
+      "supplierGstn": "M90312345A"
+    }
+  ]
+}

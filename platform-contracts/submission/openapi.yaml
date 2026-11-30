@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: submission API
-  version: 1.25.1
+  version: 1.26.0
   description: >-
     Contract-first source of truth for submission (API-01, STK-44). The
     `submission-contract` module generates its server interfaces and DTOs
@@ -2236,7 +2236,47 @@ components:
             entity is not fully resubmitted (INV-REQ-1006). It names the
             corrections whose affected documents fall in the period of the
             request and whose `resubmittedCount` is below `selectedCount`.
+        identityTripleChanges:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadinessIdentityTripleChange'
+          description: >-
+            Lists identity triple changes of the entity, pending or confirmed
+            (INV-REQ-1007). Whether a change of the entity is listed does not
+            depend on the documents of the period. The member is absent when
+            there is nothing to list.
       required: [entityRef, periodRef, ready, tiers, computedAt]
+    ReadinessIdentityTripleChange:
+      type: object
+      description: >-
+        One identity triple change of the entity (INV-REQ-1007), with its
+        state and its three values.
+      properties:
+        changeRef:
+          type: string
+          minLength: 1
+          maxLength: 40
+        constitution:
+          type: string
+          minLength: 1
+          maxLength: 40
+        effectiveFrom:
+          type: string
+          format: date
+        state:
+          type: string
+          enum: [PENDING_CONFIRMATION, CONFIRMED]
+          x-extensible-enum: true
+        senderId:
+          type: string
+          maxLength: 64
+        supplierId:
+          type: string
+          maxLength: 64
+        supplierGstn:
+          type: string
+          maxLength: 20
+      required: [changeRef, constitution, effectiveFrom, state, senderId, supplierId, supplierGstn]
     IdentityTripleCorrection:
       type: object
       description: >-

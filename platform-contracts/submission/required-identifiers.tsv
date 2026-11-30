@@ -327,3 +327,14 @@ EntityFinding.windows	schema_property	openapi.yaml	INV-REQ-413
 FindingWindow.from	schema_property	openapi.yaml	INV-REQ-413
 FindingWindow.to	schema_property	openapi.yaml	INV-REQ-413
 FindingWindow.spanKnown	schema_property	openapi.yaml	INV-REQ-413
+identityTripleChanges	property	openapi.yaml	INV-REQ-1007
+ReadinessStatus.identityTripleChanges	schema_property	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.changeRef	schema_property	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.constitution	schema_property	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.effectiveFrom	schema_property	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.state	schema_property	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.senderId	schema_property	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.supplierId	schema_property	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.supplierGstn	schema_property	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.state.PENDING_CONFIRMATION	schema_enum_value	openapi.yaml	INV-REQ-1007
+ReadinessIdentityTripleChange.state.CONFIRMED	schema_enum_value	openapi.yaml	INV-REQ-1007
