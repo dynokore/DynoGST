@@ -9,8 +9,9 @@ import org.springframework.context.annotation.Configuration
 /**
  * The events reconciliation-svc may emit (INV-REQ-815 behaviour 2): the two of model/architecture/events.yaml it
  * produces (the contract's ExampleHappened is a placeholder, not catalogued), each on the topic its AsyncAPI channel
- * names, and the platform event EvidenceArtefactRecorded of the sealed work-papers (INV-Q-24164 A). The emission guard
- * of the outbox refuses any other type.
+ * names, the platform event EvidenceArtefactRecorded of the sealed work-papers (INV-Q-24164 A), and the platform event
+ * AuditEntryRecorded that the audit writer emits through the outbox (INV-REQ-815 behaviour 4). The emission guard of
+ * the outbox refuses any other type.
  */
 @Configuration(proxyBeanMethods = false)
 class EventConfiguration {
@@ -45,10 +46,26 @@ object ReconciliationEvents {
             )
         }
 
+    /**
+     * The platform audit event (INV-AC-30662), emitted by service-runtime in any service, hence the producer
+     * `every service`; the markers are those of its topic in platform-contracts `event-log/topics.yaml`.
+     */
+    private val auditEntries: List<CatalogueEntry> =
+        listOf(PlatformEventCatalogue.AUDIT_ENTRY_RECORDED).map {
+            CatalogueEntry(
+                it.eventType,
+                checkNotNull(it.topic),
+                setOf(CatalogueEntry.EVERY_SERVICE),
+                contentTopic = false,
+                recordTopic = true,
+                retainedWhileResolvable = false,
+            )
+        }
+
     val entries: List<CatalogueEntry> =
         topicByType.map { (type, topic) ->
             CatalogueEntry(type, topic, setOf(SERVICE), contentTopic = false, retainedWhileResolvable = false)
-        } + platformEntries
+        } + platformEntries + auditEntries
 
     /**
      * The three events the service consumes for its run read model (INV-REQ-1206), each with its producer as

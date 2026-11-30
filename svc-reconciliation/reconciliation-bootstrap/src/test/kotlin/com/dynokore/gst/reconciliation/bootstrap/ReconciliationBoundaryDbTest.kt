@@ -1,10 +1,14 @@
 package com.dynokore.gst.reconciliation.bootstrap
 
 import com.dynokore.gst.reconciliation.adapters.persistence.jooq.tables.Outbox
+import com.dynokore.platform.auditlog.AuditEntry
+import com.dynokore.platform.auditlog.AuditWriter
+import com.dynokore.platform.outboxandqueue.CatalogueEntry
 import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.CorrelationId
 import com.dynokore.platform.outboxandqueue.EmissionNotPermitted
 import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.outboxandqueue.EventCatalogue
 import com.dynokore.platform.outboxandqueue.EventContext
 import com.dynokore.platform.outboxandqueue.OutboundEvent
 import com.dynokore.platform.outboxandqueue.OutboxWriter
@@ -116,5 +120,59 @@ class ReconciliationBoundaryDbTest {
         boundary.emit(b, ReconciliationEvents.entries.first().eventType)
         boundary.outboxRows(a) shouldBe 1
         boundary.outboxRows(b) shouldBe 1
+    }
+
+    @Test
+    fun `INV-AC-30662 the context's own audit writer commits one outbox row of the audit event type`(
+        @TempDir dir: Path,
+    ) {
+        ReconciliationContext.online(dir).run { context ->
+            val boundary = Boundary(context)
+            val writer = context.getBean(AuditWriter::class.java)
+            val tenant = UUID.randomUUID()
+
+            boundary.scope.bind(TenantId(tenant), actor) {
+                boundary.runner.inTransaction {
+                    writer.record(
+                        AuditEntry(actor, "exportWorkPaper", "run-1"),
+                        EventContext(
+                            TenantId(tenant),
+                            EntityRef("E-001"),
+                            null,
+                            null,
+                            "run-1",
+                            null,
+                            CorrelationId("corr-1"),
+                            CausationId("cause-1"),
+                        ),
+                    )
+                }
+            }
+
+            val types =
+                boundary.scope.bind(TenantId(tenant), actor) {
+                    boundary.runner.inTransaction { boundary.dsl.fetch(Outbox.OUTBOX).map { it.type } }
+                }
+            types shouldBe listOf("com.dynokore.gst.platform.AuditEntryRecorded.v1")
+        }
+    }
+
+    @Test
+    fun `INV-AC-30662 the event catalogue holds the audit event as a record topic of every service`(
+        @TempDir dir: Path,
+    ) {
+        ReconciliationContext.online(dir).run { context ->
+            val type = "com.dynokore.gst.platform.AuditEntryRecorded.v1"
+
+            context.getBean(EventCatalogue::class.java).entries().single { it.eventType == type } shouldBe
+                CatalogueEntry(
+                    type,
+                    "gst.platform.audit-entry-recorded.v1",
+                    setOf("every service"),
+                    contentTopic = false,
+                    recordTopic = true,
+                    retainedWhileResolvable = false,
+                )
+        }
     }
 }
