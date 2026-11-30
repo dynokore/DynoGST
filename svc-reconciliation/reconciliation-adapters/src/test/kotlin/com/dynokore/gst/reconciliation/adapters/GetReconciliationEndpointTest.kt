@@ -137,6 +137,7 @@ class GetReconciliationEndpointTest : RunStoreDbFixture() {
         ListIntraTenantPairs(PairingRecordsReader { _, _, _, _, _ -> error("this fixture never lists pairs") }),
         ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides") },
         DefaultListableBeanFactory().getBeanProvider(HttpServletRequest::class.java),
+        DiscardingAuditWriter,
     )
 
     private fun read(

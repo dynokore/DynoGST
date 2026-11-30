@@ -3,6 +3,7 @@ package com.dynokore.gst.reconciliation.adapters.http
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.spi.IThrowableProxy
 import ch.qos.logback.core.read.ListAppender
+import com.dynokore.gst.reconciliation.adapters.DiscardingAuditWriter
 import com.dynokore.gst.reconciliation.adapters.export.UnsupportedExportTextException
 import com.dynokore.gst.reconciliation.application.run.GetRun
 import com.dynokore.gst.reconciliation.application.run.ListRuns
@@ -291,6 +292,7 @@ class ExportWorkPaperEndpointTest {
             authority,
             auditedOperations,
             WorkPaperViewAuthority { _, _ -> error("this fixture never views") },
+            DiscardingAuditWriter,
         )
     }
 

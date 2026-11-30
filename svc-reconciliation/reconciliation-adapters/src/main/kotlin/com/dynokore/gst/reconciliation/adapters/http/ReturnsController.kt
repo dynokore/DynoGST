@@ -10,6 +10,7 @@ import com.dynokore.gst.reconciliation.contract.model.UploadGstReturnRequest
 import com.dynokore.gst.reconciliation.domain.returns.RefusalReason
 import com.dynokore.gst.reconciliation.domain.returns.ReturnForm
 import com.dynokore.gst.reconciliation.domain.returns.ReturnUpload
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.logging.CorrelationContext
@@ -31,40 +32,43 @@ import java.util.UUID
  * The acting user ID is the actor the platform bound with the tenant of the verified principal
  * ([TenantContext.currentActor], the `sub` of the token), never a role and never the free-text preparer. Who may
  * upload is decided by the generated permission check of the operation, not here.
+ *
+ * A created or replayed upload writes one audit entry in the transaction of the use case (INV-T-30199, INV-REQ-2588):
+ * a failed write propagates, so nothing commits.
  */
 @RestController
 open class ReturnsController(
     private val upload: UploadGstReturn,
     private val transactions: TransactionRunner,
     private val tenants: TenantContext,
+    private val audit: AuditWriter,
 ) : ReturnsApi {
     override fun uploadGstReturn(
         entityRef: String,
         periodRef: String,
         uploadGstReturnRequest: UploadGstReturnRequest,
     ): ResponseEntity<GstReturnRecord> {
-        val tenant = tenants.current().toString()
+        val tenantId = tenants.current()
+        val tenant = tenantId.toString()
         val actor = checkNotNull(tenants.currentActor()?.takeIf { it.isNotBlank() }) { "no acting user is bound" }
         val request = uploadGstReturnRequest
         val result =
             transactions.inTransaction {
-                upload.execute(
-                    tenant = tenant,
-                    entityRef = entityRef,
-                    periodRef = periodRef,
-                    upload =
-                        ReturnUpload(
-                            version = request.version,
-                            form = ReturnForm.valueOf(request.formType.value),
-                            filedAt = request.filedAt.toInstant(),
-                            filingAcknowledgement = request.filingAcknowledgement,
-                            amends = request.amends,
-                        ),
-                    boxes = request.boxes.associate { it.box to it.amount },
-                    filingReference = request.filingReference,
-                    preparer = request.preparer,
-                    uploadedBy = actor,
-                )
+                upload
+                    .execute(
+                        tenant = tenant,
+                        entityRef = entityRef,
+                        periodRef = periodRef,
+                        upload = returnUpload(request),
+                        boxes = request.boxes.associate { it.box to it.amount },
+                        filingReference = request.filingReference,
+                        preparer = request.preparer,
+                        uploadedBy = actor,
+                    ).also { outcome ->
+                        uploadAuditEntry(actor, entityRef, periodRef, outcome)?.let {
+                            audit.record(it, auditContext(tenantId, entityRef, "$entityRef:$periodRef"))
+                        }
+                    }
             }
         return when (result) {
             is UploadResult.Created -> {
@@ -80,6 +84,15 @@ open class ReturnsController(
             }
         }
     }
+
+    private fun returnUpload(request: UploadGstReturnRequest) =
+        ReturnUpload(
+            version = request.version,
+            form = ReturnForm.valueOf(request.formType.value),
+            filedAt = request.filedAt.toInstant(),
+            filingAcknowledgement = request.filingAcknowledgement,
+            amends = request.amends,
+        )
 
     private fun record(
         entityRef: String,

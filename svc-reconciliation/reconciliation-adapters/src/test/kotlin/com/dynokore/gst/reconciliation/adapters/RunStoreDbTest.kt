@@ -221,6 +221,7 @@ open class RunStoreDbFixture {
                 ): T = error("this fixture never audits")
             },
             WorkPaperViewAuthority { _, _ -> true },
+            DiscardingAuditWriter,
         )
 
     /** The request `getWorkPaper` reads its end-user principal from: [USER], with no current entity set. */

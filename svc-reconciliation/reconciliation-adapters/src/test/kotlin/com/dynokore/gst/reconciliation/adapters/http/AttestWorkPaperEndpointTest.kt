@@ -1,5 +1,6 @@
 package com.dynokore.gst.reconciliation.adapters.http
 
+import com.dynokore.gst.reconciliation.adapters.DiscardingAuditWriter
 import com.dynokore.gst.reconciliation.adapters.http.ExportAuthority
 import com.dynokore.gst.reconciliation.application.run.GetRun
 import com.dynokore.gst.reconciliation.application.run.ListRuns
@@ -273,6 +274,7 @@ class AttestWorkPaperEndpointTest {
                 ): T = error("this fixture never audits")
             },
             WorkPaperViewAuthority { _, _ -> true },
+            DiscardingAuditWriter,
         )
     }
 

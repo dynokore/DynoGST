@@ -23,6 +23,7 @@ import com.dynokore.gst.reconciliation.contract.model.VarianceClass
 import com.dynokore.gst.reconciliation.contract.model.VarianceShare
 import com.dynokore.gst.reconciliation.contract.model.WorkPaper
 import com.dynokore.gst.reconciliation.contract.model.WorkPaperHeader
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.auditlog.AuditedOperations
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
@@ -69,6 +70,7 @@ open class RunsController(
     exportAuthority: ExportAuthority,
     auditedOperations: AuditedOperations,
     private val workPaperViewAuthority: WorkPaperViewAuthority,
+    private val audit: AuditWriter,
 ) : RunsApi {
     private val delivery =
         ExportDelivery(getRun, transactions, tenants, exportWorkPaper, exportAuthority, auditedOperations)
@@ -122,27 +124,35 @@ open class RunsController(
     /**
      * `attestWorkPaper` (INV-T-24459, INV-REQ-947): the run is read first (unknown run or an entity outside the
      * caller's current entity set is 404, no decision), then one scoped permission is decided, then the use case runs
-     * with the caller's user ID as the approver, then the work-paper is sealed. A refusal throws
-     * [AttestationRefusal], rendered once by [AttestationRefusalAdvice].
+     * with the caller's user ID as the approver, then the work-paper is sealed. A new or replayed attestation writes
+     * one audit entry in the transaction of the use case (INV-T-30199, INV-REQ-2588): a failed write propagates, so
+     * nothing commits and nothing is sealed. A refusal throws [AttestationRefusal], rendered once by
+     * [AttestationRefusalAdvice].
      */
     override fun attestWorkPaper(
         runId: UUID,
         attestWorkPaperRequest: AttestWorkPaperRequest,
     ): ResponseEntity<Attestation> {
         val caller = caller()
-        val tenant = tenants.current().toString()
+        val tenantId = tenants.current()
+        val tenant = tenantId.toString()
         val entityRef = entityOf(caller, tenant, runId)
         if (!attestAuthority.holds(caller.actor, ATTEST_PERMISSION, entityRef)) {
             throw AttestationRefusal(AttestationRefusalCode.ACCESS_DENIED)
         }
         val result =
             transactions.inTransaction {
-                attestWorkPaper.execute(
-                    tenant,
-                    runId.toString(),
-                    attestWorkPaperRequest.soleAttesterAcknowledgement,
-                    caller.actor,
-                )
+                attestWorkPaper
+                    .execute(
+                        tenant,
+                        runId.toString(),
+                        attestWorkPaperRequest.soleAttesterAcknowledgement,
+                        caller.actor,
+                    ).also { outcome ->
+                        attestationAuditEntry(caller.actor, runId, outcome)?.let {
+                            audit.record(it, auditContext(tenantId, entityRef, auditRunId(runId)))
+                        }
+                    }
             }
         val stored = storedOrRefusal(result)
         sealWorkPaper.execute(tenant, runId.toString())

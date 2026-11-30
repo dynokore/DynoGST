@@ -134,7 +134,7 @@ class GstReturnUploadDbTest {
 
         fun count(table: String) = dsl().fetchCount(DSL.table(DSL.name("reconciliation", table)))
 
-        val controller = ReturnsController(useCase, runner, tenants)
+        val controller = ReturnsController(useCase, runner, tenants, DiscardingAuditWriter)
 
         fun <T> asUser(
             tenant: UUID,

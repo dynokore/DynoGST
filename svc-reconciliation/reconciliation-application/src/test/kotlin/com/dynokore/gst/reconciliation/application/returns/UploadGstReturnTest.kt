@@ -103,7 +103,7 @@ class UploadGstReturnTest {
         val f = fixture()
         val result = f.run(upload(3, "ACK3"), "REF3")
         val expected = stored(3, "ACK3", "U1", "REF3")
-        result shouldBe UploadResult.Created(expected)
+        result shouldBe UploadResult.Created(expected, v2)
         f.store shouldBe listOf(v2, expected)
         f.published shouldBe listOf(listOf("T1", "E1", "P1", 3, "REF3", "ACK3"))
         f.triggered shouldBe listOf(listOf("T1", "E1", "P1", 3))
@@ -162,7 +162,7 @@ class UploadGstReturnTest {
     @Test
     fun `INV-AC-24364 (g) a version without filing reference is created and published with a null reference`() {
         val f = fixture()
-        f.run(upload(5, "ACK5"), null) shouldBe UploadResult.Created(stored(5, "ACK5", "U1", null))
+        f.run(upload(5, "ACK5"), null) shouldBe UploadResult.Created(stored(5, "ACK5", "U1", null), v2)
         f.published shouldBe listOf(listOf("T1", "E1", "P1", 5, null, "ACK5"))
         f.triggered shouldBe listOf(listOf("T1", "E1", "P1", 5))
     }

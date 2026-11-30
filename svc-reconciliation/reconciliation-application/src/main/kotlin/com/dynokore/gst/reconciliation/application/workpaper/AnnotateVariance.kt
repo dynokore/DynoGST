@@ -7,8 +7,10 @@ import com.dynokore.gst.reconciliation.domain.annotation.VarianceAnnotations
 import java.time.Clock
 
 sealed interface AnnotationResult {
+    /** [previous] is the annotation of the same run and Box that [stored] supersedes, or null when there was none. */
     data class Accepted(
         val stored: StoredAnnotation,
+        val previous: StoredAnnotation? = null,
     ) : AnnotationResult
 
     data class Replayed(
@@ -69,8 +71,18 @@ class AnnotateVariance(
         requestedClass: String?,
         references: List<String>,
         actorUserId: String,
-    ): AnnotationResult? =
-        when (val decision = decide(tenant, runId, box, requestedClass, references)) {
+    ): AnnotationResult? {
+        val attested = attestations.get(tenant, runId) != null
+        val existing = annotations.latest(tenant, runId, box)
+        val decision =
+            VarianceAnnotations.decide(
+                runAttested = attested,
+                existing = existing?.annotation,
+                box = box,
+                requestedClass = requestedClass,
+                references = references,
+            )
+        return when (decision) {
             is AnnotationDecision.Refused -> {
                 AnnotationResult.Refused(decision.reason)
             }
@@ -81,23 +93,10 @@ class AnnotateVariance(
 
             is AnnotationDecision.Accepted -> {
                 val stored = StoredAnnotation(runId, decision.annotation, actorUserId, clock.instant())
-                if (annotations.insert(tenant, stored)) AnnotationResult.Accepted(stored) else null
+                if (annotations.insert(tenant, stored)) AnnotationResult.Accepted(stored, existing) else null
             }
         }
-
-    private fun decide(
-        tenant: String,
-        runId: String,
-        box: String,
-        requestedClass: String?,
-        references: List<String>,
-    ) = VarianceAnnotations.decide(
-        runAttested = attestations.get(tenant, runId) != null,
-        existing = annotations.latest(tenant, runId, box)?.annotation,
-        box = box,
-        requestedClass = requestedClass,
-        references = references,
-    )
+    }
 
     private fun replay(
         tenant: String,

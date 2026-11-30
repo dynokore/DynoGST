@@ -9,8 +9,10 @@ import java.math.BigDecimal
 import java.time.Clock
 
 sealed interface UploadResult {
+    /** [previous] is the highest version among the returns the decision was made on, or null when there was none. */
     data class Created(
         val stored: StoredReturn,
+        val previous: StoredReturn? = null,
     ) : UploadResult
 
     data class Replayed(
@@ -74,7 +76,7 @@ class UploadGstReturn(
                 if (records.insertIfAbsent(tenant, entityRef, periodRef, candidate)) {
                     publisher.publish(tenant, entityRef, periodRef, candidate)
                     trigger.enqueue(tenant, entityRef, periodRef, candidate.recorded.version)
-                    UploadResult.Created(candidate)
+                    UploadResult.Created(candidate, stored.maxByOrNull { it.recorded.version })
                 } else {
                     val winner =
                         records.recorded(tenant, entityRef, periodRef).first { it.recorded.version == upload.version }

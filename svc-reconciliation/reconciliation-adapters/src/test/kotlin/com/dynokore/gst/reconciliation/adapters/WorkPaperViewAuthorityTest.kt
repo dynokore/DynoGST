@@ -266,6 +266,7 @@ class WorkPaperViewAuthorityTest {
             ExportAuthority { _, _, _ -> error("this fixture never exports") },
             neverAudits,
             authority,
+            DiscardingAuditWriter,
         )
     }
 

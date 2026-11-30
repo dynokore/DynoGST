@@ -18,6 +18,7 @@ import com.dynokore.gst.reconciliation.contract.model.PairSide
 import com.dynokore.gst.reconciliation.contract.model.Reconciliation
 import com.dynokore.gst.reconciliation.contract.model.VarianceAnnotation
 import com.dynokore.gst.reconciliation.domain.annotation.AnnotationRefusal
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.identity.MachineTokenFilter
@@ -44,7 +45,8 @@ import com.dynokore.gst.reconciliation.application.run.PairSide as StoredSide
  * recorded. `annotateVariance` is implemented (INV-T-24380, INV-REQ-633): one tenant transaction, the acting user ID
  * is the actor the runtime binds with the tenant. Every other operation answers 501 until the task named for it in
  * `operations.tsv` overrides its method:
- * the generated interface's default is NOT_IMPLEMENTED.
+ * the generated interface's default is NOT_IMPLEMENTED. An accepted or replayed annotation writes one audit entry in
+ * that transaction (INV-T-30199, INV-REQ-2588): a failed write propagates, so nothing commits.
  *
  * Who may call is decided by the generated check of the operation, not here. The read runs in one tenant
  * transaction; a port failure is never mapped to any of the three answers.
@@ -60,6 +62,7 @@ open class ReconciliationController(
     private val listIntraTenantPairs: ListIntraTenantPairs,
     private val readAuthority: ReconciliationReadAuthority,
     private val requests: ObjectProvider<HttpServletRequest>,
+    private val audit: AuditWriter,
 ) : ReconciliationApi {
     override fun getReconciliation(
         entityRef: String,
@@ -148,18 +151,24 @@ open class ReconciliationController(
         box: String,
         annotateVarianceRequest: AnnotateVarianceRequest,
     ): ResponseEntity<VarianceAnnotation> {
-        val tenant = tenants.current().toString()
+        val tenantId = tenants.current()
+        val tenant = tenantId.toString()
         val actor = checkNotNull(tenants.currentActor()) { "no acting user is bound" }
         val result =
             transactions.inTransaction {
-                annotateVariance.execute(
-                    tenant,
-                    runId.toString(),
-                    box,
-                    annotateVarianceRequest.varianceClass,
-                    annotateVarianceRequest.references,
-                    actor,
-                )
+                annotateVariance
+                    .execute(
+                        tenant,
+                        runId.toString(),
+                        box,
+                        annotateVarianceRequest.varianceClass,
+                        annotateVarianceRequest.references,
+                        actor,
+                    ).also { outcome ->
+                        annotationAuditEntry(actor, runId, box, outcome)?.let {
+                            audit.record(it, auditContext(tenantId, entityOf(tenant, runId), auditRunId(runId)))
+                        }
+                    }
             }
         return when (result) {
             is AnnotationResult.Accepted -> ResponseEntity.ok(annotation(result.stored))
@@ -169,6 +178,13 @@ open class ReconciliationController(
             AnnotationResult.RunNotFound -> closed(ClosedErrorCode.NOT_FOUND, "No such run.")
         }
     }
+
+    /** The entity of an annotated run, read in the open transaction. */
+    private fun entityOf(
+        tenant: String,
+        runId: UUID,
+    ): String =
+        checkNotNull(getRun.execute(tenant, runId.toString())) { "the annotated run cannot be read" }.run.entityRef
 
     private fun refused(reason: AnnotationRefusal): ResponseEntity<VarianceAnnotation> =
         when (reason) {

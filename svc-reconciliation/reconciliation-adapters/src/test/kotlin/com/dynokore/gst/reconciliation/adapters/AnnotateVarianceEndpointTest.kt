@@ -45,6 +45,7 @@ class AnnotateVarianceEndpointTest : RunStoreDbFixture() {
             ListIntraTenantPairs(PairingRecordsReader { _, _, _, _, _ -> error("this fixture never lists pairs") }),
             ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides") },
             DefaultListableBeanFactory().getBeanProvider(HttpServletRequest::class.java),
+            DiscardingAuditWriter,
         )
 
     /** Box 1: variance 10.00, residual 10.00. Box 2: variance 10.00, TIMING 6.00, NO_INVOICE_REQUIRED 3.00. */
