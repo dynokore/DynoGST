@@ -1,5 +1,6 @@
 package com.dynokore.gst.masterdata.adapters.http
 
+import com.dynokore.gst.masterdata.application.identity.ConcurrentProposalConflict
 import com.dynokore.gst.masterdata.application.identity.ConfirmCommand
 import com.dynokore.gst.masterdata.application.identity.ConfirmIdentityTripleChange
 import com.dynokore.gst.masterdata.application.identity.ConfirmOutcome
@@ -57,27 +58,33 @@ open class IdentityTriplesController(
         request: ConfigureIdentityTripleRequest,
     ): Nothing {
         val proposer = PersonRef(checkNotNull(tenants.currentActor()) { "no actor is bound" })
-        val change =
-            proposeChange.handle(
-                ProposeCommand(
-                    entity = runCatching { EntityRef(entityRef) }.getOrElse { invalid("entityRef is invalid") },
-                    constitution =
-                        runCatching {
-                            Constitution(
-                                request.constitution,
-                            )
-                        }.getOrElse { invalid("constitution is invalid") },
-                    triple =
-                        runCatching {
-                            com.dynokore.gst.masterdata.domain.identity
-                                .IdentityTriple(request.senderId, request.supplierId, request.supplierGstn)
-                        }.getOrElse { invalid("the identity triple is invalid") },
-                    effectiveFrom = request.effectiveFrom,
-                    proposer = proposer,
-                ),
+        val command =
+            ProposeCommand(
+                entity = runCatching { EntityRef(entityRef) }.getOrElse { invalid("entityRef is invalid") },
+                constitution =
+                    runCatching {
+                        Constitution(
+                            request.constitution,
+                        )
+                    }.getOrElse { invalid("constitution is invalid") },
+                triple =
+                    runCatching {
+                        com.dynokore.gst.masterdata.domain.identity
+                            .IdentityTriple(request.senderId, request.supplierId, request.supplierGstn)
+                    }.getOrElse { invalid("the identity triple is invalid") },
+                effectiveFrom = request.effectiveFrom,
+                proposer = proposer,
             )
-        throw ProposalAccepted(pendingOf(change))
+        throw ProposalAccepted(pendingOf(proposed(command)))
     }
+
+    /** The use case catches nothing, so a lost race has rolled its transaction back before the 409 (INV-AC-30694). */
+    private fun proposed(command: ProposeCommand): PendingChange =
+        try {
+            proposeChange.handle(command)
+        } catch (_: ConcurrentProposalConflict) {
+            throw ApiRefusal(ClosedErrorCode.STALE_AGGREGATE, CONCURRENT_PROPOSAL_DETAIL)
+        }
 
     override fun confirmIdentityTripleChange(
         entityRef: String,
@@ -134,4 +141,8 @@ open class IdentityTriplesController(
         )
 
     private fun invalid(message: String): Nothing = throw ApiRefusal(ClosedErrorCode.CONTRACT_VIOLATION, message)
+
+    private companion object {
+        const val CONCURRENT_PROPOSAL_DETAIL = "another proposal of this change was stored at the same time"
+    }
 }

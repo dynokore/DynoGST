@@ -29,9 +29,10 @@ class ProposeIdentityTripleChange(
 ) {
     fun handle(command: ProposeCommand): PendingChange =
         tx.inTransaction {
-            changes.propose(
-                TripleVersion(command.entity, command.constitution, command.triple, command.effectiveFrom),
-                command.proposer,
-            )
+            changes
+                .propose(
+                    TripleVersion(command.entity, command.constitution, command.triple, command.effectiveFrom),
+                    command.proposer,
+                ).change
         }
 }

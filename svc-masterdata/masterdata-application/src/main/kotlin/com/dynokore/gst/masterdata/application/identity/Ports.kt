@@ -27,16 +27,35 @@ interface TripleRepository {
     )
 }
 
+/**
+ * What [PendingChangeRepository.propose] did: the new pending [change], and the changeRef of the pending change it
+ * superseded ([supersededChangeRef]), null when there was none.
+ */
+data class ProposalOutcome(
+    val change: PendingChange,
+    val supersededChangeRef: String?,
+)
+
+/**
+ * A proposal lost to a concurrent one of the same entity, constitution and effective date, which stored its pending
+ * change first (INV-AC-30694). Nothing of the losing proposal is kept: the caller's transaction rolls back.
+ */
+class ConcurrentProposalConflict(
+    cause: Throwable,
+) : RuntimeException("a concurrent proposal of the same identity triple change was stored first", cause)
+
 /** The proposed changes of the bound tenant; they are never read by the resolver, so a pending one is not in force. */
 interface PendingChangeRepository {
     /**
      * Stores a new PENDING_CONFIRMATION change and supersedes an earlier pending one of the same entity, constitution
-     * and effective date (repeatKey of `configureIdentityTriple`).
+     * and effective date (repeatKey of `configureIdentityTriple`). The outcome names the superseded change; more than
+     * one pending change to supersede is refused by throwing, so the caller's transaction rolls back. Throws
+     * [ConcurrentProposalConflict] when a concurrent proposal of the same key stored its pending change first.
      */
     fun propose(
         version: TripleVersion,
         proposedBy: PersonRef,
-    ): PendingChange
+    ): ProposalOutcome
 
     /** The change [changeRef] of [entity], whatever its state; null when the entity has no such change. */
     fun find(
@@ -96,4 +115,15 @@ fun interface IdentityTripleCorrectedPublisher {
  */
 fun interface IdentityTripleChangedPublisher {
     fun publish(change: PendingChange)
+}
+
+/**
+ * Publishes `IdentityTripleChangeProposed` for a new pending identity triple change, with the changeRef of the pending
+ * change it superseded, if any (INV-REQ-1007).
+ */
+fun interface IdentityTripleChangeProposedPublisher {
+    fun publish(
+        change: PendingChange,
+        supersededChangeRef: String?,
+    )
 }
