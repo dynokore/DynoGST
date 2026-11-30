@@ -203,7 +203,7 @@ class BuiltPayloadRecordDbTest {
                         "mde-core",
                         "DB-TEST",
                         MdePackOffNetworkPrefix("{}"),
-                        "{}",
+                        MdePackRows.INVOICE_NUMBER,
                     )
                 }
             },
