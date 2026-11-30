@@ -17,6 +17,7 @@ import com.dynokore.platform.serviceruntime.replica.StructureReplica
 import com.dynokore.platform.tenancykernel.TenantId
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
@@ -102,7 +103,7 @@ class AuditPackExportHttpTest {
                 profile = emptyList(),
                 structureVersion = 1,
             )
-        listOf(ENTITY, OTHER_ENTITY).forEach {
+        listOf(ENTITY, OTHER_ENTITY, LONG_ENTITY).forEach {
             service
                 .bean(StructureReplica::class.java)
                 .accept(OrganisationStructureChanged(TenantId(tenant), it, StructureChange.CREATED, node))
@@ -122,9 +123,10 @@ class AuditPackExportHttpTest {
         tenant: UUID,
         period: String,
         seq: Long,
+        entity: String = ENTITY,
     ) {
         EvidenceDb.superuser().use { c ->
-            RetentionPartitionFixture.ensureRetentionPartitions(c, tenant, ENTITY, period)
+            RetentionPartitionFixture.ensureRetentionPartitions(c, tenant, entity, period)
         }
         RetentionPartitionFixture.CHAIN_TABLES.forEach {
             sql(
@@ -132,19 +134,20 @@ class AuditPackExportHttpTest {
                     "content_hash, previous_hash, recorded_at) values (gen_random_uuid(), ?, ?, ?, ?, 'X', ?, ?, " +
                     "null, now())",
                 tenant,
-                ENTITY,
+                entity,
                 period,
                 seq,
                 "c-$it-$period".toByteArray(),
                 "sha256:" + "a".repeat(HASH_LENGTH),
             )
         }
-        seedLocatorAndWorkPaper(tenant, period)
+        seedLocatorAndWorkPaper(tenant, period, entity)
     }
 
     private fun seedLocatorAndWorkPaper(
         tenant: UUID,
         period: String,
+        entity: String,
     ) {
         sql(
             "insert into evidence.document_locator (tenant_id, doc_uuid, version, entity_ref, period_ref, " +
@@ -152,10 +155,10 @@ class AuditPackExportHttpTest {
                 "values (?, ?, 1, ?, ?, date '2026-01-15', 'trace', ?, now(), ?)",
             tenant,
             UUID.randomUUID(),
-            ENTITY,
+            entity,
             period,
             UUID.randomUUID().toString(),
-            "dms://$tenant/$ENTITY/$period",
+            "dms://$tenant/$entity/$period",
         )
         val reference = "reconciliation/$tenant/run-$period/v1"
         val bytes = """{"header":{"periodRef":"$period"}}""".toByteArray()
@@ -165,7 +168,7 @@ class AuditPackExportHttpTest {
                 "event_id, recorded_at, period_ref) values (?, ?, ?, 'RECONCILIATION_WORK_PAPER', ?, ?, ?, now(), ?)",
             UUID.randomUUID(),
             tenant,
-            ENTITY,
+            entity,
             reference,
             sha(bytes),
             UUID.randomUUID().toString(),
@@ -199,7 +202,8 @@ class AuditPackExportHttpTest {
     private fun create(
         tenant: UUID,
         period: String = PERIOD,
-    ) = call("POST", tenant, ENTITY, period, "")
+        entity: String = ENTITY,
+    ) = call("POST", tenant, entity, period, "")
 
     private fun read(
         tenant: UUID,
@@ -228,6 +232,56 @@ class AuditPackExportHttpTest {
                 override fun read(path: String): ByteArray = files.getValue(path)
             },
         )
+    }
+
+    /** A VERIFIED integrity run of [LONG_ENTITY] and [period] whose period digest is [DIGEST]. */
+    private fun seedIntegrityRun(
+        tenant: UUID,
+        period: String,
+    ) {
+        sql(
+            "insert into evidence.integrity_run (tenant_id, entity_ref, period_ref, run_id, run_at, result, cause, " +
+                "chain_length, period_digest) values (?, ?, ?, ?, now(), 'VERIFIED', 'VERIFICATION', 1, ?)",
+            tenant,
+            LONG_ENTITY,
+            period,
+            UUID.randomUUID().toString(),
+            DIGEST,
+        )
+    }
+
+    /** Creates the pack of [LONG_ENTITY], checks the three description files line by line, returns its id. */
+    private fun assertDescriptionLinesWithinEighty(tenant: UUID): String {
+        LONG_ENTITY.length shouldBe ENTITY_REF_LENGTH
+        val created = create(tenant, entity = LONG_ENTITY)
+        created.status() shouldBe 202
+        val packId = created.second.get("packId").asString()
+        val files = packFiles(tenant, packId)
+        PRINTED_FILES.forEach { name ->
+            val text = String(files.getValue(name), Charsets.UTF_8)
+            text.isNotEmpty() shouldBe true
+            text.lines().forEach { (it.codePointCount(0, it.length) <= PRINT_WIDTH) shouldBe true }
+        }
+        verify(tenant, packId).shouldBeInstanceOf<PackageVerification.Valid>()
+        return packId
+    }
+
+    @Test
+    fun `INV-AC-2057 every line of README, bag-info and report is within 80 characters with an integrity run`() {
+        val tenant = tenant()
+        seed(tenant, PERIOD, 1, LONG_ENTITY)
+        seedIntegrityRun(tenant, PERIOD)
+        val packId = assertDescriptionLinesWithinEighty(tenant)
+        val lines = String(packFiles(tenant, packId).getValue(VERIFICATION_REPORT)).lines()
+        lines[lines.indexOf("periodDigest:") + 1] shouldBe "  $DIGEST"
+        lines.contains("periodDigest:") shouldBe true
+    }
+
+    @Test
+    fun `INV-AC-2057 every line of README, bag-info and report is within 80 characters without an integrity run`() {
+        val tenant = tenant()
+        seed(tenant, PERIOD, 1, LONG_ENTITY)
+        assertDescriptionLinesWithinEighty(tenant)
     }
 
     private fun stored(tenant: UUID): Int =
@@ -342,6 +396,11 @@ class AuditPackExportHttpTest {
     private companion object {
         const val ENTITY = "ENT-A"
         const val OTHER_ENTITY = "ENT-B"
+        const val LONG_ENTITY = "entity-0123456789-0123456789-0123456" // 36 characters
+        const val ENTITY_REF_LENGTH = 36
+        const val PRINT_WIDTH = 80
+        val PRINTED_FILES = listOf("README.txt", "bag-info.txt", VERIFICATION_REPORT)
+        val DIGEST = "sha256:" + "0123456789abcdef".repeat(4)
         const val PERIOD = "2026-Q1"
         const val OTHER_PERIOD = "2026-Q2"
         const val EMPTY_PERIOD = "2026-Q3"
