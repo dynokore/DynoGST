@@ -237,6 +237,45 @@ class ExportAuditPackTest {
         files.text("tagmanifest-sha256.txt").contains("verification-report.txt") shouldBe true
     }
 
+    private fun reportOfDigest(digest: String): String {
+        val r = rig(latest = run.copy(periodDigest = digest))
+        r.useCase.execute(pending).state shouldBe AuditPackState.READY
+        return r.stored[0].text("verification-report.txt")
+    }
+
+    @Test
+    fun `INV-AC-2057 a digest with the sha256 prefix is folded onto its own line after two spaces`() {
+        val digest = "sha256:" + "0123456789abcdef".repeat(4)
+        reportOfDigest(digest) shouldBe
+            "result: VERIFIED\nlastRunAt: 2026-11-14T10:00:00Z\nchainLength: 12\nperiodDigest:\n  $digest\n"
+    }
+
+    @Test
+    fun `INV-AC-2057 a digest of 66 characters stays on one line and one of 67 is folded`() {
+        val head = "result: VERIFIED\nlastRunAt: 2026-11-14T10:00:00Z\nchainLength: 12\n"
+        val d66 = "a".repeat(66)
+        val d67 = "b".repeat(67)
+        reportOfDigest(d66) shouldBe head + "periodDigest: $d66\n"
+        reportOfDigest(d67) shouldBe head + "periodDigest:\n  $d67\n"
+    }
+
+    @Test
+    fun `INV-AC-2057 every line of the report has at most 80 code points and the folded value is whole`() {
+        listOf("c".repeat(66), "sha256:" + "d".repeat(64), "e".repeat(67)).forEach { digest ->
+            val text = reportOfDigest(digest)
+            text.lines().forEach { (it.codePointCount(0, it.length) <= MAX_PRINT_LINE) shouldBe true }
+            val lines = text.lines()
+            val at = lines.indexOf("periodDigest:")
+            val value =
+                if (at >= 0) {
+                    lines[at + 1].removePrefix("  ")
+                } else {
+                    lines.single { it.startsWith("periodDigest: ") }.removePrefix("periodDigest: ")
+                }
+            value shouldBe digest
+        }
+    }
+
     @Test
     fun `INV-AC-25916 a period never verified states NEVER_RUN and is still exported`() {
         val r = rig(latest = null)
@@ -356,5 +395,9 @@ class ExportAuditPackTest {
                 "AUDIT_LOG",
                 "VERIFICATION_REPORT",
             )
+    }
+
+    private companion object {
+        const val MAX_PRINT_LINE = 80
     }
 }
