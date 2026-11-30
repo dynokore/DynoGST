@@ -4,6 +4,7 @@ import com.dynokore.gst.access.adapters.http.GatewayAuthentication
 import com.dynokore.gst.access.adapters.http.GatewayTokenIssuance
 import com.dynokore.gst.access.adapters.structure.ReplicaTenantEnvironments
 import com.dynokore.gst.access.adapters.token.NimbusAccessTokenSigner
+import com.dynokore.gst.access.adapters.token.SigningKeySlots
 import com.dynokore.gst.access.application.grant.GrantAudit
 import com.dynokore.gst.access.application.operatorsession.OperatorKeyPublication
 import com.dynokore.gst.access.application.principal.PrincipalTenantResolver
@@ -53,6 +54,10 @@ class TokenUseCases {
 
     @Bean
     fun accessTokenSigner(secrets: SecretStore): AccessTokenSigner = NimbusAccessTokenSigner(secrets)
+
+    /** The six signing-key slots, read at every publication and every read of the key feed (behaviour 24 (b)). */
+    @Bean
+    fun signingKeySlots(store: SecretStore) = SigningKeySlots(store)
 
     @Bean
     fun verificationKeyRegistry(publication: OperatorKeyPublication): VerificationKeyRegistry =

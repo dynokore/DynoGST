@@ -80,6 +80,7 @@ class OperatorKeyPublicationTest {
             .WorkloadPrincipal(
                 context.environment.getRequiredProperty("gst.service"),
             ).value,
+        context.getBean(com.dynokore.gst.access.adapters.token.SigningKeySlots::class.java),
     )
 
     private fun candidate(

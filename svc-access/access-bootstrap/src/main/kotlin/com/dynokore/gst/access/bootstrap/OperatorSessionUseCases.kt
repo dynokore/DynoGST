@@ -7,6 +7,7 @@ import com.dynokore.gst.access.adapters.persistence.JooqAuthorityVersions
 import com.dynokore.gst.access.adapters.persistence.JooqOperatorKeyPublication
 import com.dynokore.gst.access.adapters.structure.ReplicaTenantDirectory
 import com.dynokore.gst.access.adapters.token.NimbusOperatorKeys
+import com.dynokore.gst.access.adapters.token.SigningKeySlots
 import com.dynokore.gst.access.application.elevation.ElevationCallers
 import com.dynokore.gst.access.application.elevation.Elevations
 import com.dynokore.gst.access.application.grant.GrantAudit
@@ -49,6 +50,7 @@ class OperatorSessionUseCases {
         tx: TransactionRunner,
         events: OperatorSessionKeysChangedOutbox,
         environment: Environment,
+        slots: SigningKeySlots,
     ): OperatorKeyPublication =
         JooqOperatorKeyPublication(
             dsl,
@@ -56,6 +58,7 @@ class OperatorSessionUseCases {
             tx,
             events,
             WorkloadPrincipal(environment.getRequiredProperty("gst.service")).value,
+            slots,
         )
 
     @Bean

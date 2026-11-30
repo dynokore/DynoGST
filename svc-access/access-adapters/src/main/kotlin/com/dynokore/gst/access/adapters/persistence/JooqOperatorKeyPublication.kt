@@ -4,6 +4,8 @@ import com.dynokore.gst.access.adapters.events.OperatorSessionKeysChangedOutbox
 import com.dynokore.gst.access.adapters.events.PublishedKey
 import com.dynokore.gst.access.adapters.persistence.jooq.tables.references.LINK_SESSION_KEY
 import com.dynokore.gst.access.adapters.persistence.jooq.tables.references.VERIFICATION_KEY
+import com.dynokore.gst.access.adapters.token.SigningKeySlots
+import com.dynokore.gst.access.adapters.token.SlotKey
 import com.dynokore.gst.access.application.operatorsession.OperatorKeyPublication
 import com.dynokore.gst.access.application.token.SigningKeyUnavailable
 import com.dynokore.gst.access.domain.revocation.KeyUse
@@ -15,13 +17,17 @@ import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.jooq.impl.SQLDataType
 import org.slf4j.LoggerFactory
+import java.time.Duration
+import java.time.Instant
 import java.time.ZoneOffset
 
 /**
  * INV-Q-16473 A: the verification-key rows and the outbox record of OperatorSessionKeysChanged are written in one
  * platform-bound transaction, so a key is published (committed) before its first signing. A kid already stored keeps
- * its row; a candidate whose kid is stored under another use is refused. When any row was new, the event carries every
- * key still valid, machine keys included, since a replica replaces both sets from one event.
+ * its row; a candidate whose kid is stored under another use is refused. When any row was new, the event carries the
+ * keys still valid, machine keys included, since a replica replaces both sets from one event; at most
+ * [OperatorSessionKeysChangedOutbox.MAX_KEYS] of them, in the order of behaviour 24 (b) of INV-REQ-1101.
+ * The first candidate is the key being signed with.
  */
 class JooqOperatorKeyPublication(
     private val dsl: DSLContext,
@@ -29,6 +35,7 @@ class JooqOperatorKeyPublication(
     private val tx: TransactionRunner,
     private val outbox: OperatorSessionKeysChangedOutbox,
     private val actor: String,
+    private val slots: SigningKeySlots,
     private val ids: UuidV7 = UuidV7(),
 ) : OperatorKeyPublication {
     override fun publish(candidates: List<VerificationKey>): List<VerificationKey> {
@@ -47,27 +54,64 @@ class JooqOperatorKeyPublication(
             candidates.onEach { require(it.use == LINK_SESSION) { "a link-session key has use LINK_SESSION" } },
         )
 
+    /**
+     * One transaction under one blocking advisory lock of its own, taken before any row is read, so a later record
+     * never omits a key committed before it. The valid keys take their effective validUntil from the recorded facts
+     * and the first six of the order of behaviour 24 (b) are published, with the six slots as read now. The key of a
+     * next slot that the selection leaves out is not stored while it is not yet stored; it is not returned. No fact
+     * is written here.
+     */
     private fun publishItems(candidates: List<PublishedKey>): List<PublishedKey> =
         tenants.bindPlatform(actor) {
             tx.inTransaction {
-                val inserted = candidates.sumOf { insert(it) }
+                dsl.select(DSL.function(DSL.name("pg_advisory_xact_lock"), SQLDataType.OTHER, DSL.inline(LOCK_KEY))).fetch()
                 val rows = storedKeys()
                 refuseSharedKid(rows)
-                val stored =
-                    candidates.map { candidate ->
-                        rows.singleOrNull { it.kid == candidate.kid && it.use == candidate.use }
-                            ?: run {
-                                log.error("key publication refused: kid {} is stored under another use", candidate.kid)
-                                throw SigningKeyUnavailable("the key ${candidate.kid} is stored under another use")
-                            }
-                    }
+                refuseOtherUse(candidates, rows)
+                val facts = SigningKeyFacts.read(dsl)
                 val now = candidates.maxOf { it.validFrom }
-                val valid = rows.filter { it.validUntil.isAfter(now) }
-                // a new row or an expired key leaving the valid set changes what replicas must hold
-                if (inserted > 0 || !lastPublishedCarries(valid)) outbox.publishAll(valid)
-                stored
+                val signing = candidates.first()
+                refuseRetiredSigning(signing, facts, now)
+                val storedKids = rows.map { it.kid }.toSet()
+                val pool = rows + candidates.filter { it.kid !in storedKids }.distinctBy { it.kid }
+                val valid = pool.map { facts.effective(it) }.filter { it.validUntil.isAfter(now) }
+                val ordered = SigningKeyOrder.of(valid, facts, slots.read(), signing.kid)
+                val selected = ordered.take(OperatorSessionKeysChangedOutbox.MAX_KEYS)
+                ordered.drop(selected.size).forEach {
+                    log.error("key {} of use {} is left out of the key feed: more than six keys are valid", it.kid, it.use)
+                }
+                val selectedKids = selected.map { it.kid }.toSet()
+                val inserted =
+                    candidates.filter { it.kid !in storedKids && it.kid in selectedKids }.sumOf { insert(it) }
+                if (inserted > 0 || !lastPublishedCarries(selected)) outbox.publishAll(selected)
+                candidates
+                    .filter { it.kid in storedKids || it.kid in selectedKids }
+                    .map { c -> rows.firstOrNull { it.kid == c.kid } ?: c }
             }
         }
+
+    private fun refuseOtherUse(
+        candidates: List<PublishedKey>,
+        rows: List<PublishedKey>,
+    ) = candidates.forEach { candidate ->
+        if (rows.any { it.kid == candidate.kid && it.use != candidate.use }) {
+            log.error("key publication refused: kid {} is stored under another use", candidate.kid)
+            throw SigningKeyUnavailable("the key ${candidate.kid} is stored under another use")
+        }
+    }
+
+    /** Behaviour 24 (c): a key signs nothing 15 minutes or more after its retirement time. */
+    private fun refuseRetiredSigning(
+        signing: PublishedKey,
+        facts: SigningKeyFacts,
+        now: Instant,
+    ) {
+        val retired = facts.retired[signing.kid]
+        if (retired != null && !now.isBefore(retired.plus(SigningKeyRetirement.SIGNING_REFUSAL))) {
+            log.error("signing refused: key {} was retired at {}", signing.kid, retired)
+            throw SigningKeyUnavailable("the key ${signing.kid} is retired and signs nothing")
+        }
+    }
 
     private fun insert(candidate: PublishedKey): Int =
         if (candidate.use == LINK_SESSION) {
@@ -132,6 +176,9 @@ class JooqOperatorKeyPublication(
 
     private companion object {
         const val LINK_SESSION = "LINK_SESSION"
+
+        /** The key of the one advisory transaction lock of key publication ("keypub" in ASCII). */
+        const val LOCK_KEY = 0x6b6579707562L
         private val log = LoggerFactory.getLogger(JooqOperatorKeyPublication::class.java)
     }
 
@@ -146,5 +193,77 @@ class JooqOperatorKeyPublication(
                 .fetchOne(0, org.jooq.JSONB::class.java)
                 ?.data()
         return last != null && outbox.carriesAll(last, valid)
+    }
+}
+
+/** Behaviour 24 (c) times: how long a retired key stays valid for verification, and when it stops signing. */
+object SigningKeyRetirement {
+    val OVERLAP: Duration = Duration.ofMinutes(30)
+    val SIGNING_REFUSAL: Duration = Duration.ofMinutes(15)
+}
+
+/** The recorded facts of behaviour 24 (c), by kid. They are read here only; the periodic run records them. */
+class SigningKeyFacts(
+    val firstCurrent: Map<String, Instant>,
+    val retired: Map<String, Instant>,
+) {
+    /** The key with the earlier of its own validUntil and the retirement time plus the overlap; rows are unchanged. */
+    fun effective(key: PublishedKey): PublishedKey {
+        val limit = retired[key.kid]?.plus(SigningKeyRetirement.OVERLAP) ?: return key
+        return if (limit.isBefore(key.validUntil)) key.copy(validUntil = limit) else key
+    }
+
+    companion object {
+        const val FIRST_CURRENT = "FIRST_CURRENT"
+        const val RETIRED = "RETIRED"
+
+        fun read(dsl: DSLContext): SigningKeyFacts {
+            val fact = DSL.field(DSL.name("fact"), SQLDataType.CLOB)
+            val at = DSL.field(DSL.name("fact_at"), SQLDataType.TIMESTAMPWITHTIMEZONE)
+            val kid = DSL.field(DSL.name("kid"), SQLDataType.CLOB)
+            val rows = dsl.select(kid, fact, at).from(DSL.table(DSL.name("access", "signing_key_fact"))).fetch()
+
+            fun of(name: String) = rows.filter { it.get(fact) == name }.associate { it.get(kid)!! to it.get(at)!!.toInstant() }
+            return SigningKeyFacts(of(FIRST_CURRENT), of(RETIRED))
+        }
+    }
+}
+
+/** The order of behaviour 24 (b); the first six are the key feed. Equal times are ordered by kid. */
+object SigningKeyOrder {
+    @Suppress("CyclomaticComplexMethod")
+    fun of(
+        keys: List<PublishedKey>,
+        facts: SigningKeyFacts,
+        slots: List<SlotKey>,
+        signingKid: String?,
+    ): List<PublishedKey> {
+        fun group(key: PublishedKey) =
+            when {
+                key.kid == signingKid -> 1
+                slots.any { !it.next && it.kid == key.kid } -> 2
+                key.kid in facts.firstCurrent && key.kid !in facts.retired -> 3
+                key.kid in facts.firstCurrent && key.kid in facts.retired -> 4
+                slots.any { it.next && it.kid == key.kid } -> 5
+                else -> 6
+            }
+
+        fun useIndex(key: PublishedKey) = SigningKeySlots.USE_ORDER.indexOf(key.use)
+
+        fun time(key: PublishedKey): Instant =
+            when (group(key)) {
+                3 -> facts.firstCurrent.getValue(key.kid)
+                4 -> facts.retired.getValue(key.kid)
+                else -> key.validFrom
+            }
+        val inGroup =
+            Comparator<PublishedKey> { a, b ->
+                when (group(a)) {
+                    2, 5 -> useIndex(a).compareTo(useIndex(b))
+                    3, 4, 6 -> time(b).compareTo(time(a))
+                    else -> 0
+                }
+            }
+        return keys.sortedWith(compareBy<PublishedKey> { group(it) }.then(inGroup).thenBy { it.kid })
     }
 }

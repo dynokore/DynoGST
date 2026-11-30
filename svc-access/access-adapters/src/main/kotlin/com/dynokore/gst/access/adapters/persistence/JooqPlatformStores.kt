@@ -3,10 +3,13 @@ package com.dynokore.gst.access.adapters.persistence
 import com.dynokore.gst.access.adapters.persistence.jooq.tables.references.REVOCATION_ENTRY
 import com.dynokore.gst.access.adapters.persistence.jooq.tables.references.REVOCATION_HEAD
 import com.dynokore.gst.access.adapters.persistence.jooq.tables.references.VERIFICATION_KEY
+import com.dynokore.gst.access.adapters.events.PublishedKey
+import com.dynokore.gst.access.adapters.token.SigningKeySlots
 import com.dynokore.gst.access.application.authorise.PlatformRead
 import com.dynokore.gst.access.application.keys.EntryPosition
 import com.dynokore.gst.access.application.keys.RevocationStore
 import com.dynokore.gst.access.application.keys.VerificationKeyStore
+import com.dynokore.gst.access.application.keys.VerificationKeys
 import com.dynokore.gst.access.domain.revocation.KeyUse
 import com.dynokore.gst.access.domain.revocation.RevocationEntry
 import com.dynokore.gst.access.domain.revocation.RevocationKind
@@ -15,6 +18,7 @@ import com.dynokore.platform.tenancykernel.PlatformTenantBinding
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -78,25 +82,40 @@ class JooqRevocationStore(
         }
 }
 
+/**
+ * `getVerificationKeys` (machine access keys only), behaviour 24 (c) of INV-REQ-1101: each key has its effective
+ * validUntil from the recorded retirement facts, the keys usable now are taken in the order of behaviour 24 (b) and at
+ * most [VerificationKeys.MAX_KEYS] (the contract's maxItems) are returned. Rows are not changed.
+ */
 class JooqVerificationKeyStore(
     private val dsl: DSLContext,
     private val reads: PlatformReads,
+    private val slots: SigningKeySlots,
+    private val clock: Clock,
 ) : VerificationKeyStore {
     override fun all(): List<VerificationKey> =
         reads.read {
-            dsl
-                .selectFrom(VERIFICATION_KEY)
-                .where(VERIFICATION_KEY.USE.eq(KeyUse.MACHINE_ACCESS.name))
-                .orderBy(VERIFICATION_KEY.KID)
-                .fetch()
-                .map {
-                    VerificationKey(
-                        it.kid.column("kid"),
-                        it.alg.column("alg"),
-                        it.publicKey.column("publicKey"),
-                        it.validFrom.column("validFrom").toInstant(),
-                        it.validUntil.column("validUntil").toInstant(),
-                    )
-                }
+            val now = clock.instant()
+            val facts = SigningKeyFacts.read(dsl)
+            val usable =
+                dsl
+                    .selectFrom(VERIFICATION_KEY)
+                    .where(VERIFICATION_KEY.USE.eq(KeyUse.MACHINE_ACCESS.name))
+                    .fetch()
+                    .map {
+                        PublishedKey(
+                            it.kid.column("kid"),
+                            KeyUse.MACHINE_ACCESS.name,
+                            it.alg.column("alg"),
+                            it.publicKey.column("publicKey"),
+                            it.validFrom.column("validFrom").toInstant(),
+                            it.validUntil.column("validUntil").toInstant(),
+                        )
+                    }.map { facts.effective(it) }
+                    .filter { !now.isBefore(it.validFrom) && now.isBefore(it.validUntil) }
+            SigningKeyOrder
+                .of(usable, facts, slots.read(), null)
+                .take(VerificationKeys.MAX_KEYS)
+                .map { VerificationKey(it.kid, it.alg, it.publicKey, it.validFrom, it.validUntil) }
         }
 }

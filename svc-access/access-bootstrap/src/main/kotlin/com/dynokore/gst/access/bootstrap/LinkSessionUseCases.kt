@@ -4,6 +4,7 @@ import com.dynokore.gst.access.adapters.events.OperatorSessionKeysChangedOutbox
 import com.dynokore.gst.access.adapters.persistence.JooqOperatorKeyPublication
 import com.dynokore.gst.access.adapters.token.LinkSessionKeyPublication
 import com.dynokore.gst.access.adapters.token.LinkSessionSigner
+import com.dynokore.gst.access.adapters.token.SigningKeySlots
 import com.dynokore.gst.access.application.link.LinkSessionIssuer
 import com.dynokore.gst.access.application.link.LinkTenants
 import com.dynokore.gst.access.application.link.VerifySignatoryLinkUseCase
@@ -30,6 +31,7 @@ class LinkSessionUseCases {
         tx: TransactionRunner,
         events: OperatorSessionKeysChangedOutbox,
         environment: Environment,
+        slots: SigningKeySlots,
     ): LinkSessionKeyPublication {
         val publication =
             JooqOperatorKeyPublication(
@@ -38,6 +40,7 @@ class LinkSessionUseCases {
                 tx,
                 events,
                 WorkloadPrincipal(environment.getRequiredProperty("gst.service")).value,
+                slots,
             )
         return LinkSessionKeyPublication { publication.publishLinkSessionKeys(it) }
     }

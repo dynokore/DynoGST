@@ -5,6 +5,7 @@ import com.dynokore.gst.access.adapters.http.WorkloadGatewayCaller
 import com.dynokore.gst.access.adapters.persistence.JooqRevocationStore
 import com.dynokore.gst.access.adapters.persistence.JooqVerificationKeyStore
 import com.dynokore.gst.access.adapters.persistence.PlatformReads
+import com.dynokore.gst.access.adapters.token.SigningKeySlots
 import com.dynokore.gst.access.application.keys.CursorKey
 import com.dynokore.gst.access.application.keys.RevocationList
 import com.dynokore.gst.access.application.keys.RevocationStore
@@ -49,7 +50,9 @@ class KeyServingUseCases {
     fun verificationKeyStore(
         dsl: DSLContext,
         reads: PlatformReads,
-    ): VerificationKeyStore = JooqVerificationKeyStore(dsl, reads)
+        slots: SigningKeySlots,
+        clock: Clock,
+    ): VerificationKeyStore = JooqVerificationKeyStore(dsl, reads, slots, clock)
 
     /**
      * The cursor integrity key is read through SecretStore at every use (STK-29): a rotated secret needs no restart.
