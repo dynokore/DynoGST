@@ -258,4 +258,44 @@ class RecordDocumentResultBuilderTest {
         codes(m) shouldBe listOf("PER-012")
         presenceDates.toSet() shouldBe setOf(LocalDate.of(2026, 3, 20))
     }
+
+    @Test
+    fun `INV-AC-26477 X1 a purchase without the apportionment election is held PER-012 in the 202 shape`() {
+        elected = setOf("exchangeRateSource")
+        val m = built(purchaseE1)
+        m.keys shouldBe
+            setOf("docUuid", "version", "scopeVerdict", "transactionDate", "prescribedPeriodRef", "reasons")
+        codes(m) shouldBe listOf("PER-012")
+        val reason = reasons(m).single()
+        reason.keys shouldBe setOf("code", "field", "message")
+        reason["message"] shouldBe "No apportionment mode election is in force"
+    }
+
+    @Test
+    fun `INV-AC-26477 X2 an election effective the day after the date holds and one effective that day does not`() {
+        electedFrom = LocalDate.of(2026, 3, 21)
+        codes(built(purchaseE1)) shouldBe listOf("PER-012")
+        electedFrom = LocalDate.of(2026, 3, 20)
+        built(purchaseE1).containsKey("reasons") shouldBe false
+        presenceDates.filter { it != LocalDate.of(2026, 3, 20) } shouldBe emptyList()
+        presenceDates.isEmpty() shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-26477 X3 a sale with no election is never held PER-012`() {
+        elected = emptySet()
+        built(c1).containsKey("reasons") shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-26477 X4 a purchase with no basis and no apportionment election carries PER-011 then PER-012`() {
+        elected = emptySet()
+        codes(built(purchase.copy(entityRef = "E2"))) shouldBe listOf("PER-011", "PER-012")
+    }
+
+    @Test
+    fun `INV-AC-26477 X5 look-alike attribute names are not the election and the purchase is held`() {
+        elected = setOf("apportionmentmode", "apportionmentMode ")
+        codes(built(purchaseE1)) shouldBe listOf("PER-012")
+    }
 }
