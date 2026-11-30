@@ -119,4 +119,117 @@ class TestConnectionTest {
         uc(ProbeOutcome(TestClass.SUCCESS, "OK-CODE"), BreakerState.CLOSED).test(t, "C").detail shouldBe null
         recorded shouldBe listOf(false, true)
     }
+
+    private val saves = mutableListOf<ConnectionState>()
+    private var reads = 0
+    private var probes = 0
+
+    private fun steps(breaker: BreakerState) =
+        TestConnection(
+            { _, _ ->
+                probes++
+                ProbeOutcome(TestClass.UNREACHABLE, "CONNECT-TIMEOUT")
+            },
+            { _, ok ->
+                recorded += ok
+                breaker
+            },
+            object : ConnectionStatusStore {
+                override fun stored(
+                    tenant: TenantRef,
+                    connectionRef: String,
+                ): ConnectionState? {
+                    reads++
+                    return stored
+                }
+
+                override fun save(
+                    tenant: TenantRef,
+                    connectionRef: String,
+                    state: ConnectionState,
+                ) {
+                    saves += state
+                    stored = state
+                }
+            },
+            { _, _, s, r -> events += s to r },
+            Clock.fixed(now, ZoneOffset.UTC),
+        )
+
+    @Test
+    fun `INV-AC-30470 probe step calls probe and breaker once and neither store nor events`() {
+        val c = steps(BreakerState.OPEN)
+        val p = c.probe(t, "C")
+        probes shouldBe 1
+        recorded shouldBe listOf(false)
+        p.state shouldBe ConnectionState.DOWN
+        p.detail shouldBe "CONNECT-TIMEOUT"
+        p.checkedAt shouldBe now
+        reads shouldBe 0
+        saves shouldBe emptyList()
+        events shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-30470 store step with a differing status saves and returns the earlier status without an event`() {
+        val c = steps(BreakerState.OPEN)
+        val s = c.store(t, c.probe(t, "C"))
+        s shouldBe StoreStep(ConnectionState.UP, true)
+        saves shouldBe listOf(ConnectionState.DOWN)
+        events shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-30470 store step with an equal status saves nothing and reports no change`() {
+        stored = ConnectionState.DOWN
+        val c = steps(BreakerState.OPEN)
+        val s = c.store(t, c.probe(t, "C"))
+        s shouldBe StoreStep(ConnectionState.DOWN, false)
+        saves shouldBe emptyList()
+        events shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-30470 store step with no stored status saves and returns null as the earlier status`() {
+        stored = null
+        val c = steps(BreakerState.OPEN)
+        val s = c.store(t, c.probe(t, "C"))
+        s shouldBe StoreStep(null, true)
+        saves shouldBe listOf(ConnectionState.DOWN)
+        events shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-30470 announce step requests the event for a changed status with state and detail`() {
+        val c = steps(BreakerState.OPEN)
+        val p = c.probe(t, "C")
+        c.announce(t, p, StoreStep(ConnectionState.UP, true))
+        events shouldBe listOf(ConnectionState.DOWN to "CONNECT-TIMEOUT")
+        reads shouldBe 0
+        saves shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-30470 announce step for an unchanged or absent earlier status per the store report`() {
+        val c = steps(BreakerState.OPEN)
+        val p = c.probe(t, "C")
+        c.announce(t, p, StoreStep(ConnectionState.DOWN, false))
+        events shouldBe emptyList()
+        c.announce(t, p, StoreStep(null, true))
+        events shouldBe listOf(ConnectionState.DOWN to "CONNECT-TIMEOUT")
+    }
+
+    @Test
+    fun `INV-AC-30470 composed test behaves as before for differing equal and absent stored status`() {
+        val c = steps(BreakerState.OPEN)
+        c.test(t, "C").checkedAt shouldBe now
+        events shouldBe listOf(ConnectionState.DOWN to "CONNECT-TIMEOUT")
+        saves shouldBe listOf(ConnectionState.DOWN)
+        c.test(t, "C")
+        events.size shouldBe 1
+        stored = null
+        c.test(t, "C")
+        events.size shouldBe 2
+        probes shouldBe 3
+    }
 }

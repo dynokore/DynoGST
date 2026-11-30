@@ -74,6 +74,21 @@ data class ConnectionTestResult(
     val checkedAt: Instant,
 )
 
+/** Result of the probe step: class, detail code, breaker state after the outcome and the one check time. */
+data class ProbeStep(
+    val connectionRef: String,
+    val classification: TestClass,
+    val detail: String?,
+    val state: ConnectionState,
+    val checkedAt: Instant,
+)
+
+/** Result of the store step: the status stored before (null if none) and whether it differed from the new one. */
+data class StoreStep(
+    val before: ConnectionState?,
+    val changed: Boolean,
+)
+
 /**
  * `testConnection` (INV-REQ-835, INV-REQ-836 behavior 4): probes the AP, records the outcome in the breaker and
  * returns the class with `state` equal to the breaker state after the outcome. The state never comes from the class
@@ -90,19 +105,46 @@ class TestConnection(
     private val events: ConnectionStatusEvents,
     private val clock: Clock,
 ) {
-    fun test(
+    /** Step 1: probes the AP and records the breaker outcome; touches neither the status store nor the events. */
+    fun probe(
         tenant: TenantRef,
         connectionRef: String,
-    ): ConnectionTestResult {
+    ): ProbeStep {
         val outcome = probe.probe(tenant, connectionRef)
         val success = outcome.classification == TestClass.SUCCESS
         val detail = if (success) null else outcome.detail?.let { if (CODE.matches(it)) it else UNKNOWN_DETAIL }
         val state = breaker.record(connectionRef, success).state
-        if (status.stored(tenant, connectionRef) != state) {
-            status.save(tenant, connectionRef, state)
-            events.requestChanged(tenant, connectionRef, state, detail)
-        }
-        return ConnectionTestResult(connectionRef, outcome.classification, detail, state, clock.instant())
+        return ProbeStep(connectionRef, outcome.classification, detail, state, clock.instant())
+    }
+
+    /** Step 2: reads the stored status and saves the new one where it differs; requests no event. */
+    fun store(
+        tenant: TenantRef,
+        step: ProbeStep,
+    ): StoreStep {
+        val before = status.stored(tenant, step.connectionRef)
+        val changed = before != step.state
+        if (changed) status.save(tenant, step.connectionRef, step.state)
+        return StoreStep(before, changed)
+    }
+
+    /** Step 3: requests `ConnectionStatusChanged` only where the store step reported a change. */
+    fun announce(
+        tenant: TenantRef,
+        step: ProbeStep,
+        stored: StoreStep,
+    ) {
+        if (stored.changed) events.requestChanged(tenant, step.connectionRef, step.state, step.detail)
+    }
+
+    fun test(
+        tenant: TenantRef,
+        connectionRef: String,
+    ): ConnectionTestResult {
+        val step = probe(tenant, connectionRef)
+        val stored = store(tenant, step)
+        announce(tenant, step, stored)
+        return ConnectionTestResult(connectionRef, step.classification, step.detail, step.state, step.checkedAt)
     }
 
     private companion object {
