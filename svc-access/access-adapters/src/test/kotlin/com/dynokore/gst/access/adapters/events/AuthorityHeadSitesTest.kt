@@ -1,6 +1,10 @@
 package com.dynokore.gst.access.adapters.events
 
+import com.dynokore.gst.access.adapters.persistence.JooqInstallationOperatorGrants
 import com.dynokore.gst.access.application.consent.ConsentAuthorityRecord
+import com.dynokore.gst.access.application.grant.GrantAudit
+import com.dynokore.gst.access.application.grant.GrantAuditEntry
+import com.dynokore.gst.access.application.grant.GrantRepository
 import com.dynokore.gst.access.application.grant.RoleGrantChange
 import com.dynokore.gst.access.application.grant.RoleGrantState
 import com.dynokore.gst.access.domain.consent.Consent
@@ -9,7 +13,9 @@ import com.dynokore.gst.access.domain.consent.ConsentStatus
 import com.dynokore.gst.access.domain.consent.ConsentTerms
 import com.dynokore.gst.access.domain.consent.ScopeItem
 import com.dynokore.gst.access.domain.grant.EntityRef
+import com.dynokore.gst.access.domain.grant.Grant
 import com.dynokore.gst.access.domain.grant.GrantRef
+import com.dynokore.gst.access.domain.grant.GranteeKind
 import com.dynokore.gst.access.domain.grant.IdentityRef
 import com.dynokore.gst.access.domain.grant.ScopeLevel
 import com.dynokore.gst.access.domain.grant.TenantRef
@@ -18,7 +24,9 @@ import com.dynokore.gst.access.domain.principal.PrincipalType
 import com.dynokore.gst.access.domain.principal.ServicePrincipal
 import com.dynokore.gst.access.domain.role.Role
 import com.dynokore.platform.outboxandqueue.OutboundEvent
+import com.dynokore.platform.tenancykernel.PlatformTenantBinding
 import com.dynokore.platform.tenancykernel.TenantId
+import com.dynokore.platform.tenancykernel.TransactionRunner
 import com.networknt.schema.InputFormat
 import com.networknt.schema.SchemaRegistry
 import com.networknt.schema.SpecificationVersion
@@ -112,6 +120,60 @@ class AuthorityHeadSitesTest {
             41L
         }
         assertEquals(listOf(41L), head.advanced)
+    }
+
+    @Test
+    fun `INV-AC-9051 an operator step append advances the head record with its authorityVersion`() {
+        val platform =
+            object : PlatformTenantBinding {
+                override fun <T> bindPlatform(
+                    actor: String,
+                    block: () -> T,
+                ): T = block()
+            }
+        val tx =
+            object : TransactionRunner {
+                override fun <T> inTransaction(block: () -> T): T = block()
+            }
+        val versions = ArrayDeque(listOf(51L, 52L))
+        val grants =
+            object : GrantRepository by org.mockito.Mockito.mock(GrantRepository::class.java) {
+                private var refs = 0
+
+                override fun lockIdentity(
+                    identity: IdentityRef,
+                    kind: GranteeKind,
+                ) = Unit
+
+                override fun insert(grant: Grant) = Unit
+
+                override fun nextAuthorityVersion(): Long = versions.removeFirst()
+
+                override fun nextGrantRef(): GrantRef = GrantRef("GRT-OP-${++refs}")
+            }
+        val audit =
+            object : GrantAudit {
+                override fun record(entry: GrantAuditEntry) = Unit
+            }
+        val stores =
+            InstallationOperatorStores(
+                grants,
+                org.mockito.Mockito.mock(JooqInstallationOperatorGrants::class.java),
+                org.mockito.Mockito.mock(StoredAuthorityVersions::class.java),
+                head,
+                InMemoryAuthorityIncarnation(),
+            )
+        InstallationOperatorReconciler(
+            platform,
+            tx,
+            stores,
+            writer,
+            AuthorityChangedPayloads(mapper, InMemoryAuthorityIncarnation()),
+            audit,
+            Clock.systemUTC(),
+        ).reconcile(listOf(IdentityRef("op-1"), IdentityRef("op-2")), "installer", "run-1")
+        assertEquals(listOf(51L, 52L), head.advanced)
+        assertEquals(52L, head.current())
     }
 
     @Test
