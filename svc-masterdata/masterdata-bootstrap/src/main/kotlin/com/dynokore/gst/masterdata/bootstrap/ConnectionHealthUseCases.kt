@@ -1,5 +1,6 @@
 package com.dynokore.gst.masterdata.bootstrap
 
+import com.dynokore.gst.masterdata.adapters.connection.connectionSecretRef
 import com.dynokore.gst.masterdata.adapters.events.ConnectionCredentialExpiryReminderOutbox
 import com.dynokore.gst.masterdata.adapters.events.ConnectionStatusChangedOutbox
 import com.dynokore.gst.masterdata.adapters.http.HealthExtras
@@ -33,7 +34,6 @@ import com.dynokore.gst.masterdata.domain.connection.HealthSettings
 import com.dynokore.platform.configresolver.PolicyReader
 import com.dynokore.platform.outboxandqueue.OutboxWriter
 import com.dynokore.platform.serviceruntime.binding.SecretNotFound
-import com.dynokore.platform.serviceruntime.binding.SecretRef
 import com.dynokore.platform.serviceruntime.identity.WorkloadPrincipal
 import com.dynokore.platform.tenancykernel.PlatformTenantBinding
 import com.dynokore.platform.tenancykernel.TenantContext
@@ -142,12 +142,15 @@ class ConnectionHealthUseCases {
         clock: Clock,
     ) = EvaluateConnectionStatus(tx, ports, memory, publisher, settings, clock)
 
-    /** Adapts the runtime secret store to the application's read port (the value proves the reference resolves). */
+    /**
+     * Adapts the runtime secret store to the application's read port (the value proves the reference resolves). A text
+     * that [connectionSecretRef] refuses reads as an absent secret (INV-REQ-834 behavior 4).
+     */
     @Bean
     fun rotationSecretStore(secrets: RuntimeSecretStore): RotationSecretStore =
         RotationSecretStore { ref ->
             try {
-                secrets.read(SecretRef(ref)).reveal().toCharArray()
+                connectionSecretRef(ref)?.let { secrets.read(it).reveal().toCharArray() }
             } catch (_: SecretNotFound) {
                 null
             }

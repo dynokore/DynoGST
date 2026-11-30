@@ -6,7 +6,6 @@ import com.dynokore.gst.masterdata.domain.connection.ConnectionTestResult
 import com.dynokore.gst.masterdata.domain.connection.TestClass
 import com.dynokore.platform.adapterruntime.ResilientExecutor
 import com.dynokore.platform.serviceruntime.binding.SecretNotFound
-import com.dynokore.platform.serviceruntime.binding.SecretRef
 import com.dynokore.platform.serviceruntime.binding.SecretStore
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -23,6 +22,7 @@ import java.net.http.HttpResponse
  * [ConnectionTestResult], never a raw error: a credential reference that names no secret, or a 401 or 403 answer, is
  * AUTHENTICATION_REFUSED; a 2xx answer SUCCESS; any other status UNEXPECTED_RESPONSE; a network, DNS, timeout or open
  * breaker failure UNREACHABLE. The detail is a code; neither the secret nor any error text is ever returned or logged.
+ * The reference is built only by [connectionSecretRef]: a text it refuses names no secret, so nothing is read or sent.
  */
 class HttpConnectionTester(
     private val executor: ResilientExecutor,
@@ -32,10 +32,10 @@ class HttpConnectionTester(
     override fun test(record: ConnectionRecord): ConnectionTestResult {
         val secret =
             try {
-                secrets.read(SecretRef(record.credentialRef)).reveal()
+                connectionSecretRef(record.credentialRef)?.let { secrets.read(it).reveal() }
             } catch (_: SecretNotFound) {
-                return ConnectionTestResult(TestClass.AUTHENTICATION_REFUSED, CREDENTIAL_REFUSED)
-            }
+                null
+            } ?: return ConnectionTestResult(TestClass.AUTHENTICATION_REFUSED, CREDENTIAL_REFUSED)
         return try {
             classify(executor.execute { send(record.endpoint, secret) })
         } catch (expected: Exception) {

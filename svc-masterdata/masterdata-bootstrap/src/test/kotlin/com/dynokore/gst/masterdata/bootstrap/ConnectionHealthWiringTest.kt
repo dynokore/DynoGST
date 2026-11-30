@@ -326,7 +326,7 @@ class ConnectionHealthWiringTest {
     fun `a replacement that does not resolve, the current reference and an unknown connection are refused`() =
         on { env ->
             val ref = env.create()
-            assertThat(env.rotate(ref, "connections/absent").status).isEqualTo(400)
+            assertThat(env.rotate(ref, "absent").status).isEqualTo(400)
             assertThat(env.rotate(ref, TestSecrets.CONNECTION_CREDENTIAL_REF).status).isEqualTo(400)
             assertThat(env.rotate("CON-999999", TestSecrets.CONNECTION_CREDENTIAL_REF_2).status).isEqualTo(404)
             assertThat(env.health("CON-999999").status).isEqualTo(404)
@@ -368,7 +368,7 @@ class ConnectionHealthWiringTest {
         on(overlap = null) { env -> mapped += env.rotate(env.create(), TestSecrets.CONNECTION_CREDENTIAL_REF_2).code!! }
         on { env ->
             val ref = env.create()
-            mapped += env.rotate(ref, "connections/absent").code!!
+            mapped += env.rotate(ref, "absent").code!!
             mapped += env.rotate(ref, TestSecrets.CONNECTION_CREDENTIAL_REF).code!!
         }
         assertThat(mapped).isEqualTo(declared.toSet())

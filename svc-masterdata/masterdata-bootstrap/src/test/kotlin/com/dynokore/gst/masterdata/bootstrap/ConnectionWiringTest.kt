@@ -254,7 +254,7 @@ class ConnectionWiringTest {
     @Test
     fun `INV-AC-1884 a connection test with a wrong credential reference returns authentication refused`() =
         on("SANDBOX") { env ->
-            val ref = env.create("SANDBOX", credentialRef = "connections/wrong-reference", service = "DIRECTORY")
+            val ref = env.create("SANDBOX", credentialRef = "wrong-reference", service = "DIRECTORY")
             val answer = env.test(ref)
             assertThat(answer.status).isEqualTo(200)
             assertThat(answer.node.get("classification").asString()).isEqualTo("AUTHENTICATION_REFUSED")
@@ -264,7 +264,7 @@ class ConnectionWiringTest {
     @Test
     fun `INV-AC-8628 a classified result is returned and carries the class and no raw error text`() =
         on("SANDBOX") { env ->
-            val ref = env.create("SANDBOX", credentialRef = "connections/wrong-reference")
+            val ref = env.create("SANDBOX", credentialRef = "wrong-reference")
             val answer = env.test(ref)
             assertThat(answer.status).isEqualTo(200)
             assertThat(answer.node.get("classification").asString()).isEqualTo("AUTHENTICATION_REFUSED")
