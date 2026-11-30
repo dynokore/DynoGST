@@ -16,7 +16,7 @@ object TestSecrets {
     ): Path {
         val root = mountRoot ?: Files.createTempDirectory("tenancy-secrets")
         write(root, "tenancy/binding-key-current", bindingKey)
-        write(root, "tenancy/period-list-cursor-key", CURSOR_KEY)
+        write(root, "tenancy-svc/period-list-cursor-key", CURSOR_KEY)
         write(root, "db/tenancy_runtime", databasePassword)
         if (mountRoot == null) root.toFile().deleteOnExit()
         return root

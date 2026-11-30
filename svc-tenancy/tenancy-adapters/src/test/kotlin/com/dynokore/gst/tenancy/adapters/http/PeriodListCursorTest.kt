@@ -164,9 +164,9 @@ class PeriodListCursorTest {
 
     @Test
     fun `a secret path that only looks like the key is not read`() {
-        put("tenancy/period-list-cursor-key ", key)
-        put("tenancy/period-list-cursors-key", key)
-        put("tenancy/Period-list-cursor-key", key)
+        put("tenancy-svc/period-list-cursor-key ", key)
+        put("tenancy-svc/period-list-cursors-key", key)
+        put("tenancy-svc/Period-list-cursor-key", key)
         refusalOf { cursors().issue("ENT-1", "USR-1", last, at) }?.code shouldBe ClosedErrorCode.INTERNAL_ERROR
     }
 

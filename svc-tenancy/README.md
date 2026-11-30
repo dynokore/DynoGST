@@ -66,8 +66,8 @@ level, an unknown entity, an entity without that row, and on any exception (fail
 
 ## Secrets (STK-29)
 
-`tenancy/period-list-cursor-key` (at least 32 bytes) signs the `listPeriodRecords` cursor (HMAC-SHA256, INV-Q-16673); it is read
-through the secret store at every use. The optional `tenancy/period-list-cursor-key-previous` is accepted for verification
+`tenancy-svc/period-list-cursor-key` (at least 32 bytes) signs the `listPeriodRecords` cursor (HMAC-SHA256, INV-Q-16673); it is read
+through the secret store at every use. The optional `tenancy-svc/period-list-cursor-key-previous` is accepted for verification
 only, so a rotation keeps issued cursors valid for their 24 hours. A missing or short current key makes a paged read fail
 with a 5xx; there is no unsigned fallback. The deployment values that mount the secret are not in this repository.
 

@@ -117,8 +117,8 @@ class PeriodListCursor(
     }
 
     companion object {
-        const val CURRENT_SECRET = "tenancy/period-list-cursor-key"
-        const val PREVIOUS_SECRET = "tenancy/period-list-cursor-key-previous"
+        const val CURRENT_SECRET = "tenancy-svc/period-list-cursor-key"
+        const val PREVIOUS_SECRET = "tenancy-svc/period-list-cursor-key-previous"
         const val LAYOUT = "v1"
         const val SORT = "periodStart:asc"
         const val FILTER = "none"
