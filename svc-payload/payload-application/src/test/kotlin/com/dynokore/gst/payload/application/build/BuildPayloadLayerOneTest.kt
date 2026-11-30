@@ -4,6 +4,7 @@ import com.dynokore.gst.payload.application.payload.PayloadReadyFacts
 import com.dynokore.gst.payload.application.payload.PublishPayloadReady
 import com.dynokore.gst.payload.application.payload.RegenerationFacts
 import com.dynokore.gst.payload.domain.ClassifiedFinding
+import com.dynokore.gst.payload.domain.MdeResult
 import com.dynokore.gst.payload.domain.Severity
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -27,8 +28,12 @@ class BuildPayloadLayerOneTest {
         RejectionDecision("PAY-002", "R-1", listOf(DecisionPackVersion("SCH", "1")), emptyList())
     private val packs = listOf(PackVersionFact("SCHEMATRON", "S-1"))
 
+    private val mde = PackVersionFact("MDE", "MDE-7")
+
+    private fun built(bytes: ByteArray) = Projection.Built(bytes, "MDE-7", "{}", "mde-core")
+
     private fun build(
-        projection: Projection = Projection.Built(small),
+        projection: Projection = built(small),
         result: LayerOneResult,
     ) = BuildPayload(
         inputs = { _, _ ->
@@ -46,6 +51,7 @@ class BuildPayloadLayerOneTest {
                 result
             },
         releases = acceptingSelector(),
+        layerTwo = { _, _, _, _ -> MdeResult.Complete },
     )
 
     private fun result(vararg f: ClassifiedFinding) = LayerOneResult(f.toList(), listOf(decision), packs)
@@ -57,7 +63,7 @@ class BuildPayloadLayerOneTest {
         r.code shouldBe "PAY-002"
         r.validationTrace shouldBe null
         r.decisions shouldBe listOf(decision)
-        r.packVersions shouldBe packs
+        r.packVersions shouldBe listOf(mde) + packs
     }
 
     @Test
@@ -104,7 +110,7 @@ class BuildPayloadLayerOneTest {
 
     @Test
     fun `INV-AC-27185 a payload over the size limit stages PAY-010 and never calls the check`() {
-        build(projection = Projection.Built(big), result = result(fatal)).run(doc, 1)
+        build(projection = built(big), result = result(fatal)).run(doc, 1)
         calls.size shouldBe 0
         rejected.single().code shouldBe "PAY-010"
     }
@@ -115,7 +121,6 @@ class BuildPayloadLayerOneTest {
         ready.size shouldBe 0
     }
 
-    private val mde = PackVersionFact("MDE", "MDE-7")
     private val schematron = PackVersionFact("schematron", "SCH-4")
 
     private fun regenerationOf(
@@ -123,7 +128,7 @@ class BuildPayloadLayerOneTest {
         vararg layerOnePacks: PackVersionFact,
     ): RegenerationFacts? {
         build(
-            projection = Projection.Built(small, mdeVersion, packIdentifier = mdeVersion?.let { "mde-core" }),
+            projection = Projection.Built(small, mdeVersion, "{}", mdeVersion?.let { "mde-core" }),
             result = LayerOneResult(emptyList(), emptyList(), layerOnePacks.toList()),
         ).run(doc, 3)
         rejected.size shouldBe 0
@@ -136,8 +141,10 @@ class BuildPayloadLayerOneTest {
     }
 
     @Test
-    fun `INV-AC-29337 a Schematron version without an MDE version is recorded alone`() {
-        regenerationOf(null, schematron) shouldBe RegenerationFacts(3, "SYNTH-A", listOf(schematron))
+    fun `INV-AC-29337 a Schematron version without an MDE version is refused and nothing is staged`() {
+        assertThrows(IllegalStateException::class.java) { regenerationOf(null, schematron) }
+        ready.size shouldBe 0
+        rejected.size shouldBe 0
     }
 
     @Test
@@ -146,8 +153,10 @@ class BuildPayloadLayerOneTest {
     }
 
     @Test
-    fun `INV-AC-29337 with neither version there is no regeneration key`() {
-        regenerationOf(null) shouldBe null
+    fun `INV-AC-29337 with neither version the build is refused and nothing is staged`() {
+        assertThrows(IllegalStateException::class.java) { regenerationOf(null) }
+        ready.size shouldBe 0
+        rejected.size shouldBe 0
     }
 
     @Test
@@ -178,11 +187,11 @@ class BuildPayloadLayerOneTest {
     fun `INV-AC-29337 a blocked layer-one verdict keeps its rejection and publishes nothing`() {
         val checked = listOf(schematron, PackVersionFact("severity-override", "OVR-2"))
         build(
-            projection = Projection.Built(small, "MDE-7", packIdentifier = "mde-core"),
+            projection = built(small),
             result = LayerOneResult(listOf(fatal), listOf(decision), checked),
         ).run(doc, 1)
         rejected.single() shouldBe
-            PayloadRejectedFacts("ENT-1", doc, 1, "PAY-002", null, checked, listOf(decision))
+            PayloadRejectedFacts("ENT-1", doc, 1, "PAY-002", null, listOf(mde) + checked, listOf(decision))
         ready.size shouldBe 0
     }
 }

@@ -18,9 +18,27 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import java.time.LocalDate
 import java.util.UUID
 
+/**
+ * The rows an active test pack needs since layer two runs in every build: one MANDATORY term, the invoice number
+ * (IBT-001), read under the release SYNTH-A of the test calendar. Every built test payload populates it.
+ */
+internal object MdePackRows {
+    const val INVOICE_NUMBER_ROWS =
+        """"rows":[{"businessTermId":"IBT-001","documentTypeCodes":["380","381"],""" +
+            """"submissionTypes":["TYPE_1A","TYPE_1B","TYPE_2","TYPE_3"],"irasStatus":"MANDATORY",""" +
+            """"specifications":[{"specificationVersion":"SYNTH-A","syntaxPath":"/Invoice/cbc:ID"}]}]"""
+
+    const val INVOICE_NUMBER = "{$INVOICE_NUMBER_ROWS}"
+}
+
 class BuildPayloadConfigurationTest {
     private val doc = UUID.fromString("00000000-0000-0000-0000-000000000001")
-    private val small = "<Invoice/>".toByteArray()
+    private val small =
+        (
+            """<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" """ +
+                """xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">""" +
+                "<cbc:ID>INV-1</cbc:ID></Invoice>"
+        ).toByteArray()
     private val ready = ArrayList<PayloadReadyFacts>()
     private val rejected = ArrayList<PayloadRejectedFacts>()
 
@@ -30,7 +48,7 @@ class BuildPayloadConfigurationTest {
                 BuildInput("ENT-1", "{}", "AGG-1", null, null, transactionDate = LocalDate.of(2000, 2, 1))
             },
             decisions = { _, _ -> "TYPE_2" },
-            projector = { _, _ -> Projection.Built(small) },
+            projector = { _, _ -> Projection.Built(small, "MDE-7", MdePackRows.INVOICE_NUMBER, "mde-core") },
             families = { "PINT_SG" },
             ready = PublishPayloadReady { ready += it },
             rejected = { rejected += it },

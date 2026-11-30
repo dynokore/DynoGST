@@ -58,7 +58,8 @@ import java.util.UUID
 class PayloadReadyAggregateIdBoundaryTest {
     private companion object {
         const val PACK =
-            """{"aggregateDefaults":[{"aggregateType":"POS","businessTermId":"IBT-022","literal":"POS"}]}"""
+            """{"aggregateDefaults":[{"aggregateType":"POS","businessTermId":"IBT-022","literal":"POS"}],""" +
+                "${MdePackRows.INVOICE_NUMBER_ROWS}}"
     }
 
     private val mapper = ObjectMapper()

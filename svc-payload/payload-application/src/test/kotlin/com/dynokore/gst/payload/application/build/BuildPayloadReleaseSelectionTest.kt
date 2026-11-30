@@ -3,6 +3,7 @@ package com.dynokore.gst.payload.application.build
 import com.dynokore.gst.payload.application.payload.PayloadReadyFacts
 import com.dynokore.gst.payload.application.payload.PublishPayloadReady
 import com.dynokore.gst.payload.application.payload.RegenerationFacts
+import com.dynokore.gst.payload.domain.MdeResult
 import com.dynokore.gst.payload.domain.SpecificationFamily
 import com.dynokore.platform.integrationcanon.AcceptanceCalendar
 import com.dynokore.platform.integrationcanon.AcceptanceEntry
@@ -75,6 +76,7 @@ class BuildPayloadReleaseSelectionTest {
         rejected = { rejected += it },
         outcomes = { _, _ -> true },
         layerOne = NOT_WIRED,
+        layerTwo = { _, _, _, _ -> MdeResult.Complete },
         releases =
             SpecificationReleaseSelector(
                 {
@@ -90,7 +92,7 @@ class BuildPayloadReleaseSelectionTest {
 
     @Test
     fun `INV-AC-26579 a selected release is named in the regeneration key of PayloadReady`() {
-        build(Projection.Built(small, "MDE-7", packIdentifier = "mde-core")).run(doc, 3)
+        build(Projection.Built(small, "MDE-7", "{}", "mde-core")).run(doc, 3)
         val facts = ready.single()
         facts.regeneration shouldBe RegenerationFacts(3, "SYNTH-B", listOf(PackVersionFact("MDE", "MDE-7")))
         facts.specificationVersion shouldBe "PINT_SG"
@@ -98,9 +100,12 @@ class BuildPayloadReleaseSelectionTest {
     }
 
     @Test
-    fun `INV-AC-26579 a projection without a pack version publishes no regeneration key`() {
-        build(Projection.Built(small)).run(doc, 1)
-        ready.single().regeneration shouldBe null
+    fun `INV-AC-26579 a selected projection without a pack version is refused and nothing is staged`() {
+        assertThrows(IllegalStateException::class.java) {
+            build(Projection.Built(small, packContents = "{}")).run(doc, 1)
+        }
+        buildDateReads shouldBe 1
+        ready.size shouldBe 0
         rejected.size shouldBe 0
     }
 
@@ -170,7 +175,7 @@ class BuildPayloadReleaseSelectionTest {
 
         buildDateReads = 0
         askedFamilies.clear()
-        build(Projection.Built(small, "MDE-7", packIdentifier = "mde-core")).run(doc, 2)
+        build(Projection.Built(small, "MDE-7", "{}", "mde-core")).run(doc, 2)
         buildDateReads shouldBe 1
         askedFamilies shouldBe listOf(SpecificationFamily.PINT_SG)
     }

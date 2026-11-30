@@ -157,7 +157,8 @@ class PackContentsBuildDbTest {
             ).use {
                 it.setObject(1, tenant)
                 it.setString(2, version)
-                it.setString(3, """{"offNetworkEndpoint":{"prefix":"$prefix"}}""")
+                val endpoint = """"offNetworkEndpoint":{"prefix":"$prefix"}"""
+                it.setString(3, "{$endpoint,${MdePackRows.INVOICE_NUMBER_ROWS}}")
                 it.setBoolean(4, active)
                 it.executeUpdate()
             }

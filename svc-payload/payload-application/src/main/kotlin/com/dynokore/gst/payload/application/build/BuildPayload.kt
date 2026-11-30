@@ -4,7 +4,7 @@ import com.dynokore.gst.payload.application.payload.PayloadReadyFacts
 import com.dynokore.gst.payload.application.payload.PublishPayloadReady
 import com.dynokore.gst.payload.application.payload.RegenerationFacts
 import com.dynokore.gst.payload.domain.ClassifiedFinding
-import com.dynokore.gst.payload.domain.MdeResult
+import com.dynokore.gst.payload.domain.LayerOneSeverity
 import com.dynokore.gst.payload.domain.PayloadSizeCheck
 import com.dynokore.gst.payload.domain.SpecificationFamily
 import com.dynokore.gst.payload.domain.ValidationVerdict
@@ -218,7 +218,7 @@ enum class SubmissionType(
  * Builds the payload of one version and stages `PayloadReady` or `PayloadRejected`. It opens no transaction: the
  * claimed job runs it in one.
  */
-@Suppress("LongParameterList") // the nine ports of the build
+@Suppress("LongParameterList") // the ten ports of the build
 class BuildPayload(
     private val inputs: BuildInputsReader,
     private val decisions: TypeDecisionReader,
@@ -229,6 +229,7 @@ class BuildPayload(
     private val outcomes: BuildOutcomes,
     private val layerOne: LayerOneCheck,
     private val releases: SpecificationReleaseSelector,
+    private val layerTwo: MdeLayerTwoCheck,
 ) {
     fun run(
         docUuid: UUID,
@@ -303,9 +304,13 @@ class BuildPayload(
             return
         }
         val result = layerOne.check(bytes, family)
-        when (val verdict = ValidationVerdict.of(result.findings, MdeResult.Complete)) {
+        // both layers run whatever the other finds (INV-REQ-470 behaviour 2); without the pack nothing is staged
+        val packContents = checkNotNull(projection.packContents) { "the projection has no MDE pack contents" }
+        val mdeVersion = checkNotNull(projection.packVersion) { "the projection has no MDE pack version" }
+        val completeness = layerTwo.check(bytes, packContents, release, decision)
+        when (val verdict = ValidationVerdict.of(result.findings, completeness)) {
             is ValidationVerdict.Passed -> {
-                val regeneration = regeneration(version, release, projection.packVersion, result.packVersions)
+                val regeneration = regeneration(version, release, mdeVersion, result.packVersions)
                 publish(input, docUuid, version, decision, bytes, family, regeneration)
             }
 
@@ -316,27 +321,37 @@ class BuildPayload(
                     version,
                     verdict.codes().first(),
                     null,
-                    result.packVersions.ifEmpty { null },
-                    result.decisions.ifEmpty { null },
+                    mdePack(mdeVersion) + result.packVersions,
+                    (result.decisions + verdict.missing.map { missingTerm(it, mdeVersion) }).ifEmpty { null },
                 )
             }
         }
     }
 
+    /** The decision of one missing term; the term id is its rule id (INV-REQ-473 behaviour 2). */
+    private fun missingTerm(
+        businessTermId: String,
+        mdeVersion: String,
+    ) = RejectionDecision(
+        LayerOneSeverity.PAY_001,
+        businessTermId,
+        listOf(DecisionPackVersion(MDE_PACK_TYPE, mdeVersion)),
+        emptyList(),
+    )
+
     /**
      * The regeneration key of a passed build: the MDE version, then the Schematron version the check used
-     * (INV-AC-29337); the other packs of layer one are not recorded. Null when there is neither.
+     * (INV-AC-29337); the other packs of layer one are not recorded.
      */
     private fun regeneration(
         version: Int,
         release: String,
-        mdeVersion: String?,
+        mdeVersion: String,
         layerOnePacks: List<PackVersionFact>,
-    ): RegenerationFacts? {
+    ): RegenerationFacts {
         val schematron = layerOnePacks.filter { it.packType == SCHEMATRON_PACK_TYPE }
         check(schematron.size <= 1) { "layer one returned more than one Schematron pack version" }
-        val packs = mdeVersion?.let(::mdePack).orEmpty() + schematron
-        return if (packs.isEmpty()) null else RegenerationFacts(version, release, packs)
+        return RegenerationFacts(version, release, mdePack(mdeVersion) + schematron)
     }
 
     private fun reject(
@@ -358,7 +373,7 @@ class BuildPayload(
         decision: String,
         bytes: ByteArray,
         family: String,
-        regeneration: RegenerationFacts?,
+        regeneration: RegenerationFacts,
     ) = ready.publish(
         PayloadReadyFacts(
             entityRef = input.entityRef,

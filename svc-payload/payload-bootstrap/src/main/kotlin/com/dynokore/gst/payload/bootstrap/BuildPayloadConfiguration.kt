@@ -7,6 +7,7 @@ import com.dynokore.gst.payload.adapters.build.JooqBuildInputsReader
 import com.dynokore.gst.payload.adapters.build.JooqBuildOutcomes
 import com.dynokore.gst.payload.adapters.build.JooqTypeDecisionReader
 import com.dynokore.gst.payload.adapters.build.OutboxPayloadRejectedPublisher
+import com.dynokore.gst.payload.adapters.build.PackMdeLayerTwoCheck
 import com.dynokore.gst.payload.adapters.build.PintSgPayloadProjector
 import com.dynokore.gst.payload.adapters.build.PolicySpecificationFamilySource
 import com.dynokore.gst.payload.adapters.projection.MdePackOffNetworkPrefix
@@ -123,6 +124,7 @@ class BuildPayloadConfiguration {
             outcomes,
             layerOne.getIfAvailable { NOT_WIRED },
             releases,
+            PackMdeLayerTwoCheck(),
         )
 
     @Bean

@@ -126,7 +126,7 @@ class BuildPayloadReleaseDbTest {
                         "mde-core",
                         "DB-TEST",
                         MdePackOffNetworkPrefix("{}"),
-                        "{}",
+                        MdePackRows.INVOICE_NUMBER,
                     )
                 }
             },

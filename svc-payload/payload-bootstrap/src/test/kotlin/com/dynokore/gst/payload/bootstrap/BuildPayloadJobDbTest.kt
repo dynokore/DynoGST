@@ -115,7 +115,7 @@ class BuildPayloadJobDbTest {
                                 "DB-TEST",
                                 com.dynokore.gst.payload.adapters.projection
                                     .MdePackOffNetworkPrefix("{}"),
-                                "{}",
+                                MdePackRows.INVOICE_NUMBER,
                             )
                         }
                     },
@@ -255,7 +255,7 @@ class BuildPayloadJobDbTest {
                                 "DB-TEST",
                                 com.dynokore.gst.payload.adapters.projection
                                     .MdePackOffNetworkPrefix("{}"),
-                                "{}",
+                                MdePackRows.INVOICE_NUMBER,
                             )
                         }
                     },
@@ -308,7 +308,7 @@ class BuildPayloadJobDbTest {
                         "DB-TEST",
                         com.dynokore.gst.payload.adapters.projection
                             .MdePackOffNetworkPrefix("{}"),
-                        "{}",
+                        MdePackRows.INVOICE_NUMBER,
                     )
                 }
             },
