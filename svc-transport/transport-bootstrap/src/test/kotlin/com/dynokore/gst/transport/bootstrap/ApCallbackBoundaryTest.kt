@@ -137,7 +137,7 @@ open class ApCallbackSupport {
         adapter: String,
         value: String? = SECRET,
     ) {
-        val file = mount.resolve("transport/ap-callback/$adapter")
+        val file = mount.resolve("transport/ap-callback-$adapter")
         if (value == null) {
             Files.deleteIfExists(file)
         } else {
@@ -339,8 +339,8 @@ class ApCallbackBoundaryTest : ApCallbackSupport() {
         r.secret(r.harness.primary.value, null)
         r.refused(r.post(r.harness.primary.value, ack(nid(), doc)))
         r.ledger(tenant) shouldBe 1
-        SecretReads.refs.filter { it.startsWith("transport/ap-callback/") } shouldContainExactly
-            List(2) { "transport/ap-callback/${r.harness.primary.value}" }
+        SecretReads.refs.filter { it.startsWith("transport/ap-callback-") } shouldContainExactly
+            List(2) { "transport/ap-callback-${r.harness.primary.value}" }
     }
 
     @Test

@@ -135,7 +135,7 @@ class ApCallbackSignatureFilter(
         const val TIMESTAMP_HEADER = "X-AP-Timestamp"
         const val SIGNATURE_HEADER = "X-AP-Signature"
         const val VERIFIED_ADAPTER = "transport.ap-callback.verified-adapter"
-        const val SECRET_PREFIX = "transport/ap-callback/"
+        const val SECRET_PREFIX = "transport/ap-callback-"
         private const val MAX_BODY_BYTES = 16 * 1024 * 1024
         private const val PATH_PARTS = 5
         private const val PATH_ADAPTER = 3

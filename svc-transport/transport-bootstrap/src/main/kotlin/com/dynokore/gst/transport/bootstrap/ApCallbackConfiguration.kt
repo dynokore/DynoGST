@@ -23,7 +23,8 @@ import java.time.Clock
 /**
  * The AP callback endpoint (INV-REQ-585): the use case of `receiveApNotification` over the ports of the notification
  * slices, and the sender-verification filter in front of it. The secret of an adapter is read at each request through
- * the service-runtime [SecretStore] at `transport/ap-callback/<adapterId>`.
+ * the service-runtime [SecretStore] at `transport/ap-callback-<adapterId>` (a plain file in the one directory
+ * `transport`, as the chart mounts it).
  */
 @Configuration(proxyBeanMethods = false)
 class ApCallbackConfiguration {
