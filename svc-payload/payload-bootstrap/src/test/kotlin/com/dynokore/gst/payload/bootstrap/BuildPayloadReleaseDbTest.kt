@@ -120,7 +120,16 @@ class BuildPayloadReleaseDbTest {
             { SpecificationFamilySource { _ -> "PINT_SG" } },
         ).withBean(
             ActivePackOffNetworkPrefix::class.java,
-            { ActivePackOffNetworkPrefix { ActivePackRead("DB-TEST", MdePackOffNetworkPrefix("{}"), "{}") } },
+            {
+                ActivePackOffNetworkPrefix {
+                    ActivePackRead(
+                        "mde-core",
+                        "DB-TEST",
+                        MdePackOffNetworkPrefix("{}"),
+                        "{}",
+                    )
+                }
+            },
         )
 
     @Test

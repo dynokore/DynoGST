@@ -41,7 +41,10 @@ class AggregateEndpointLiteralTest {
         aggregateId: String?,
     ): String {
         val projector =
-            PintSgPayloadProjector({ "PINT_SG" }, { ActivePackRead("TEST", MdePackOffNetworkPrefix("{}"), pack) })
+            PintSgPayloadProjector(
+                { "PINT_SG" },
+                { ActivePackRead("mde-core", "TEST", MdePackOffNetworkPrefix("{}"), pack) },
+            )
         val input = BuildInput("E-001", document(aggregateType), aggregateId, "SALE", true)
         val projection = projector.project(input, "TYPE_2")
         return String((projection as Projection.Built).bytes, Charsets.UTF_8)

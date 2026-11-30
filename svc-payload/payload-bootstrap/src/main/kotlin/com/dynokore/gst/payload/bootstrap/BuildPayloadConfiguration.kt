@@ -86,7 +86,9 @@ class BuildPayloadConfiguration {
     @ConditionalOnMissingBean(ActivePackOffNetworkPrefix::class)
     fun activePackOffNetworkPrefix(packs: MdePackSource): ActivePackOffNetworkPrefix =
         ActivePackOffNetworkPrefix {
-            packs.active()?.let { ActivePackRead(it.version, MdePackOffNetworkPrefix(it.contents), it.contents) }
+            packs.active()?.let {
+                ActivePackRead(it.identifier, it.version, MdePackOffNetworkPrefix(it.contents), it.contents)
+            }
         }
 
     @Bean
@@ -131,7 +133,7 @@ class BuildPayloadConfiguration {
     ): BuildPayloadJobHandler = BuildPayloadJobHandler(queue, scope, build)
 }
 
-/** The one read of the active MDE pack (version, prefix source, contents); absent while no pack is active. */
+/** The one read of the active MDE pack (identifier, version, prefix source, contents); absent while no pack is active. */
 fun interface ActivePackOffNetworkPrefix {
     fun active(): ActivePackRead?
 }

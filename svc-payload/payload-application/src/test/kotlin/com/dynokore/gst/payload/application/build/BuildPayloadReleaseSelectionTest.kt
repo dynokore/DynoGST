@@ -90,7 +90,7 @@ class BuildPayloadReleaseSelectionTest {
 
     @Test
     fun `INV-AC-26579 a selected release is named in the regeneration key of PayloadReady`() {
-        build(Projection.Built(small, "MDE-7")).run(doc, 3)
+        build(Projection.Built(small, "MDE-7", packIdentifier = "mde-core")).run(doc, 3)
         val facts = ready.single()
         facts.regeneration shouldBe RegenerationFacts(3, "SYNTH-B", listOf(PackVersionFact("MDE", "MDE-7")))
         facts.specificationVersion shouldBe "PINT_SG"
@@ -106,7 +106,7 @@ class BuildPayloadReleaseSelectionTest {
 
     @Test
     fun `INV-AC-26579 a refused selection is rejected with PAY-020 and the refusal facts`() {
-        build(Projection.Built(small, "MDE-7"), refuses).run(doc, 1)
+        build(Projection.Built(small, "MDE-7", packIdentifier = "mde-core"), refuses).run(doc, 1)
         rejected.single() shouldBe
             PayloadRejectedFacts(
                 entityRef = "ENT-1",
@@ -149,7 +149,7 @@ class BuildPayloadReleaseSelectionTest {
     fun `INV-AC-26579 a look-alike family text throws and stages nothing`() {
         listOf("pint_sg", "PINT-SG", "PINT_SG ", "SG_PEPPOL_BIS2", "").forEach { text ->
             assertThrows(IllegalArgumentException::class.java) {
-                build(Projection.Built(small, "MDE-7"), family = text).run(doc, 1)
+                build(Projection.Built(small, "MDE-7", packIdentifier = "mde-core"), family = text).run(doc, 1)
             }
         }
         buildDateReads shouldBe 0
@@ -159,28 +159,32 @@ class BuildPayloadReleaseSelectionTest {
 
     @Test
     fun `INV-AC-26579 a built projection selects exactly once for its family and the input transaction date`() {
-        build(Projection.Built(small, "MDE-7"), refuses, family = "SG_PEPPOL_BIS").run(doc, 1)
+        build(
+            Projection.Built(small, "MDE-7", packIdentifier = "mde-core"),
+            refuses,
+            family = "SG_PEPPOL_BIS",
+        ).run(doc, 1)
         buildDateReads shouldBe 1
         askedFamilies shouldBe listOf(SpecificationFamily.SG_PEPPOL_BIS)
         rejected.single().releaseRefusal!!.transactionDate shouldBe transactionDate
 
         buildDateReads = 0
         askedFamilies.clear()
-        build(Projection.Built(small, "MDE-7")).run(doc, 2)
+        build(Projection.Built(small, "MDE-7", packIdentifier = "mde-core")).run(doc, 2)
         buildDateReads shouldBe 1
         askedFamilies shouldBe listOf(SpecificationFamily.PINT_SG)
     }
 
     @Test
     fun `INV-AC-26579 an input without a transaction date is refused`() {
-        build(Projection.Built(small, "MDE-7"), inputDate = null).run(doc, 1)
+        build(Projection.Built(small, "MDE-7", packIdentifier = "mde-core"), inputDate = null).run(doc, 1)
         rejected.single().releaseRefusal!!.reason shouldBe ReleaseRefusalReason.NO_TRANSACTION_DATE
         ready.size shouldBe 0
     }
 
     @Test
     fun `INV-AC-26579 a payload over the limit is rejected with PAY-010 after a selected release`() {
-        build(Projection.Built(big, "MDE-7")).run(doc, 1)
+        build(Projection.Built(big, "MDE-7", packIdentifier = "mde-core")).run(doc, 1)
         rejected.single().code shouldBe "PAY-010"
         rejected.single().releaseRefusal shouldBe null
         buildDateReads shouldBe 1
@@ -189,7 +193,7 @@ class BuildPayloadReleaseSelectionTest {
 
     @Test
     fun `INV-AC-26579 a refused selection wins over a payload over the limit`() {
-        build(Projection.Built(big, "MDE-7"), refuses).run(doc, 1)
+        build(Projection.Built(big, "MDE-7", packIdentifier = "mde-core"), refuses).run(doc, 1)
         rejected.single().code shouldBe "PAY-020"
         ready.size shouldBe 0
     }

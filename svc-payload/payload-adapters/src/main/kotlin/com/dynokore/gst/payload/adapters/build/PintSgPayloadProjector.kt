@@ -29,7 +29,7 @@ import java.time.format.DateTimeParseException
  * of its aggregate type from the active MDE pack as its invoice note (IBT-022), replacing any note; a pack that gives
  * none, a term other than IBT-022 or an invalid entry blocks the build. A null
  * direction is blocked, never defaulted. [activePack] answers the one read of the active MDE pack of a build (its
- * version, off-network prefix source and contents), or null while none is active, which is [BuildNotReady].
+ * identifier, version, off-network prefix source and contents), or null while none is active, which is [BuildNotReady].
  */
 class PintSgPayloadProjector(
     private val families: SpecificationFamilySource,
@@ -122,6 +122,7 @@ class PintSgPayloadProjector(
                     result.xml.toByteArray(Charsets.UTF_8),
                     packVersion = pack.version,
                     packContents = pack.contents,
+                    packIdentifier = pack.identifier,
                 )
             }
 

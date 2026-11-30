@@ -123,7 +123,7 @@ class BuildPayloadLayerOneTest {
         vararg layerOnePacks: PackVersionFact,
     ): RegenerationFacts? {
         build(
-            projection = Projection.Built(small, mdeVersion),
+            projection = Projection.Built(small, mdeVersion, packIdentifier = mdeVersion?.let { "mde-core" }),
             result = LayerOneResult(emptyList(), emptyList(), layerOnePacks.toList()),
         ).run(doc, 3)
         rejected.size shouldBe 0
@@ -178,7 +178,7 @@ class BuildPayloadLayerOneTest {
     fun `INV-AC-29337 a blocked layer-one verdict keeps its rejection and publishes nothing`() {
         val checked = listOf(schematron, PackVersionFact("severity-override", "OVR-2"))
         build(
-            projection = Projection.Built(small, "MDE-7"),
+            projection = Projection.Built(small, "MDE-7", packIdentifier = "mde-core"),
             result = LayerOneResult(listOf(fatal), listOf(decision), checked),
         ).run(doc, 1)
         rejected.single() shouldBe

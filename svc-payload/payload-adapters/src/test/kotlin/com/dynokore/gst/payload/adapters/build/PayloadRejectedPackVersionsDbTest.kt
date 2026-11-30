@@ -141,7 +141,7 @@ class PayloadRejectedPackVersionsDbTest {
         val projector =
             PintSgPayloadProjector({ "PINT_SG" }, {
                 reads++
-                ActivePackRead("MDE-$reads", MdePackOffNetworkPrefix("{}"), "{}")
+                ActivePackRead("mde-core", "MDE-$reads", MdePackOffNetworkPrefix("{}"), "{}")
             })
         val document =
             """{"documentTypeCode":{"value":"999"},"parties":{"value":{

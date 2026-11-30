@@ -117,7 +117,16 @@ class PayloadReadyAggregateIdBoundaryTest {
                 { SpecificationFamilySource { "PINT_SG" } },
             ).withBean(
                 ActivePackOffNetworkPrefix::class.java,
-                { ActivePackOffNetworkPrefix { ActivePackRead("test-pack", MdePackOffNetworkPrefix(PACK), PACK) } },
+                {
+                    ActivePackOffNetworkPrefix {
+                        ActivePackRead(
+                            "mde-core",
+                            "test-pack",
+                            MdePackOffNetworkPrefix(PACK),
+                            PACK,
+                        )
+                    }
+                },
             ).withBean(
                 "eventLogReaderOfTheTest",
                 EventLogReader::class.java,

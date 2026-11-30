@@ -25,6 +25,7 @@ class JooqMdePackSource(
             .fetchOne()
             ?.let {
                 ActiveMdePack(
+                    identifier = checkNotNull(it.packIdentifier),
                     version = checkNotNull(it.packVersion),
                     contents = checkNotNull(it.contents).data(),
                     rows = emptyList(),

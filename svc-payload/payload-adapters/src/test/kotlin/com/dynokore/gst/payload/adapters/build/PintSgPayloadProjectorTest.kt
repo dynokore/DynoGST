@@ -31,7 +31,10 @@ class PintSgPayloadProjectorTest {
     ) = BuildInput("E-001", document(typeCode), aggregateId, direction, true)
 
     private val projector =
-        PintSgPayloadProjector({ "PINT_SG" }, { ActivePackRead("TEST", MdePackOffNetworkPrefix("{}"), "{}") })
+        PintSgPayloadProjector(
+            { "PINT_SG" },
+            { ActivePackRead("mde-core", "TEST", MdePackOffNetworkPrefix("{}"), "{}") },
+        )
 
     private fun xml(projection: Projection): String = String((projection as Projection.Built).bytes, Charsets.UTF_8)
 
@@ -57,7 +60,11 @@ class PintSgPayloadProjectorTest {
     ): Projection {
         val doc =
             if (type == null) document() else document().replaceFirst("{", "{\"aggregateType\":{\"value\":\"$type\"},")
-        val p = PintSgPayloadProjector({ "PINT_SG" }, { ActivePackRead("TEST", MdePackOffNetworkPrefix("{}"), pack) })
+        val p =
+            PintSgPayloadProjector(
+                { "PINT_SG" },
+                { ActivePackRead("mde-core", "TEST", MdePackOffNetworkPrefix("{}"), pack) },
+            )
         return p.project(BuildInput("E-001", doc, "AGG-2026-0001", "SALE", true), "TYPE_2")
     }
 
@@ -110,7 +117,7 @@ class PintSgPayloadProjectorTest {
             xml(
                 PintSgPayloadProjector(
                     { "PINT_SG" },
-                    { ActivePackRead("TEST", MdePackOffNetworkPrefix("{}"), fullPack) },
+                    { ActivePackRead("mde-core", "TEST", MdePackOffNetworkPrefix("{}"), fullPack) },
                 ).project(input(), "TYPE_2"),
             )
         notes(text) shouldBe listOf("Thanks")

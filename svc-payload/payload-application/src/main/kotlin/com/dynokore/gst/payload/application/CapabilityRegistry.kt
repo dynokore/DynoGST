@@ -27,6 +27,7 @@ data class BindingRowFacts(
 
 /** The active MDE pack (packType `mde`) as the guard sees it: its version, its stored contents and its binding rows. */
 data class ActiveMdePack(
+    val identifier: String,
     val version: String,
     val contents: String,
     val rows: List<BindingRowFacts>,

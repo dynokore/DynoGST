@@ -23,7 +23,10 @@ class PayloadRegenerationTest {
     private val archived = resource("credit-note-381-straddling.archived.xml")
 
     private val projector =
-        PintSgPayloadProjector({ "PINT_SG" }, { ActivePackRead("TEST", MdePackOffNetworkPrefix("{}"), "{}") })
+        PintSgPayloadProjector(
+            { "PINT_SG" },
+            { ActivePackRead("mde-core", "TEST", MdePackOffNetworkPrefix("{}"), "{}") },
+        )
 
     private fun build(document: String = stored): ByteArray {
         val projection = projector.project(BuildInput("E-001", document, null, "SALE", true), "TYPE_2")

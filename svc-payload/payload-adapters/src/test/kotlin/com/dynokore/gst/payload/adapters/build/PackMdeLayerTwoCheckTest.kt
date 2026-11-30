@@ -55,7 +55,7 @@ class PackMdeLayerTwoCheckTest {
              "identityTriple":{"value":{"senderId":"0195:201912345A","supplierId":"201912345A","supplierGstn":"M2-1234567-8"},
                "classification":"IDENTIFYING"}}
             """.trimIndent()
-        val read = ActivePackRead("TEST", MdePackOffNetworkPrefix("{}"), contents)
+        val read = ActivePackRead("mde-core", "TEST", MdePackOffNetworkPrefix("{}"), contents)
         return PintSgPayloadProjector({ "PINT_SG" }, { read })
             .project(BuildInput("E-001", document, null, "SALE", true), "TYPE_2")
             .shouldBeInstanceOf<Projection.Built>()

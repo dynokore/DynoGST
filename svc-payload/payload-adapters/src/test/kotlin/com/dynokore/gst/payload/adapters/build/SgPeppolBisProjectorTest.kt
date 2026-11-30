@@ -33,7 +33,7 @@ class SgPeppolBisProjectorTest {
         """.trimIndent()
 
     private fun projector(family: String) =
-        PintSgPayloadProjector({ family }, { ActivePackRead("TEST", MdePackOffNetworkPrefix("{}"), "{}") })
+        PintSgPayloadProjector({ family }, { ActivePackRead("mde-core", "TEST", MdePackOffNetworkPrefix("{}"), "{}") })
 
     private fun project(
         family: String,
