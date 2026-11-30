@@ -274,8 +274,6 @@ open class ResolutionController(
         val party = runCatching { PartyRef(counterpartyRef) }.getOrElse { invalid("counterpartyRef is invalid") }
         val entity = request.entityRef.trim().takeIf { it.isNotEmpty() } ?: invalid("entityRef must not be blank")
         val field = correctableField(request.field.value) ?: invalid("field is not correctable")
-        // the audit entry holds the reason as given, so one it cannot hold is refused, never altered (INV-AC-30971)
-        if (!recordableAsGiven(request.reason)) invalid("reason holds U+0000 or an unpaired surrogate")
         val command = CorrectionCommand(entity, party, request.caseId, field, request.correctedValue, caller)
         val requestLine = "POST $CORRECTIONS_PATH_PREFIX$counterpartyRef$CORRECTIONS_PATH_SUFFIX"
         val fingerprint = fingerprint(mapper, requestLine, request)
@@ -352,18 +350,6 @@ private fun fingerprint(
     digest.update(mapper.writeValueAsBytes(body))
     return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
 }
-
-/** False when [text] holds U+0000, or a surrogate that is not half of a high-then-low pair (RFC 7493 section 2.1). */
-private fun recordableAsGiven(text: String): Boolean =
-    text.indices.none { index ->
-        val unit = text[index]
-        when {
-            unit == '\u0000' -> true
-            unit.isHighSurrogate() -> text.getOrNull(index + 1)?.isLowSurrogate() != true
-            unit.isLowSurrogate() -> text.getOrNull(index - 1)?.isHighSurrogate() != true
-            else -> false
-        }
-    }
 
 /** The contract `field` value to the correctable field, by equality; null for any other value. */
 private fun correctableField(value: String): CorrectableField? =
