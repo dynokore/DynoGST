@@ -28,6 +28,8 @@ dependencies {
     // the /metrics endpoint of the management server (API-33): the Prometheus scrape format
     runtimeOnly(libs.micrometer.registryPrometheus)
     runtimeOnly(libs.postgresql)
+    // Flyway's Spring Boot module: the migration Job's MigrationRunner needs FlywayAutoConfiguration at run time
+    runtimeOnly(libs.springBoot.flyway)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platformLauncher)
@@ -46,4 +48,17 @@ dependencies {
 // cap 4); locally this runs 3 forks at most.
 tasks.named<Test>("test") {
     maxParallelForks = 3
+}
+
+// INV-AC-31146: the packaging test opens the boot jar named by gst.boot.jar.
+tasks.withType<Test>().configureEach {
+    dependsOn(tasks.bootJar)
+    systemProperty(
+        "gst.boot.jar",
+        tasks.bootJar
+            .get()
+            .archiveFile
+            .get()
+            .asFile.path,
+    )
 }
