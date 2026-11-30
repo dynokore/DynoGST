@@ -186,7 +186,7 @@ class MasterDataResolvedConsumerTest {
     }
 
     @Test
-    fun `INV-AC-21250 the consumer releases the named master-data holds once and dead-letters a malformed docUuids`(
+    fun `INV-AC-21250 INV-AC-26165 the consumer releases named master-data holds once and dead-letters bad docUuids`(
         @TempDir dir: Path,
     ) = run(dir) {
         val t1 = UUID.randomUUID()
@@ -203,6 +203,7 @@ class MasterDataResolvedConsumerTest {
         log.add(envelope(t1, "ev-3", data("[]")))
         log.add(envelope(t1, "ev-4", data("""["not-a-uuid"]""")))
         log.add(envelope(t1, "ev-5", data("\"$d4\"")))
+        stateOf(d1) shouldBe listOf("HELD", "{MDM-001}")
 
         val lines =
             capturedLog {
