@@ -280,7 +280,8 @@ open class ResolutionController(
         val outcome =
             tx.inTransaction {
                 idempotency.getObject().once(tenants.current(), caller, idempotencyKey, fingerprint) { _ ->
-                    StoredResponse(HttpStatus.OK.value(), mapper.writeValueAsString(apply(command, field)))
+                    val answer = apply(command, request.reason)
+                    StoredResponse(HttpStatus.OK.value(), mapper.writeValueAsString(answer))
                 }
             }
         val stored =
@@ -296,17 +297,11 @@ open class ResolutionController(
     /** The correction and its audit entry, inside the transaction of the key record; a refusal rolls both back. */
     private fun apply(
         command: CorrectionCommand,
-        field: CorrectableField,
+        actorReason: String,
     ): CounterpartyVersion =
         when (val result = correct.handle(command)) {
             is CorrectionResult.Applied -> {
-                correctionAudit.corrected(
-                    command.actor,
-                    command.entity,
-                    command.party.value,
-                    command.caseId,
-                    field,
-                )
+                correctionAudit.corrected(command, actorReason, result.version.version)
                 val version = result.version
                 CounterpartyVersion(
                     version = version.version.toInt(),

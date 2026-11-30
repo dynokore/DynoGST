@@ -26,6 +26,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -35,6 +36,13 @@ import java.util.concurrent.TimeUnit
 private val CORRECTION_TENANT = TenantId(UUID.randomUUID())
 private const val OLD_NAME = "Old Legal Name Pte Ltd"
 private const val NEW_NAME = "New Legal Name Pte Ltd"
+private const val LATER_NAME = "Later Legal Name Pte Ltd"
+private const val DEFAULT_REASON = "The data subject asked"
+
+// the surrounding spaces prove that the text is recorded as sent
+private const val FIRST_REASON = "  The registered name was misspelt at onboarding  "
+private const val SECOND_REASON = "A certificate of the change of name was received"
+private const val AUDIT_EVENT_TYPE = "com.dynokore.gst.platform.AuditEntryRecorded.v1"
 private val CASE_ID: UUID = UUID.fromString("3f2b8c1e-5d4a-4c7e-9b1a-2e6f0a7d9c11")
 
 /** A hook run before each audit write of the context, to fail it or hold it open (test side only). */
@@ -138,13 +146,14 @@ class CorrectCounterpartyDataHttpTest {
             field: String? = "legalName",
             value: String? = NEW_NAME,
             extra: String? = null,
+            reason: String = DEFAULT_REASON,
         ): String =
             listOfNotNull(
                 entity?.let { "\"entityRef\":\"$it\"" },
                 case?.let { "\"caseId\":\"$it\"" },
                 field?.let { "\"field\":\"$it\"" },
                 value?.let { "\"correctedValue\":\"$it\"" },
-                "\"reason\":\"The data subject asked\"",
+                "\"reason\":\"$reason\"",
                 extra,
             ).joinToString(",", "{", "}")
 
@@ -200,6 +209,33 @@ class CorrectCounterpartyDataHttpTest {
                         ).use {
                             it.next()
                             it.getInt(1)
+                        }
+                }
+            }
+
+        fun lastOutboxSeq(): Long =
+            BoundaryFixture.asSuperuser { c ->
+                c.createStatement().use { st ->
+                    st.executeQuery("select coalesce(max(seq), 0) from masterdata.outbox").use {
+                        it.next()
+                        it.getLong(1)
+                    }
+                }
+            }
+
+        /** The payloads of the audit rows the outbox of this tenant gained after [seq], in write order. */
+        fun auditRowsAfter(seq: Long): List<JsonNode> =
+            BoundaryFixture.asSuperuser { c ->
+                c.createStatement().use { st ->
+                    st
+                        .executeQuery(
+                            "select data::text from masterdata.outbox where seq > $seq " +
+                                "and tenant_id = '${CORRECTION_TENANT.value}'::uuid " +
+                                "and type = '$AUDIT_EVENT_TYPE' order by seq",
+                        ).use { rs ->
+                            val rows = mutableListOf<JsonNode>()
+                            while (rs.next()) rows.add(mapper.readTree(rs.getString(1)))
+                            rows
                         }
                 }
             }
@@ -305,6 +341,56 @@ class CorrectCounterpartyDataHttpTest {
             val json = entries.single().dataJson
             assertThat(json).contains(OPERATOR, CASE_ID.toString(), "LEGAL_NAME")
             assertThat(json).doesNotContain(NEW_NAME, OLD_NAME, "security.officer", "entity.admin")
+        }
+
+    @Test
+    fun `INV-AC-30555 each of two successive corrections records its actor reason and the superseded version`() =
+        run { env ->
+            val mark = env.lastOutboxSeq()
+            val first = env.correct(env.body(reason = FIRST_REASON))
+            assertThat(first.first).describedAs(first.second).isEqualTo(200)
+            val second = env.correct(env.body(value = LATER_NAME, reason = SECOND_REASON))
+            assertThat(second.first).describedAs(second.second).isEqualTo(200)
+            assertThat(listOf(env.versionOf(first.second), env.versionOf(second.second))).containsExactly(2, 3)
+
+            val rows = env.auditRowsAfter(mark)
+            assertThat(rows).hasSize(2)
+            val prefix = "privacy case 3f2b8c1e-5d4a-4c7e-9b1a-2e6f0a7d9c11: field LEGAL_NAME corrected: "
+            listOf(FIRST_REASON to 1, SECOND_REASON to 2).forEachIndexed { index, (reason, superseded) ->
+                val entry = rows[index]
+                assertThat(entry["actor"].asString()).isEqualTo(OPERATOR)
+                assertThat(entry["action"].asString()).isEqualTo("counterparty.corrected")
+                assertThat(entry["scope"].asString()).isEqualTo("E-001")
+                assertThat(entry["reason"].asString()).isEqualTo(prefix + reason)
+                val prior = checkNotNull(entry["priorState"]) { "no prior state: $entry" }
+                assertThat(prior.propertyNames()).containsExactlyInAnyOrder("previous")
+                val previous = prior["previous"]
+                assertThat(previous.propertyNames()).containsExactlyInAnyOrder("counterpartyRef", "version")
+                assertThat(previous["counterpartyRef"].isString).isTrue()
+                assertThat(previous["counterpartyRef"].asString()).isEqualTo(env.party)
+                assertThat(previous["version"].isIntegralNumber).isTrue()
+                assertThat(previous["version"].asInt()).isEqualTo(superseded)
+                assertThat(entry["reason"].asString() + prior.toString())
+                    .doesNotContain(OLD_NAME, NEW_NAME, LATER_NAME)
+            }
+        }
+
+    @Test
+    fun `INV-AC-30555 a repeat of the second correction with the same key and body adds no audit row`() =
+        run { env ->
+            val mark = env.lastOutboxSeq()
+            assertThat(env.correct(env.body(reason = FIRST_REASON)).first).isEqualTo(200)
+            val key = UUID.randomUUID()
+            val body = env.body(value = LATER_NAME, reason = SECOND_REASON)
+            val second = env.correct(body, key = key)
+            assertThat(second.first).describedAs(second.second).isEqualTo(200)
+            val written = env.auditRowsAfter(mark)
+            assertThat(written).hasSize(2)
+
+            val repeat = env.correct(body, key = key)
+            assertThat(repeat.first).describedAs(repeat.second).isEqualTo(200)
+            assertThat(env.versionOf(repeat.second)).isEqualTo(env.versionOf(second.second)).isEqualTo(3)
+            assertThat(env.auditRowsAfter(mark)).isEqualTo(written)
         }
 
     @Test
