@@ -146,16 +146,21 @@ class CorrectCounterpartyDataHttpTest {
             field: String? = "legalName",
             value: String? = NEW_NAME,
             extra: String? = null,
-            reason: String = DEFAULT_REASON,
         ): String =
             listOfNotNull(
                 entity?.let { "\"entityRef\":\"$it\"" },
                 case?.let { "\"caseId\":\"$it\"" },
                 field?.let { "\"field\":\"$it\"" },
                 value?.let { "\"correctedValue\":\"$it\"" },
-                "\"reason\":\"$reason\"",
+                "\"reason\":\"$DEFAULT_REASON\"",
                 extra,
             ).joinToString(",", "{", "}")
+
+        /** The body of a correction of the legal name to [value] whose reason member is [reason]. */
+        fun reasoned(
+            reason: String,
+            value: String = NEW_NAME,
+        ): String = body(value = value).replace(DEFAULT_REASON, reason)
 
         fun correct(
             body: String,
@@ -347,9 +352,9 @@ class CorrectCounterpartyDataHttpTest {
     fun `INV-AC-30555 each of two successive corrections records its actor reason and the superseded version`() =
         run { env ->
             val mark = env.lastOutboxSeq()
-            val first = env.correct(env.body(reason = FIRST_REASON))
+            val first = env.correct(env.reasoned(FIRST_REASON))
             assertThat(first.first).describedAs(first.second).isEqualTo(200)
-            val second = env.correct(env.body(value = LATER_NAME, reason = SECOND_REASON))
+            val second = env.correct(env.reasoned(SECOND_REASON, LATER_NAME))
             assertThat(second.first).describedAs(second.second).isEqualTo(200)
             assertThat(listOf(env.versionOf(first.second), env.versionOf(second.second))).containsExactly(2, 3)
 
@@ -379,9 +384,9 @@ class CorrectCounterpartyDataHttpTest {
     fun `INV-AC-30555 a repeat of the second correction with the same key and body adds no audit row`() =
         run { env ->
             val mark = env.lastOutboxSeq()
-            assertThat(env.correct(env.body(reason = FIRST_REASON)).first).isEqualTo(200)
+            assertThat(env.correct(env.reasoned(FIRST_REASON)).first).isEqualTo(200)
             val key = UUID.randomUUID()
-            val body = env.body(value = LATER_NAME, reason = SECOND_REASON)
+            val body = env.reasoned(SECOND_REASON, LATER_NAME)
             val second = env.correct(body, key = key)
             assertThat(second.first).describedAs(second.second).isEqualTo(200)
             val written = env.auditRowsAfter(mark)
@@ -391,6 +396,59 @@ class CorrectCounterpartyDataHttpTest {
             assertThat(repeat.first).describedAs(repeat.second).isEqualTo(200)
             assertThat(env.versionOf(repeat.second)).isEqualTo(env.versionOf(second.second)).isEqualTo(3)
             assertThat(env.auditRowsAfter(mark)).isEqualTo(written)
+        }
+
+    @Test
+    fun `INV-AC-30971 a reason holding U+0000 or an unpaired surrogate answers 400 SRT-001 and changes nothing`() =
+        run { env ->
+            val mark = env.lastOutboxSeq()
+            val before = env.history()
+            // JSON escapes written as text, so the server and not this test decodes them
+            val refused =
+                listOf(
+                    "Zebrawood\\u0000Zebrawood",
+                    "Zebrawood\\ud800",
+                    "Zebrawood\\ud800x",
+                    "Zebrawood\\udc00",
+                    "Zebrawood\\udc00\\ud800",
+                )
+            refused.forEach { reason ->
+                val key = UUID.randomUUID()
+                val (status, answer) = env.correct(env.reasoned(reason), key = key)
+                assertThat(status).describedAs("$reason: $answer").isEqualTo(400)
+                assertThat(answer).contains("SRT-001").doesNotContain("Zebrawood")
+                assertThat(env.history()).describedAs(reason).isEqualTo(before)
+                assertThat(env.auditRowsAfter(mark)).describedAs(reason).isEmpty()
+                assertThat(env.keyRows(key)).describedAs(reason).isZero()
+            }
+        }
+
+    @Test
+    fun `INV-AC-30971 a surrogate pair, a line feed, a tab and U+0001 are recorded unaltered`() =
+        run { env ->
+            val mark = env.lastOutboxSeq()
+            val sent = "a\\ud83d\\ude00b\\u000ac\\u0009d\\u0001e"
+            val (status, answer) = env.correct(env.reasoned(sent))
+            assertThat(status).describedAs(answer).isEqualTo(200)
+            assertThat(env.auditRowsAfter(mark).map { it["reason"].asString() })
+                .containsExactly(
+                    "privacy case 3f2b8c1e-5d4a-4c7e-9b1a-2e6f0a7d9c11: field LEGAL_NAME corrected: " +
+                        "a\uD83D\uDE00b\nc\td\u0001e",
+                )
+        }
+
+    @Test
+    fun `INV-AC-30971 a caller without privacy-request handle sending U+0000 is answered 403 SRT-004`() =
+        run { env ->
+            val mark = env.lastOutboxSeq()
+            val key = UUID.randomUUID()
+            val body = env.reasoned("Zebrawood\\u0000Zebrawood")
+            val (status, answer) = env.correct(body, token = "T-NOKEY", key = key)
+            assertThat(status).describedAs(answer).isEqualTo(403)
+            assertThat(answer).contains("SRT-004")
+            assertThat(env.history()).hasSize(1)
+            assertThat(env.auditRowsAfter(mark)).isEmpty()
+            assertThat(env.keyRows(key)).isZero()
         }
 
     @Test
