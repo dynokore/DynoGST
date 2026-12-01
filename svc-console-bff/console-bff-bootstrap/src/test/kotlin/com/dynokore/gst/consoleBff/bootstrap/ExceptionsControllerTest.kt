@@ -88,6 +88,7 @@ class ExceptionsControllerTest {
                     ListExceptions(entityScope, queue, maxLimit),
                     noOverride(),
                     OverridesProblemMapper(),
+                    unusedPreviewOverride(),
                 ),
             ).setControllerAdvice(ExceptionsProblemAdvice())
             .build()

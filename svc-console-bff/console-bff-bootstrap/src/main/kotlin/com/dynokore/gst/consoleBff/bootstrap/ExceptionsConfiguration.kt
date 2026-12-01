@@ -7,6 +7,7 @@ import com.dynokore.gst.consoleBff.application.exceptions.ExceptionQueue
 import com.dynokore.gst.consoleBff.application.exceptions.ListExceptions
 import com.dynokore.gst.consoleBff.application.exceptions.QueuedException
 import com.dynokore.gst.consoleBff.application.override.OverrideException
+import com.dynokore.gst.consoleBff.application.override.PreviewOverride
 import com.dynokore.gst.consoleBff.domain.badge.ItemState
 import com.dynokore.gst.consoleBff.domain.exceptions.ExceptionSortKey
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
@@ -41,7 +42,8 @@ class ExceptionsConfiguration {
         listExceptions: ListExceptions,
         overrideException: OverrideException,
         overridesProblemMapper: OverridesProblemMapper,
-    ) = ExceptionsController(listExceptions, overrideException, overridesProblemMapper)
+        previewOverride: PreviewOverride,
+    ) = ExceptionsController(listExceptions, overrideException, overridesProblemMapper, previewOverride)
 
     @Bean
     fun exceptionsProblemAdvice() = ExceptionsProblemAdvice()

@@ -1,5 +1,6 @@
 package com.dynokore.gst.consoleBff.bootstrap
 
+import com.dynokore.gst.catalogue.ErrorCode
 import com.dynokore.gst.consoleBff.application.override.OwnerRefusal
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
@@ -25,6 +26,22 @@ class OverridesProblemMapper {
 
     fun unavailable(correlationId: String): StoredResponse =
         Problems.render(ClosedErrorCode.SERVICE_NOT_READY, correlationId).let { StoredResponse(it.status, it.body) }
+
+    /** The override is not offered (catalogue SRT-016): 409 with the catalogue members, no detail. */
+    fun notOffered(correlationId: String): StoredResponse =
+        stored(
+            Problems.renderRelayed(
+                RelayedRefusal(
+                    status = 409,
+                    code = ErrorCode.SRT_016.code,
+                    title = ErrorCode.SRT_016.condition,
+                    severity = ErrorCode.SRT_016.severity.name,
+                    disposition = ErrorCode.SRT_016.disposition?.name,
+                    remediationOwner = ErrorCode.SRT_016.owner,
+                ),
+                correlationId,
+            ),
+        )
 
     fun relayed(
         refusal: OwnerRefusal,

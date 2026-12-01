@@ -48,6 +48,7 @@ class OperationsGateTest {
             "deferDocument",
             "undeferDocument",
             "overrideException",
+            "getOverridePreview",
             "getPortfolio",
             "correctPersonalData",
             "getEntityRenditionEvidence",
@@ -75,6 +76,7 @@ class OperationsGateTest {
                 "INV-T-21165",
                 "INV-T-21207",
                 "INV-T-26286",
+                "INV-T-26983",
                 "INV-T-27145",
                 "INV-T-27623",
                 "INV-T-27777",
@@ -82,7 +84,7 @@ class OperationsGateTest {
     }
 
     @Test
-    fun `INV-AC-21120 nineteen operations, six added rows UNASSIGNED, stubs equal the contract`() {
+    fun `INV-AC-21120 nineteen operations, five added rows UNASSIGNED, stubs equal the contract`() {
         val ids = OperationsGate.contractOperations(openapi)
         ids.size shouldBe 19
         OperationsGate.contractChannels(asyncapi).size shouldBe 1
@@ -91,7 +93,6 @@ class OperationsGateTest {
         val added =
             listOf(
                 "getExceptionDecisionTrace",
-                "getOverridePreview",
                 "promoteConfiguration",
                 "compareDocumentVersions",
                 "previewConfigurationPromotion",
@@ -107,7 +108,8 @@ class OperationsGateTest {
         rows.single { it[0] == "operation" && it[1] == "getEntityRenditionEvidence" }[2] shouldBe "INV-T-27623"
         rows.single { it[0] == "operation" && it[1] == "searchDocuments" }[2] shouldBe "INV-T-26817"
         rows.single { it[0] == "operation" && it[1] == "getRenditionSampleContent" }[2] shouldBe "INV-T-27777"
-        stubs.size shouldBe 10
+        rows.single { it[0] == "operation" && it[1] == "getOverridePreview" }[2] shouldBe "INV-T-26983"
+        stubs.size shouldBe 9
         stubs shouldBe ids - implemented
         run(done = doneText).shouldBeEmpty()
         doneLines() shouldBe
@@ -116,6 +118,7 @@ class OperationsGateTest {
                 "INV-T-21165",
                 "INV-T-21207",
                 "INV-T-26286",
+                "INV-T-26983",
                 "INV-T-27145",
                 "INV-T-27623",
                 "INV-T-27777",
@@ -128,7 +131,7 @@ class OperationsGateTest {
         tsv.lines().filter { it.split('\t').getOrNull(1) == "getRenditionSampleContent" } shouldBe listOf(row)
         ("getRenditionSampleContent" in OperationsGate.contractOperations(openapi)) shouldBe true
         ("getRenditionSampleContent" in stubs) shouldBe false
-        doneLines().size shouldBe 7
+        doneLines().size shouldBe 8
         run(done = doneText).shouldBeEmpty()
         run(table = tsv.lines().filterNot { it == row }.joinToString("\n"), done = doneText) shouldBe
             listOf(
@@ -153,6 +156,7 @@ class OperationsGateTest {
                 "INV-T-21165",
                 "INV-T-21207",
                 "INV-T-26286",
+                "INV-T-26983",
                 "INV-T-27145",
                 "INV-T-27623",
                 "INV-T-27777",

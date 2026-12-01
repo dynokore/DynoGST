@@ -454,7 +454,12 @@ class DocumentSearchEndpointTest {
         val mvc =
             MockMvcBuilders
                 .standaloneSetup(
-                    ExceptionsController(ListExceptions(scope, queue, 500), unusedOverride(), OverridesProblemMapper()),
+                    ExceptionsController(
+                        ListExceptions(scope, queue, 500),
+                        unusedOverride(),
+                        OverridesProblemMapper(),
+                        unusedPreviewOverride(),
+                    ),
                 ).setControllerAdvice(ExceptionsProblemAdvice())
                 .build()
         return mvc

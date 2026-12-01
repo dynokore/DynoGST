@@ -8,7 +8,7 @@ operation	exportSupportBundle	UNASSIGNED
 channel	gst.console-bff.example-happened.v1	UNASSIGNED
 operation	getPortfolio	INV-T-26286
 operation	getExceptionDecisionTrace	UNASSIGNED
-operation	getOverridePreview	UNASSIGNED
+operation	getOverridePreview	INV-T-26983
 operation	promoteConfiguration	UNASSIGNED
 operation	deferDocument	INV-T-21165
 operation	undeferDocument	INV-T-21165

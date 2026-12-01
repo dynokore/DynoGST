@@ -7,8 +7,15 @@ import com.dynokore.gst.consoleBff.application.exceptions.ListExceptionsResult
 import com.dynokore.gst.consoleBff.application.exceptions.QueuedException
 import com.dynokore.gst.consoleBff.application.override.OverrideException
 import com.dynokore.gst.consoleBff.application.override.OverrideOutcome
+import com.dynokore.gst.consoleBff.application.override.PreviewApprovalKind
+import com.dynokore.gst.consoleBff.application.override.PreviewDecision
+import com.dynokore.gst.consoleBff.application.override.PreviewOutcome
+import com.dynokore.gst.consoleBff.application.override.PreviewOverride
 import com.dynokore.gst.consoleBff.contract.api.ExceptionsApi
 import com.dynokore.gst.consoleBff.contract.model.ExceptionPage
+import com.dynokore.gst.consoleBff.contract.model.OverridePreview
+import com.dynokore.gst.consoleBff.contract.model.OverridePreviewApprovalRule
+import com.dynokore.gst.consoleBff.contract.model.OverridePreviewRequesterAuthority
 import com.dynokore.gst.consoleBff.contract.model.OverrideRequest
 import com.dynokore.gst.consoleBff.contract.model.OverrideResult
 import com.dynokore.gst.consoleBff.contract.model.PendingOverride
@@ -43,6 +50,7 @@ open class ExceptionsController(
     private val listExceptions: ListExceptions,
     private val overrideException: OverrideException,
     private val overrides: OverridesProblemMapper,
+    private val previewOverride: PreviewOverride,
 ) : ExceptionsApi {
     override fun getExceptions(
         entityRef: String?,
@@ -92,6 +100,57 @@ open class ExceptionsController(
         val reason = overrideRequest.reason
         if (reason.isBlank()) refuse(overrides.contractViolation("reason is required", correlation()))
         return respond(overrideException.execute(tenant, principal, id.toString(), reason), id, reason)
+    }
+
+    /**
+     * getOverridePreview (INV-REQ-943): read-only, through [PreviewOverride]; the entity scope of `validation.override`
+     * is decided there per request (INV-Q-10027). Nothing is written.
+     */
+    override fun getOverridePreview(id: UUID): ResponseEntity<OverridePreview> {
+        val request = (RequestContextHolder.currentRequestAttributes() as ServletRequestAttributes).request
+        val principal = request.getAttribute(ConsoleSessionFilter.PRINCIPAL_ATTRIBUTE) as? String
+        val tenant = request.getAttribute(ConsoleSessionFilter.TENANT_ATTRIBUTE) as? String
+        if (principal == null || tenant == null) refuse(Problems.unauthenticated(correlation()))
+        return when (val outcome = previewOverride.preview(tenant, principal, id.toString())) {
+            is PreviewOutcome.Previewed -> ResponseEntity.ok(previewed(outcome))
+            PreviewOutcome.NotFound -> refuse(overrides.notFound(correlation()))
+            PreviewOutcome.Forbidden -> refuse(overrides.accessDenied(correlation()))
+            PreviewOutcome.NotPreviewable -> refuse(overrides.notOffered(correlation()))
+            is PreviewOutcome.Relayed -> refuse(overrides.relayed(outcome.refusal, correlation()))
+            is PreviewOutcome.Unavailable -> refuse(overrides.unavailable(correlation()))
+        }
+    }
+
+    private fun previewed(outcome: PreviewOutcome.Previewed): OverridePreview {
+        val version = outcome.docVersion
+        // An exact Int check: a version outside the Int range is the closed 503, never a truncated value.
+        if (version.toInt().toLong() != version) refuse(overrides.unavailable(correlation()))
+        val docUuid = runCatching { UUID.fromString(outcome.docUuid) }.getOrNull()
+        val exceptionId = runCatching { UUID.fromString(outcome.exceptionId) }.getOrNull()
+        if (docUuid == null || exceptionId == null) refuse(overrides.unavailable(correlation()))
+        return OverridePreview(
+            exceptionId = exceptionId,
+            docUuid = docUuid,
+            docVersion = version.toInt(),
+            code = outcome.code,
+            requesterAuthority =
+                OverridePreviewRequesterAuthority(
+                    permissionKey = outcome.permissionKey,
+                    decision =
+                        when (outcome.decision) {
+                            PreviewDecision.ALLOW -> OverridePreviewRequesterAuthority.Decision.ALLOW
+                        },
+                ),
+            approvalRule =
+                OverridePreviewApprovalRule(
+                    kind =
+                        when (outcome.approvalKind) {
+                            PreviewApprovalKind.ONE_APPROVER -> OverridePreviewApprovalRule.Kind.ONE_APPROVER
+                        },
+                ),
+            willTransmit = outcome.willTransmit,
+            residualRisk = outcome.residualRisk,
+        )
     }
 
     private fun respond(

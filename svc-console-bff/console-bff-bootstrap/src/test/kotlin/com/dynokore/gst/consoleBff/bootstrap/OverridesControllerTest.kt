@@ -85,6 +85,7 @@ class OverridesControllerTest {
                     queue,
                     OverrideException(targets, authority, payload, submission),
                     OverridesProblemMapper(),
+                    unusedPreviewOverride(),
                 ),
             ).setControllerAdvice(ExceptionsProblemAdvice())
             .build()
