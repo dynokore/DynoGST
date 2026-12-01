@@ -58,6 +58,11 @@ data class AccessTokenClaims(
      * [PrincipalTypeClaim]. [IssueAccessTokenUseCase] never leaves it null for a machine principal.
      */
     val principalType: String? = null,
+    /**
+     * The stored `callingSystem` of a filing-workflow principal (`calling_system` claim, INV-REQ-587); null for every
+     * other type, whatever its principal stores.
+     */
+    val callingSystem: String? = null,
 )
 
 /** A stored principal type is none of the six: no claims are built (fail closed, ASVS V4.1 deny by default). */
@@ -175,6 +180,7 @@ class IssueAccessTokenUseCase(
                 tokenId = tokenId,
                 environment = environment,
                 principalType = principalType,
+                callingSystem = principal.callingSystem.takeIf { principal.type == PrincipalType.FILING_WORKFLOW },
             )
         return IssuedToken(session.sign(claims), settings.lifetime.seconds.toInt(), session.kid, tokenId)
     }

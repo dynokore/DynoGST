@@ -92,6 +92,7 @@ private class NimbusSigningSession(
                 .claim("principal_type", principalType)
                 .claim("permissions", claims.permissions.sorted())
                 .apply {
+                    claims.callingSystem?.let { claim("calling_system", it) }
                     claims.tenantId?.let { tenant ->
                         claim("tenant_id", tenant)
                         // the environment is a property of the tenant: no tenant (MONITORING), no claim
