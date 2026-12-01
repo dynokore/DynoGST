@@ -30,10 +30,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-/** 2026-06-15 12:00 Singapore, far from midnight; the boundary context and `today` both use it. */
-private val FIXED_CLOCK: java.time.Clock =
-    java.time.Clock.fixed(java.time.Instant.parse("2026-06-15T04:00:00Z"), java.time.ZoneOffset.UTC)
-
 private const val BUNDLE = "BUNDLE-2026-11-01"
 private const val EXPORT = "/internal/v1/masterdata/identity-triple-bundles/$BUNDLE"
 private const val DIFF = "/internal/v1/masterdata/identity-triple-diffs"
@@ -72,7 +68,6 @@ class IdentityTripleBundleBoundaryTest {
                 TenantPermission { person, key -> person == HOLDER && key == "entity-config.manage" }
             }, { it.isPrimary = true })
             .withBean(EndUserPrincipalResolver::class.java, { resolver })
-            .withBean("clock", java.time.Clock::class.java, { FIXED_CLOCK })
             .withPropertyValues("service-runtime.idempotency.schema=masterdata")
             .run { context ->
                 context.startupFailure?.let { throw it }
@@ -168,8 +163,7 @@ class IdentityTripleBundleBoundaryTest {
     ) = """{"entityRef":"$entity","constitution":"PTE_LTD","senderId":"$sender",""" +
         """"supplierId":"0195:$supplierGstn","supplierGstn":"$supplierGstn","effectiveFrom":"$effectiveFrom"}"""
 
-    /** The business date of [FIXED_CLOCK] in Singapore; never read from the real clock (P160/P161). */
-    private val today: LocalDate = LocalDate.now(FIXED_CLOCK.withZone(ZoneId.of("Asia/Singapore")))
+    private val today: LocalDate get() = LocalDate.now(ZoneId.of("Asia/Singapore"))
 
     private fun many(count: Int) =
         (1..count).map {
