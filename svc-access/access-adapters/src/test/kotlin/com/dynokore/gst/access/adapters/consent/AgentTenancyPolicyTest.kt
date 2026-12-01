@@ -77,7 +77,9 @@ class AgentTenancyPolicyTest {
         live: Boolean,
         key: String,
         vararg options: String,
-    ) = AgentTenancyConstraints { live }.check(
+        saas: Boolean = true,
+        exposed: String? = null,
+    ) = AgentTenancyConstraints({ live }, saas, exposed).check(
         installation,
         VariationPointKey(key),
         options.map { SelectedOption(it) },
@@ -89,6 +91,19 @@ class AgentTenancyPolicyTest {
         assertTrue(check(live = true, "VP-74", "OFF") is ConstraintVerdict.Refuse)
         assertEquals(ConstraintVerdict.Accept, check(live = false, "VP-74", "OFF"))
         assertEquals(ConstraintVerdict.Accept, check(live = true, "VP-74", "ON"))
+    }
+
+    @Test
+    fun `in the SaaS form ON is accepted with the fact absent`() {
+        assertEquals(ConstraintVerdict.Accept, check(live = false, "VP-74", "ON", saas = true, exposed = null))
+    }
+
+    @Test
+    fun `in the private form with the fact absent ON is refused and the reason names the signed-link endpoint`() {
+        val verdict = check(live = false, "VP-74", "ON", saas = false, exposed = null)
+        assertTrue(verdict is ConstraintVerdict.Refuse)
+        assertTrue((verdict as ConstraintVerdict.Refuse).reason.contains("signed-link endpoint"))
+        assertEquals(ConstraintVerdict.Accept, check(live = false, "VP-74", "ON", saas = false, exposed = "true"))
     }
 
     @Test

@@ -13,11 +13,13 @@ import com.dynokore.platform.configresolver.SelectedOption
 import com.dynokore.platform.configresolver.SettingTarget
 import com.dynokore.platform.configresolver.ValueConstraints
 import com.dynokore.platform.configresolver.VariationPointKey
+import com.dynokore.platform.serviceruntime.binding.GstProperties
 import com.dynokore.platform.tenancykernel.TenantId
 import org.assertj.core.api.Assertions.assertThat
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
 import org.junit.jupiter.api.Test
+import org.springframework.mock.env.MockEnvironment
 import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDate
 import java.util.UUID
@@ -28,7 +30,16 @@ class ValueConstraintsWiringTest {
     private val mapper = JsonMapper()
     private val matrix = PermissionMatrixLoader.load(DeploymentForm.SAAS)
     private val chain: ValueConstraints =
-        AgentTenancyUseCases().valueConstraints(catalogue, mapper, matrix, DSL.using(SQLDialect.POSTGRES))
+        AgentTenancyUseCases().valueConstraints(
+            catalogue,
+            mapper,
+            matrix,
+            AgentTenancyUseCases().agentTenancyCheck(
+                DSL.using(SQLDialect.POSTGRES),
+                GstProperties(),
+                MockEnvironment(),
+            ),
+        )
     private val tenant = TenantId(UUID.fromString("0a000000-0000-4000-8000-00000000000a"))
     private val target = SettingTarget(tenant, ScopeRef(ScopeLevel.TENANT, tenant.toString()), null)
     private val today = LocalDate.of(2027, 1, 1)

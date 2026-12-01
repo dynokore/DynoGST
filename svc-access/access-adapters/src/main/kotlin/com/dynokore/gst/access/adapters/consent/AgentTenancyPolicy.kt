@@ -17,6 +17,9 @@ import java.time.LocalDate
 private const val ON = "ON"
 private const val OFF = "OFF"
 
+/** The only value of the installation fact that counts as exposed. */
+private const val EXPOSED = "true"
+
 internal val VP_74 = VariationPointKey("VP-74")
 
 /**
@@ -48,11 +51,17 @@ fun interface LiveConsentProbe {
 }
 
 /**
- * What only access-svc can check in the value of VP-74 (INV-REQ-2757 behaviour 4): switching agent tenancy off is
- * refused while any agent consent is live. Any other variation point is not this check's to judge and gets no verdict.
+ * What only access-svc can check in the value of VP-74 (INV-REQ-2757): switching agent tenancy off is refused while any
+ * agent consent is live (behaviour 4); and switching it on in a private installation is refused unless the signed-link
+ * endpoint is exposed (behaviour 5). [signedLinkEndpointExposed] is the raw value of the installation fact
+ * `GST_INSTALLATION_SIGNED_LINK_ENDPOINT_EXPOSED`, null when absent: only the exact string `true` counts as exposed
+ * and there is no default that means exposed (fail securely). Any other variation point is not this check's to judge
+ * and gets no verdict.
  */
 class AgentTenancyConstraints(
     private val probe: LiveConsentProbe,
+    private val saas: Boolean,
+    private val signedLinkEndpointExposed: String?,
 ) : ValueConstraints {
     override fun check(
         target: SettingTarget,
@@ -63,6 +72,13 @@ class AgentTenancyConstraints(
         when {
             key != VP_74 -> {
                 null
+            }
+
+            selected.singleOrNull()?.key == ON && !saas && signedLinkEndpointExposed != EXPOSED -> {
+                ConstraintVerdict.Refuse(
+                    "agent tenancy cannot be switched on in a private installation " +
+                        "while the signed-link endpoint is not exposed",
+                )
             }
 
             selected.singleOrNull()?.key != OFF -> {

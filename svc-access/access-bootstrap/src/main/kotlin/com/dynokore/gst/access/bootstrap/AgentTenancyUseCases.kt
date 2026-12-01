@@ -23,6 +23,7 @@ import org.jooq.DSLContext
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 
@@ -57,6 +58,23 @@ class AgentTenancyUseCases {
     ): AgentTenancy = VariationPointAgentTenancy(reader, clock, properties.form.name == "SAAS")
 
     /**
+     * The VP-74 check: the form decides whether the signed-link endpoint matters, and the fact is read by its exact
+     * name from the environment (INV-REQ-2757 behaviour 5); absent is null, which is not exposed.
+     */
+    @Bean
+    fun agentTenancyCheck(
+        dsl: DSLContext,
+        properties: GstProperties,
+        environment: Environment,
+    ) = AgentTenancyCheck(
+        AgentTenancyConstraints(
+            JooqLiveConsentProbe(dsl),
+            properties.form.name == "SAAS",
+            environment.getProperty("GST_INSTALLATION_SIGNED_LINK_ENDPOINT_EXPOSED"),
+        ),
+    )
+
+    /**
      * The checks `setPolicy` asks of its owning service: VP-73 (INV-Q-3167), the pair of VP-08, VP-74 (INV-REQ-2757
      * behaviour 4), VP-82 (INV-REQ-9271), the amount of VP-32 (INV-REQ-1293) and VP-75 (INV-REQ-2758); no other
      * variation point is checked.
@@ -66,7 +84,7 @@ class AgentTenancyUseCases {
         catalogue: RoleCatalogue,
         mapper: ObjectMapper,
         matrix: PermissionMatrix,
-        dsl: DSLContext,
+        agentTenancy: AgentTenancyCheck,
         // the default (not bound) is the fail-closed value; Spring injects the bean of SignedLinkUseCases
         smsGateway: SmsGatewayBinding = SmsGatewayBinding { false },
     ): ValueConstraints =
@@ -74,10 +92,15 @@ class AgentTenancyUseCases {
             listOf(
                 RolePrecedenceConstraints(catalogue, mapper),
                 BreakGlassPairConstraints(catalogue, mapper, matrix),
-                AgentTenancyConstraints(JooqLiveConsentProbe(dsl)),
+                agentTenancy.constraints,
                 ConflictingPairsConstraints(catalogue, mapper),
                 OverrideAmountConstraints(mapper),
                 LinkPasscodeConstraints(smsGateway),
             ),
         )
 }
+
+/** Holds the VP-74 check as its own bean type, so that it is not a second `ValueConstraints` bean beside the chain. */
+class AgentTenancyCheck(
+    val constraints: AgentTenancyConstraints,
+)

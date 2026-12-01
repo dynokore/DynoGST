@@ -38,10 +38,16 @@ class AgentTenancyTest {
     private val tenant = TenantId(UUID.randomUUID())
     private val signatory = "user:signatory"
 
-    private fun run(block: (AssertableWebApplicationContext) -> Unit) {
+    /** [fact] is the installation fact of the signed-link endpoint; the existing cases run with it exposed (`true`). */
+    private fun run(
+        fact: String? = "true",
+        block: (AssertableWebApplicationContext) -> Unit,
+    ) {
         BoundaryFixture
             .runner(catalogueMatrix = true, form = "PRIVATE")
-            .withBean(
+            .withPropertyValues(
+                *listOfNotNull(fact?.let { "GST_INSTALLATION_SIGNED_LINK_ENDPOINT_EXPOSED=$it" }).toTypedArray(),
+            ).withBean(
                 EndUserPrincipalResolver::class.java,
                 {
                     TestTokenPrincipals(
@@ -171,6 +177,17 @@ class AgentTenancyTest {
         setTenancy(context, "OFF")
     }
 
+    /** The rows of the installation setting table: a refusal must leave the count as it was. */
+    private fun storedInstallationValues(): Int =
+        BoundaryFixture.asSuperuser { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeQuery("select count(*) from access.config_installation_setting").use { rows ->
+                    check(rows.next()) { "count returned no row" }
+                    rows.getInt(1)
+                }
+            }
+        }
+
     private fun consentRows(tenant: TenantId): Int =
         BoundaryFixture.asSuperuser { connection ->
             connection.prepareStatement("select count(*) from access.consent where tenant_id = ?").use { statement ->
@@ -203,4 +220,26 @@ class AgentTenancyTest {
             assertThat(tenancyOn(context)).isTrue()
             assertThat(consentRows(tenant)).isEqualTo(rows)
         }
+
+    @Test
+    fun `INV-AC-30006 switching on is refused unless the signed-link endpoint fact is exactly true`() {
+        listOf(null, "TRUE", "false").forEach { fact ->
+            run(fact) { context ->
+                resetInstallation(context)
+                assertThat(tenancyOn(context)).describedAs("fact $fact").isFalse()
+                val stored = storedInstallationValues()
+                val refused = setTenancy(context, "ON")
+                assertThat(refused.status).describedAs("fact $fact: ${refused.contentAsString}").isEqualTo(422)
+                assertThat(storedInstallationValues()).describedAs("fact $fact: no value stored").isEqualTo(stored)
+                assertThat(refused.contentAsString).describedAs("fact $fact").contains("POL-014")
+                assertThat(tenancyOn(context)).describedAs("fact $fact").isFalse()
+            }
+        }
+        run("true") { context ->
+            resetInstallation(context)
+            val on = setTenancy(context, "ON")
+            assertThat(on.status).describedAs(on.contentAsString).isBetween(200, 299)
+            assertThat(tenancyOn(context)).isTrue()
+        }
+    }
 }
