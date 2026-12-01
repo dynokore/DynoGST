@@ -1,6 +1,6 @@
 package com.dynokore.gst.masterdata.adapters.connection
 
-import com.dynokore.gst.masterdata.application.connection.ConnectionTester
+import com.dynokore.gst.masterdata.application.connection.ConnectionProbe
 import com.dynokore.gst.masterdata.domain.connection.ConnectionRecord
 import com.dynokore.gst.masterdata.domain.connection.ConnectionTestResult
 import com.dynokore.gst.masterdata.domain.connection.TestClass
@@ -28,7 +28,7 @@ class HttpConnectionTester(
     private val executor: ResilientExecutor,
     private val secrets: SecretStore,
     private val http: HttpClient = HttpClient.newHttpClient(),
-) : ConnectionTester {
+) : ConnectionProbe {
     override fun test(record: ConnectionRecord): ConnectionTestResult {
         val secret =
             try {

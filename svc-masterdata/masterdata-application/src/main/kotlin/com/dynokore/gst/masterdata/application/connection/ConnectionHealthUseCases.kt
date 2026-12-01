@@ -112,6 +112,17 @@ class GetConnectionHealth(
     }
 }
 
+/** What one evaluation found: the status remembered before (null if none) and whether the evaluated one differed. */
+data class ConnectionStatusEvaluation(
+    val previous: ConnectionState?,
+    val changed: Boolean,
+) {
+    companion object {
+        /** Nothing was evaluated. */
+        val NOT_EVALUATED = ConnectionStatusEvaluation(previous = null, changed = false)
+    }
+}
+
 /**
  * INV-REQ-836 behavior 4: called by the adapter recording path after each recorded call (wired by INV-T-18776). The
  * first check of a connection sets the baseline and requests nothing; a later check with a different state requests
@@ -126,18 +137,21 @@ class EvaluateConnectionStatus(
     private val settings: HealthSettings,
     private val clock: Clock,
 ) {
-    fun handle(connectionRef: String) {
+    fun handle(connectionRef: String): ConnectionStatusEvaluation =
         tx.inTransaction {
             if (ports.store.find(connectionRef) != null && ports.calls.hasAny(connectionRef)) {
                 val health = healthOf(ports, settings, clock, connectionRef)
                 val recorded = memory.lastRequested(connectionRef)
-                if (recorded != health.state) {
+                val changed = recorded != health.state
+                if (changed) {
                     if (recorded != null) {
                         publisher.publish(ConnectionStatusChanged(connectionRef, health.state, health.lastFailure))
                     }
                     memory.remember(connectionRef, health.state)
                 }
+                ConnectionStatusEvaluation(recorded, changed)
+            } else {
+                ConnectionStatusEvaluation.NOT_EVALUATED
             }
         }
-    }
 }

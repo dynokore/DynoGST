@@ -120,11 +120,11 @@ class ConnectionUseCaseTest {
         ref: String,
         env: String,
         allow: Boolean = true,
-    ) = TestConnection(Tx, store, {
+    ) = TestConnection(Tx, store, { _, _ ->
         calls++
         testResult
     }, { allow })
-        .handle(TestConnectionCommand(caller, ref, env))
+        .handle(TestConnectionCommand(caller, ref, env)) { _, _ -> }
 
     private fun enter(
         evidence: String?,
@@ -210,8 +210,8 @@ class ConnectionUseCaseTest {
         )) {
             val seen =
                 assertThrows(Throwable::class.java) {
-                    TestConnection(Tx, store, { throw thrown }, { true })
-                        .handle(TestConnectionCommand(caller, ref, "SANDBOX"))
+                    TestConnection(Tx, store, { _, _ -> throw thrown }, { true })
+                        .handle(TestConnectionCommand(caller, ref, "SANDBOX")) { _, _ -> }
                 }
             assertSame(thrown, seen)
         }

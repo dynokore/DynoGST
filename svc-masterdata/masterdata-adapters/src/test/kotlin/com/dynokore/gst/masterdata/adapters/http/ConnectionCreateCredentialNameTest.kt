@@ -99,7 +99,7 @@ class ConnectionCreateCredentialNameTest {
         ConnectionsController(
             create = CreateConnection(Tx, store, { it.value == "USR-1" }, { ref, _, _ -> expiries += ref }),
             read = GetConnection(Tx, store, { true }),
-            test = TestConnection(Tx, store, { error("unused") }, { true }),
+            test = TestConnection(Tx, store, { _, _ -> error("unused") }, { true }),
             health =
                 GetConnectionHealth(
                     Tx,

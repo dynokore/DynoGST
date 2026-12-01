@@ -1,6 +1,7 @@
 package com.dynokore.gst.masterdata.application.connection
 
 import com.dynokore.gst.masterdata.domain.connection.ConnectionRecord
+import com.dynokore.gst.masterdata.domain.connection.ConnectionState
 import com.dynokore.gst.masterdata.domain.connection.ConnectionTestResult
 import com.dynokore.gst.masterdata.domain.connection.EnvironmentTag
 import com.dynokore.gst.masterdata.domain.identity.PersonRef
@@ -29,8 +30,28 @@ interface ConnectionStore {
  * authentication refused, unexpected response); a network, DNS or authentication failure is a result, never an
  * exception. An exception from this port is a defect and propagates unchanged.
  */
-fun interface ConnectionTester {
+fun interface ConnectionProbe {
     fun test(record: ConnectionRecord): ConnectionTestResult
+}
+
+/**
+ * The step a caller supplies for one connection test call. The recording tester runs it exactly once, inside its
+ * record transaction and after the status evaluation, with [previous] (the status remembered before the evaluation,
+ * or null) and [changed] (whether the evaluated status differed from it; false where nothing was evaluated).
+ */
+fun interface ConnectionTestRecordingStep {
+    fun record(
+        previous: ConnectionState?,
+        changed: Boolean,
+    )
+}
+
+/** Runs one test call through the [ConnectionProbe] with the per-call [ConnectionTestRecordingStep]; no default. */
+fun interface ConnectionTester {
+    fun test(
+        record: ConnectionRecord,
+        recording: ConnectionTestRecordingStep,
+    ): ConnectionTestResult
 }
 
 /** The scoped permission `connection.configure`, decided per request (INV-Q-10027). No role name crosses this port. */
@@ -175,7 +196,10 @@ class TestConnection(
     private val tester: ConnectionTester,
     private val permission: ConnectionTestPermission,
 ) {
-    fun handle(command: TestConnectionCommand): TestConnectionOutcome {
+    fun handle(
+        command: TestConnectionCommand,
+        recording: ConnectionTestRecordingStep,
+    ): TestConnectionOutcome {
         val checked =
             tx.inTransaction {
                 if (!permission.allows(command.caller)) {
@@ -204,6 +228,6 @@ class TestConnection(
                 }
             }
         val record = checked.second ?: return checked.first ?: TestConnectionOutcome.Unknown
-        return TestConnectionOutcome.Tested(tester.test(record))
+        return TestConnectionOutcome.Tested(tester.test(record, recording))
     }
 }

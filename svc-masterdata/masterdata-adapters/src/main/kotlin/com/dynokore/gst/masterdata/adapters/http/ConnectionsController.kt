@@ -88,7 +88,9 @@ open class ConnectionsController(
     ): ResponseEntity<ConnectionTestResult> =
         tested(
             connectionRef,
-            test.handle(TestConnectionCommand(caller(), connectionRef, installation.text())),
+            test.handle(TestConnectionCommand(caller(), connectionRef, installation.text())) { _, _ ->
+                // The audit task that depends on INV-T-30502 replaces this step.
+            },
         )
 
     override fun getConnectionHealth(connectionRef: String): ResponseEntity<ConnectionHealth> =

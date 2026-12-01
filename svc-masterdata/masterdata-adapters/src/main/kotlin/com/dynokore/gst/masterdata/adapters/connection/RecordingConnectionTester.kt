@@ -1,6 +1,8 @@
 package com.dynokore.gst.masterdata.adapters.connection
 
 import com.dynokore.gst.masterdata.adapters.persistence.JooqCallRecords
+import com.dynokore.gst.masterdata.application.connection.ConnectionProbe
+import com.dynokore.gst.masterdata.application.connection.ConnectionTestRecordingStep
 import com.dynokore.gst.masterdata.application.connection.ConnectionTester
 import com.dynokore.gst.masterdata.application.connection.CredentialGate
 import com.dynokore.gst.masterdata.application.connection.EvaluateConnectionStatus
@@ -21,14 +23,17 @@ import java.time.Duration
  * the health read never publishes.
  */
 class RecordingConnectionTester(
-    private val delegate: ConnectionTester,
+    private val delegate: ConnectionProbe,
     private val gate: CredentialGate,
     private val calls: JooqCallRecords,
     private val evaluate: EvaluateConnectionStatus,
     private val tx: TransactionRunner,
     private val clock: Clock,
 ) : ConnectionTester {
-    override fun test(record: ConnectionRecord): ConnectionTestResult {
+    override fun test(
+        record: ConnectionRecord,
+        recording: ConnectionTestRecordingStep,
+    ): ConnectionTestResult {
         val credentialRef = gate.begin(record.connectionRef) ?: record.credentialRef
         val started = System.nanoTime()
         val result = delegate.test(record.copy(credentialRef = credentialRef))
@@ -37,7 +42,8 @@ class RecordingConnectionTester(
             if (result.resultClass == TestClass.SUCCESS) null else CallFailure(result.resultClass, result.detail)
         tx.inTransaction {
             calls.record(record.connectionRef, CallRecord(clock.instant(), latency, failure))
-            evaluate.handle(record.connectionRef)
+            val evaluation = evaluate.handle(record.connectionRef)
+            recording.record(evaluation.previous, evaluation.changed)
         }
         return result
     }
