@@ -374,14 +374,26 @@ class XlsxWorkPaperRendererTest {
     @Test
     fun `INV-AC-2004 every row is tall enough for its tallest cell and holds all 60 supporting documents`() {
         val docs = (1..60).map { "SUPPORTING-DOCUMENT-REFERENCE-$it" }
+        val twelve =
+            (1..12).map { n ->
+                ExportBox(
+                    "B$n",
+                    "$n.00",
+                    "$n.50",
+                    "0.50",
+                    listOf(WorkPaperVarianceShare("MATERIAL", "0.50")),
+                    listOf("SUPDOC-$n-A", "SUPDOC-$n-B", "SUPDOC-$n-C"),
+                    listOf(ExportReconcilingItem("SUPDOC-$n-A", 1, n, "0.50", listOf("EVREF-$n"))),
+                )
+            }
         val export =
-            fixture().copy(
-                boxes = fixture().boxes + ExportBox("7", "1.00", "1.00", "0.00", emptyList(), docs, emptyList()),
+            fixture(ExportAttestation("Zq9".repeat(100), "2026-11-02T00:00:00Z")).copy(
+                boxes = twelve + ExportBox("BIG", "1.00", "1.00", "0.00", emptyList(), docs, emptyList()),
             )
         read(renderer.render(export, ExportFormat.SPREADSHEET).bytes).use { wb ->
             sheetNames.forEach { assertHeights(wb.getSheet(it)) }
             val sheet = wb.getSheet("Boxes")
-            val box7 = (1..sheet.lastRowNum).first { sheet.getRow(it).getCell(0).stringCellValue == "7" }
+            val box7 = (1..sheet.lastRowNum).first { sheet.getRow(it).getCell(0).stringCellValue == "BIG" }
             val pieces = (box7..sheet.lastRowNum).map { sheet.getRow(it).getCell(5).stringCellValue }
             assertEquals(docs.joinToString("\n"), restore(pieces, docs.joinToString("\n")))
         }
