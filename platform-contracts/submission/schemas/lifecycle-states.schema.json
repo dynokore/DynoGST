@@ -197,7 +197,7 @@
     {
       "level": "version",
       "state": "CANCELLED",
-      "meaning": "Superseded by a newer version before being sent",
+      "meaning": "Closed before being sent: superseded by a newer version, or closed because it has no transmitted difference from the acknowledged version",
       "countsAsUnsubmitted": "No",
       "inFlight": false,
       "terminal": "Yes"
