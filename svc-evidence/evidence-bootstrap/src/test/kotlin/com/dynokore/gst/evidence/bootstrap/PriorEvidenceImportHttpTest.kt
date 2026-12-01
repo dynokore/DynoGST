@@ -340,6 +340,51 @@ class PriorEvidenceImportHttpTest {
         }
     }
 
+    /** The retention units of [ENTITY] and quarter [period], and the members registered under them. */
+    private fun unit(
+        tenant: UUID,
+        period: String,
+    ): Pair<Int, Int> {
+        val where = "r.tenant_id = ? and r.entity_ref = '$ENTITY' and r.period_from = '$period'"
+        val units = strings("select r.partition_id from evidence.retention_partition r where $where", tenant)
+        val members =
+            strings(
+                "select m.chain_table from evidence.retention_partition_member m " +
+                    "join evidence.retention_partition r on r.partition_id = m.partition_id where $where",
+                tenant,
+            )
+        return units.size to members.size
+    }
+
+    private fun partitionTables(): Int =
+        superuser { c ->
+            c.createStatement().use { s ->
+                s
+                    .executeQuery(
+                        "select count(*) from pg_inherits where inhparent = 'evidence.prior_evidence'::regclass",
+                    ).use {
+                        it.next()
+                        it.getInt(1)
+                    }
+            }
+        }
+
+    @Test
+    fun `INV-AC-28461 a refused import rolls back the units and members it created for a new quarter`() {
+        val tenant = UUID.randomUUID()
+        post(tenant, oneRecord()).status shouldBe 201
+        // the queries see a unit and its member where an import was committed
+        unit(tenant, STORED_QUARTER) shouldBe (1 to 1)
+        unit(tenant, NEW_QUARTER) shouldBe (0 to 0)
+        val tables = partitionTables()
+        val before = stored(tenant)
+        val answer = post(tenant, body(record("DOC-NEW", "ACK-NEW", NEW_QUARTER_DATE), record(ack = "ACK-OTHER")))
+        withClue(answer.body) { answer.status shouldBe 409 }
+        unit(tenant, NEW_QUARTER) shouldBe (0 to 0)
+        partitionTables() shouldBe tables
+        stored(tenant) shouldBe before
+    }
+
     /** Bodies with a member the schema does not have, a member it requires missing, or a size out of bounds. */
     private fun badMembers(): Map<String, String> =
         mapOf(
@@ -697,6 +742,9 @@ class PriorEvidenceImportHttpTest {
         const val ENTITY = "ENT-A"
         const val OTHER_ENTITY = "ENT-B"
         const val SOLUTION = "LEGACY"
+        const val STORED_QUARTER = "2026-Q1"
+        const val NEW_QUARTER = "2025-Q3"
+        const val NEW_QUARTER_DATE = "2025-08-01"
         const val TASK = "INV-T-28466"
         const val MAX_RECORDS = 500
         const val TOO_MANY = 501
