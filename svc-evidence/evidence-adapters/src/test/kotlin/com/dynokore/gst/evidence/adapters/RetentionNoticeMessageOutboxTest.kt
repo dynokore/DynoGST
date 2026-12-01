@@ -5,8 +5,12 @@ import com.dynokore.gst.evidence.application.retention.RetentionNotice
 import com.dynokore.platform.outboxandqueue.CatalogueEntry
 import com.dynokore.platform.outboxandqueue.EmissionNotPermitted
 import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.outboxandqueue.Envelope
 import com.dynokore.platform.outboxandqueue.EventCatalogue
+import com.dynokore.platform.outboxandqueue.EventContext
 import com.dynokore.platform.outboxandqueue.JdbcOutboxWriter
+import com.dynokore.platform.outboxandqueue.OutboundEvent
+import com.dynokore.platform.outboxandqueue.OutboxWriter
 import com.dynokore.platform.tenancykernel.TenantId
 import com.networknt.schema.SchemaRegistry
 import com.networknt.schema.SchemaRegistryConfig
@@ -98,6 +102,41 @@ class RetentionNoticeMessageOutboxTest {
             }.getSchema(file.readText())
             .validate(data)
             .map { it.toString() }
+    }
+
+    private class RecordingWriter : OutboxWriter {
+        val calls = mutableListOf<Pair<List<OutboundEvent>, EventContext>>()
+
+        override fun append(
+            events: List<OutboundEvent>,
+            context: EventContext,
+        ): List<Envelope> {
+            calls += events to context
+            return emptyList()
+        }
+    }
+
+    @Test
+    fun `INV-AC-31197 the tenant-wide entity is refused by the class itself and the writer is not called`() {
+        val writer = RecordingWriter()
+        val refused =
+            shouldThrow<EmissionNotPermitted> {
+                RetentionNoticeMessageOutbox(writer).append(TenantId(tenant), notice(), EntityRef.TENANT_WIDE)
+            }
+        refused.service shouldBe "evidence-svc"
+        refused.eventType shouldBe RetentionNoticeMessageOutbox.EVENT_TYPE
+        writer.calls.size shouldBe 0
+    }
+
+    @Test
+    fun `INV-AC-31197 the look-alike of the tenant-wide entity reaches the writer once with that entity`() {
+        val writer = RecordingWriter()
+        val lookAlike = EntityRef("00000000-0000-0000-0000-000000000001")
+        RetentionNoticeMessageOutbox(writer).append(TenantId(tenant), notice(), lookAlike)
+        writer.calls.size shouldBe 1
+        writer.calls
+            .single()
+            .second.entity shouldBe lookAlike
     }
 
     @Test
