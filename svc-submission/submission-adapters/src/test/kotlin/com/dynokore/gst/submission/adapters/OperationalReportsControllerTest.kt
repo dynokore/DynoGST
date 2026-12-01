@@ -357,14 +357,14 @@ class OperationalReportsControllerTest {
     }
 
     @Test
-    fun `INV-AC-29878 the delegate serves the open groups with the owner or Unassigned and three bands`() {
+    fun `INV-AC-29878 the delegate serves the open groups with the catalogue owner or Unassigned and the three bands`() {
         raise("d1", "SUB-099")
         raise("d2", "SUB-099")
         raise("d3", "SUB-099", tenant = tenantB)
         val page = ageing()
         page.nextCursor shouldBe null
         val entry = page.items.single()
-        listOf(entry.code, entry.owner, entry.entityRef, entry.periodRef, "${entry.openCount}") shouldContainExactly
+        listOf(entry.code, entry.owner, entry.entityRef, entry.periodRef, entry.openCount.toString()) shouldContainExactly
             listOf("SUB-099", "Unassigned", "e01", "2026-Q1", "2")
         entry.oldestRaisedAt.toInstant() shouldBe daysAgo(2)
         entry.ageBuckets.map { it.label to it.count } shouldContainExactly
@@ -373,7 +373,7 @@ class OperationalReportsControllerTest {
     }
 
     @Test
-    fun `INV-AC-29878 the delegate refuses 403 without permission, 404 outside scope and 400 for a bad request`() {
+    fun `INV-AC-29878 the delegate refuses 403 without the permission and 404 outside the entity scope and 400 for a bad request`() {
         raise("d1", "SUB-099")
         refusal { ageing(by = Access(reports(replica(null)))) } shouldBe FORBIDDEN
         val narrow = Access(reports(replica(holderOf(AGEING_KEY))), user(covered = setOf("e02")))
