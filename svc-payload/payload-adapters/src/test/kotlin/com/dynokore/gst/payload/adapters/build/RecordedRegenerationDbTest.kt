@@ -80,11 +80,12 @@ class RecordedRegenerationDbTest {
     /** The projection under the active pack of the replica, as a build does it. */
     private fun activeProjector(replica: JooqMdePackReplica) =
         PintSgPayloadProjector({ "PINT_SG" }, {
-            replica.active()?.let { ActivePackRead(it.packIdentifier, it.version, MdePackOffNetworkPrefix(it.contentsJson), it.contentsJson) }
+            replica.active()?.let {
+                ActivePackRead(it.packIdentifier, it.version, MdePackOffNetworkPrefix(it.contentsJson), it.contentsJson)
+            }
         })
 
-    private fun build(projector: PayloadProjector) =
-        (projector.project(input, "TYPE_2") as Projection.Built)
+    private fun build(projector: PayloadProjector) = (projector.project(input, "TYPE_2") as Projection.Built)
 
     private fun categoryIds(bytes: ByteArray): List<String> {
         val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }

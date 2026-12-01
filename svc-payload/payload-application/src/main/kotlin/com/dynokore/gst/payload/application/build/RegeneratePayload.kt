@@ -44,20 +44,36 @@ class RegeneratePayload(
         docUuid: UUID,
         version: Int,
     ): Regeneration {
-        val input = inputs.read(docUuid, version) ?: return Regeneration.NotAvailable
-        val decision = types.typeOf(docUuid, version) ?: return Regeneration.NotAvailable
-        val record = records.read(docUuid, version) ?: return Regeneration.NotAvailable
-        val projector = projectors.projectorFor(record) ?: return Regeneration.NotAvailable
-        return when (val projection = projector.project(input, decision)) {
-            is Projection.Blocked -> Regeneration.Blocked(projection.validationTrace)
-
-            is Projection.Built -> Regeneration.Regenerated(
-                projection.bytes,
-                record,
-                sha256(projection.bytes) == record.builtSha256,
-            )
+        val input = inputs.read(docUuid, version)
+        val decision = types.typeOf(docUuid, version)
+        val record = records.read(docUuid, version)
+        val projector = record?.let(projectors::projectorFor)
+        return when {
+            input == null || decision == null -> Regeneration.NotAvailable
+            record == null || projector == null -> Regeneration.NotAvailable
+            else -> regenerate(projector, input, decision, record)
         }
     }
+
+    private fun regenerate(
+        projector: PayloadProjector,
+        input: BuildInput,
+        decision: String,
+        record: BuiltPayloadRecord,
+    ): Regeneration =
+        when (val projection = projector.project(input, decision)) {
+            is Projection.Blocked -> {
+                Regeneration.Blocked(projection.validationTrace)
+            }
+
+            is Projection.Built -> {
+                Regeneration.Regenerated(
+                    projection.bytes,
+                    record,
+                    sha256(projection.bytes) == record.builtSha256,
+                )
+            }
+        }
 
     private fun sha256(bytes: ByteArray): String =
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))

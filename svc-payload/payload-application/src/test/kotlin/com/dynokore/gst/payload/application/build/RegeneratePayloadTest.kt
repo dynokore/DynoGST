@@ -55,7 +55,10 @@ class RegeneratePayloadTest {
 
     @Test
     fun `INV-AC-26170 a different recorded SHA-256 gives identicalToBuilt false`() {
-        val result = use(record = record(sha = "0".repeat(64))).run(doc, 1).shouldBeInstanceOf<Regeneration.Regenerated>()
+        val result =
+            use(
+                record = record(sha = "0".repeat(64)),
+            ).run(doc, 1).shouldBeInstanceOf<Regeneration.Regenerated>()
         result.identicalToBuilt shouldBe false
     }
 
