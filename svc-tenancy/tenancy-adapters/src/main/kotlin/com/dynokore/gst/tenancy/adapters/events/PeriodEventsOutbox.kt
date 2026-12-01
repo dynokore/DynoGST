@@ -5,6 +5,7 @@ import com.dynokore.gst.tenancy.application.period.ExtensionScopeKind
 import com.dynokore.gst.tenancy.application.period.PeriodDueDateChange
 import com.dynokore.gst.tenancy.application.period.PeriodEventPublisher
 import com.dynokore.gst.tenancy.application.period.PeriodExtension
+import com.dynokore.platform.configresolver.BusinessDate
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.outboxandqueue.OutboundEvent
 import com.dynokore.platform.outboxandqueue.OutboxWriter
@@ -27,7 +28,8 @@ class PeriodEventsOutbox(
     override fun dueDateChanged(
         change: PeriodDueDateChange,
         dueDateVersion: Long,
-    ) = append(DUE_DATE_CHANGED_TYPE, change.entityRef, dueDatePayload(change, dueDateVersion))
+        safetyMarginSeconds: Long,
+    ) = append(DUE_DATE_CHANGED_TYPE, change.entityRef, dueDatePayload(change, dueDateVersion, safetyMarginSeconds))
 
     private fun append(
         type: String,
@@ -63,6 +65,7 @@ class PeriodEventsOutbox(
     internal fun dueDatePayload(
         change: PeriodDueDateChange,
         dueDateVersion: Long,
+        safetyMarginSeconds: Long,
     ): ObjectNode {
         val root = mapper.createObjectNode()
         root.put("dueDateVersion", dueDateVersion)
@@ -70,6 +73,16 @@ class PeriodEventsOutbox(
         root.put("period", change.periodRef)
         root.put("oldFilingDueDate", change.oldFilingDueDate.toString())
         root.put("newFilingDueDate", change.newFilingDueDate.toString())
+        // the exclusive bound: the start of the next calendar day in the business zone, as an RFC 3339 UTC instant
+        root.put(
+            "filingDueInstant",
+            change.newFilingDueDate
+                .plusDays(1)
+                .atStartOfDay(BusinessDate.ZONE)
+                .toInstant()
+                .toString(),
+        )
+        root.put("safetyMarginSeconds", safetyMarginSeconds)
         val cause = root.putObject("cause")
         when (val c = change.cause) {
             is DueDateCause.Extension -> {

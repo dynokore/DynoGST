@@ -3,6 +3,7 @@ package com.dynokore.gst.tenancy.application.period
 import com.dynokore.gst.tenancy.application.structure.EntityRecord
 import com.dynokore.gst.tenancy.application.structure.StructureStore
 import com.dynokore.platform.calendarandperiods.CalendarPack
+import com.dynokore.platform.calendarandperiods.CalendarPackCoverageException
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import java.time.Instant
 import java.time.LocalDate
@@ -243,10 +244,28 @@ class DueDateRecomputation(
         from: LocalDate,
         cause: DueDateCause,
     ): List<PeriodDueDateChange> =
-        changes(entity, from, null, cause).onEach {
-            val version = periods.setDueDate(entity.id, it.periodRef, it.newFilingDueDate)
-            publisher.dueDateChanged(it, version)
+        changes(entity, from, null, cause).let { changes ->
+            // read once, before anything is stored: no pack or no margin fails the whole recalculation (fail closed)
+            val margin = if (changes.isEmpty()) 0L else safetyMarginSeconds(entity, from)
+            changes.onEach {
+                val version = periods.setDueDate(entity.id, it.periodRef, it.newFilingDueDate)
+                publisher.dueDateChanged(it, version, margin)
+            }
         }
+
+    /**
+     * The whole seconds of the default safety margin of the pack the planner binds to [entity] on [on], the pack the
+     * same recalculation plans with. No pack, or a pack without a margin, is a [CalendarPackCoverageException].
+     */
+    fun safetyMarginSeconds(
+        entity: EntityRecord,
+        on: LocalDate,
+    ): Long {
+        val pack =
+            planner.boundPack(entity, on)
+                ?: throw CalendarPackCoverageException("no calendar pack is bound to entity ${entity.ref}")
+        return pack.defaultSafetyMargin().seconds
+    }
 
     /** Applies the recomputation to the entity named [entityRef]; absent entities change nothing. */
     fun applyTo(

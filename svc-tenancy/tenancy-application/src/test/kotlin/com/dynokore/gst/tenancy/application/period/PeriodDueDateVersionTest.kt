@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -40,6 +41,7 @@ private fun dvPack(): CalendarPack {
         mapOf("F5" to DueRule(1, true, 0), "F8" to DueRule(3, true, 0)),
         BusinessCalendar(setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), emptySet()),
         null,
+        safetyMargin = Duration.ofHours(6),
     )
 }
 
@@ -190,6 +192,7 @@ private class DvPublisher : PeriodEventPublisher {
     override fun dueDateChanged(
         change: PeriodDueDateChange,
         dueDateVersion: Long,
+        safetyMarginSeconds: Long,
     ) {
         published += Triple(change.entityRef, change.periodRef, dueDateVersion)
     }

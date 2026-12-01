@@ -51,6 +51,16 @@ class PeriodPlanner(
             ?.registrationStartDate
 
     /**
+     * The calendar pack bound to [entity]: exactly what [plan] resolves, the [explicitPack], else the pack in force on
+     * [packOn] (default the registration date); null when the entity has no registration date or no pack is known.
+     */
+    fun boundPack(
+        entity: EntityRecord,
+        packOn: LocalDate?,
+        explicitPack: CalendarPack? = null,
+    ): CalendarPack? = explicitPack ?: registrationDate(entity)?.let { packs.inForce(packOn ?: it) }
+
+    /**
      * The periods for [entries] (non-superseded, by effective date); [packOn] selects the pack in force, unless an
      * [explicitPack] is given (a staged release in a dry run); [ruleOn] is the date VP-62 is resolved on
      * (default [packOn]).
@@ -133,7 +143,7 @@ class PeriodPlanner(
         ruleOverride: NonBusinessDayRule?,
     ): Plan {
         val registration = registrationDate(entity)
-        val pack = explicitPack ?: registration?.let { packs.inForce(packOn ?: it) }
+        val pack = boundPack(entity, packOn, explicitPack)
         val sorted = entries.sortedBy { it.effectiveFrom }
         val refusal = refusalOf(registration, pack, sorted, deregistrationDate)
         return refusal

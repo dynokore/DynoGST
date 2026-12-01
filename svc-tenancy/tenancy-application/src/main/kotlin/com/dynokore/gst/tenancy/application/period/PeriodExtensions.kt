@@ -115,6 +115,7 @@ interface PeriodEventPublisher {
     fun dueDateChanged(
         change: PeriodDueDateChange,
         dueDateVersion: Long,
+        safetyMarginSeconds: Long,
     )
 }
 
@@ -214,6 +215,7 @@ class RecordExtension(
         )
         val inForce = recomputation.dueDateInForce(entity, period, now().atZone(SINGAPORE).toLocalDate())
         if (inForce != period.dueDate) {
+            val margin = recomputation.safetyMarginSeconds(entity, now().atZone(SINGAPORE).toLocalDate())
             val version = periods.setDueDate(entity.id, period.periodRef, inForce)
             publisher.dueDateChanged(
                 PeriodDueDateChange(
@@ -224,6 +226,7 @@ class RecordExtension(
                     DueDateCause.Extension(request.irasReference),
                 ),
                 version,
+                margin,
             )
         }
         publisher.extended(PeriodExtension(entity.ref, period.periodRef, request))
