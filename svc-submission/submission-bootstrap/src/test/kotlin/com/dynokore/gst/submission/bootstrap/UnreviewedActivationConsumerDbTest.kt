@@ -348,6 +348,8 @@ class UnreviewedActivationConsumerDbTest {
         val reader = context.getBean(PeriodEndReader::class.java)
         asTenant(b) { reader.periodEnd(TenantId(b), entity, period) } shouldBe null
         asTenant(b) { reader.periodEnd(TenantId(a), entity, period) } shouldBe null
+        // bound to the owner tenant, asked for the other one: only the explicit tenant predicate hides the row
+        asTenant(a) { reader.periodEnd(TenantId(b), entity, period) } shouldBe null
     }
 
     @Test
