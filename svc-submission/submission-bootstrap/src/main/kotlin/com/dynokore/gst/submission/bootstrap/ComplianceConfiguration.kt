@@ -1,7 +1,7 @@
 package com.dynokore.gst.submission.bootstrap
 
-import com.dynokore.gst.submission.adapters.http.OperationalReportsController
 import com.dynokore.gst.submission.adapters.catalogue.GstErrorCodeOwners
+import com.dynokore.gst.submission.adapters.http.OperationalReportsController
 import com.dynokore.gst.submission.adapters.persistence.ExceptionAgeingBands
 import com.dynokore.gst.submission.adapters.persistence.JooqExceptionAgeing
 import com.dynokore.gst.submission.adapters.persistence.JooqObligationRowSource
