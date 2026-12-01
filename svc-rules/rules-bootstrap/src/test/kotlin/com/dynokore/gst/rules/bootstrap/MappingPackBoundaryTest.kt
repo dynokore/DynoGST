@@ -436,27 +436,31 @@ open class MappingPackSupport(
      */
     protected fun snapshot(): Map<String, List<String>> {
         val platform = TenantId(UUID.fromString(PLATFORM))
-        val tables =
-            probe
-                .fetchRows(
-                    "select table_name from information_schema.tables " +
-                        "where table_schema = 'rules' and table_type = 'BASE TABLE' " +
-                        "and table_name <> 'lane_rate_window' order by 1",
-                ).map { it["table_name"] as String }
-                .filter { it != "pack_currency_state" }
-        return tables.associateWith { table ->
-            val rows =
-                if (table == "outbox") {
-                    "select t::text as r from rules.outbox t where t.type <> " +
-                        "'com.dynokore.gst.platform.PackCurrencyChanged.v1' order by 1"
-                } else {
-                    "select t::text as r from rules.\"$table\" t order by 1"
-                }
-            listOf(TENANT_A, platform).flatMap { tenant ->
+        // one probe.inTenant call per tenant: the table list and every table are read on that one connection
+        val perTenant =
+            listOf(TENANT_A, platform).associateWith { tenant ->
                 probe.inTenant(tenant) {
-                    fetchRows(rows).map { "$tenant ${it["r"]}" }
+                    val tables =
+                        fetchRows(
+                            "select table_name from information_schema.tables " +
+                                "where table_schema = 'rules' and table_type = 'BASE TABLE' " +
+                                "and table_name <> 'lane_rate_window' order by 1",
+                        ).map { it["table_name"] as String }
+                            .filter { it != "pack_currency_state" }
+                    tables.associateWith { table ->
+                        val rows =
+                            if (table == "outbox") {
+                                "select t::text as r from rules.outbox t where t.type <> " +
+                                    "'com.dynokore.gst.platform.PackCurrencyChanged.v1' order by 1"
+                            } else {
+                                "select t::text as r from rules.\"$table\" t order by 1"
+                            }
+                        fetchRows(rows).map { "$tenant ${it["r"]}" }
+                    }
                 }
             }
+        return perTenant.getValue(TENANT_A).keys.associateWith { table ->
+            listOf(TENANT_A, platform).flatMap { perTenant.getValue(it).getValue(table) }
         }
     }
 
