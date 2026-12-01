@@ -85,10 +85,7 @@ class JooqOperatorKeyPublication(
                 val selectedKids = selected.map { it.kid }.toSet()
                 val inserted =
                     candidates.filter { it.kid !in storedKids && it.kid in selectedKids }.sumOf { insert(it) }
-                // the record carries the values as stored (the database keeps microseconds), as the rows read back
-                val stored = if (inserted > 0) storedKeys().associateBy { it.kid } else emptyMap()
-                val feed = selected.map { key -> stored[key.kid]?.let { facts.effective(it) } ?: key }
-                if (inserted > 0 || !lastPublishedCarries(feed)) outbox.publishAll(feed)
+                if (inserted > 0 || !lastPublishedCarries(selected)) outbox.publishAll(selected)
                 candidates
                     .filter { it.kid in storedKids || it.kid in selectedKids }
                     .map { c -> rows.firstOrNull { it.kid == c.kid } ?: c }
@@ -100,7 +97,7 @@ class JooqOperatorKeyPublication(
         rows: List<PublishedKey>,
     ) = candidates.forEach { candidate ->
         if (rows.any { it.kid == candidate.kid && it.use != candidate.use }) {
-            log.error("key publication refused: kid {} is stored under two uses", candidate.kid)
+            log.error("key publication refused: kid {} is stored under another use", candidate.kid)
             throw SigningKeyUnavailable("the key ${candidate.kid} is stored under another use")
         }
     }
@@ -246,7 +243,15 @@ object SigningKeyOrder {
         slots: List<SlotKey>,
         signingKid: String?,
     ): List<PublishedKey> {
-        fun rank(key: PublishedKey) = rankOf(key, facts, slots, signingKid)
+        fun rank(key: PublishedKey) =
+            when {
+                key.kid == signingKid -> KeyRank.SIGNING
+                slots.any { !it.next && it.kid == key.kid } -> KeyRank.CURRENT_SLOT
+                key.kid in facts.firstCurrent && key.kid !in facts.retired -> KeyRank.FIRST_CURRENT
+                key.kid in facts.firstCurrent -> KeyRank.RETIRED
+                slots.any { it.next && it.kid == key.kid } -> KeyRank.NEXT_SLOT
+                else -> KeyRank.OTHER
+            }
 
         fun useIndex(key: PublishedKey) = SigningKeySlots.USE_ORDER.indexOf(key.use)
 
@@ -266,19 +271,4 @@ object SigningKeyOrder {
             }
         return keys.sortedWith(compareBy<PublishedKey> { rank(it) }.then(inGroup).thenBy { it.kid })
     }
-
-    private fun rankOf(
-        key: PublishedKey,
-        facts: SigningKeyFacts,
-        slots: List<SlotKey>,
-        signingKid: String?,
-    ): KeyRank =
-        when {
-            key.kid == signingKid -> KeyRank.SIGNING
-            slots.any { !it.next && it.kid == key.kid } -> KeyRank.CURRENT_SLOT
-            key.kid in facts.firstCurrent && key.kid !in facts.retired -> KeyRank.FIRST_CURRENT
-            key.kid in facts.firstCurrent -> KeyRank.RETIRED
-            slots.any { it.next && it.kid == key.kid } -> KeyRank.NEXT_SLOT
-            else -> KeyRank.OTHER
-        }
 }
