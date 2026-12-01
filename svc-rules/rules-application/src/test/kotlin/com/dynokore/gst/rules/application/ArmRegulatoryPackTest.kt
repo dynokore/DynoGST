@@ -49,6 +49,7 @@ class ArmRegulatoryPackTest {
         var registeredAt: Instant = Instant.parse("2026-11-01T00:00:00Z")
         var allowed = true
         var row: Boolean = true
+        var participants = setOf("rules-svc", "payload-svc")
         val tenants = mutableListOf<TenantDelta>()
         val policy = mutableMapOf<String, TenantReviewPolicy>()
         val answers = mutableListOf<StoredReadiness>()
@@ -99,7 +100,8 @@ class ArmRegulatoryPackTest {
                     },
                 policies = { policy.getValue(it).also { _ -> reads += "policy" } },
                 readiness = StoredReadinessReader { _, _ -> answers.toList().also { reads += "readiness" } },
-                expected = { setOf("rules-svc", "payload-svc") },
+                expected = { participants },
+                armer = "rules-svc",
                 store =
                     ArmingStore {
                         armWrites += it
@@ -238,6 +240,62 @@ class ArmRegulatoryPackTest {
     }
 
     @Test
+    fun `INV-AC-30746 with no stored answer of rules-svc a stored LOADED answer of payload-svc arms`() {
+        val e = Env().apply { loaded("payload-svc") }
+        e.arm() shouldBe Armed
+        e.armWrites.size shouldBe 1
+        e.status shouldBe PackStatus.ARMED
+    }
+
+    @Test
+    fun `INV-AC-30746 no stored answer inside the window is pending with only payload-svc missing`() {
+        val e = Env()
+        e.registeredAt = e.clock.now.minusSeconds(300)
+        e.refused(AcknowledgementsPending(setOf("payload-svc")))
+    }
+
+    @Test
+    fun `INV-AC-30746 no stored answer after the window aborts with only payload-svc missing`() {
+        val e = Env()
+        e.refused(Aborted("PINT-SG", "1.1", emptySet(), setOf("payload-svc"), false))
+    }
+
+    @Test
+    fun `INV-AC-30746 a stored FAILED answer of payload-svc aborts and arms nothing`() {
+        val e = Env()
+        e.answers += StoredReadiness("payload-svc", ReadinessOutcome.Failed(ReadinessFailure.COMPILE_FAILED, "x"))
+        e.refused(Aborted("PINT-SG", "1.1", setOf("payload-svc"), emptySet(), false))
+    }
+
+    @Test
+    fun `INV-AC-30746 the own answer does not count for the look-alike name rules-svc-2`() {
+        val e = Env().apply { loaded("payload-svc") }
+        e.participants = setOf("rules-svc", "rules-svc-2", "payload-svc")
+        e.registeredAt = e.clock.now.minusSeconds(300)
+        e.refused(AcknowledgementsPending(setOf("rules-svc-2")))
+        e.registeredAt = e.clock.now.minusSeconds(3600)
+        e.refused(Aborted("PINT-SG", "1.1", emptySet(), setOf("rules-svc-2"), false))
+    }
+
+    @Test
+    fun `INV-AC-30746 a pack that an existing precondition refuses is refused as before`() {
+        val e = Env().apply { loaded("payload-svc") }
+        e.status = PackStatus.STAGED
+        e.refused(NotArmable(PackStatus.STAGED))
+        e.status = PackStatus.APPROVED
+        e.refused(EffectiveDateMismatch(e.today.plusDays(1), e.today), e.today.plusDays(1))
+        e.allowed = false
+        e.refused(Denied)
+        e.allowed = true
+        e.row = false
+        e.refused(NotFound)
+        e.row = true
+        e.effectiveFrom = LocalDate.of(2026, 12, 15)
+        e.tenant("t1", "2026-11-30T08:00:00Z", acknowledged = false)
+        e.refused(WindowOpen("t1", LocalDate.of(2026, 12, 7)))
+    }
+
+    @Test
     fun `INV-AC-22939 a failing arming write aborts with armingFailed and writes nothing`() {
         val e = Env().apply { threeTenants() }
         val failing =
@@ -259,6 +317,7 @@ class ArmRegulatoryPackTest {
                 { e.review() },
                 { _, _ -> e.answers },
                 { setOf("rules-svc", "payload-svc") },
+                "rules-svc",
                 { error("db down") },
                 e.clock,
                 Duration.parse("PT15M"),

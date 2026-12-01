@@ -1048,9 +1048,14 @@ class RegulatoryPackArmingAbortBoundaryTest(
     }
 
     @Test
-    fun `INV-AC-20503 each of the five instances unacknowledged after the window aborts and all five arm`() {
+    fun `INV-AC-20503 each pack holder unacknowledged aborts, rules-svc counts its own copy, and all five arm`() {
         armed("u-armer")
-        HOLDERS.forEach { missing ->
+        // no stored answer of rules-svc: its own loaded copy is its answer (INV-AC-30746)
+        val own = seedApproved()
+        ackAll(TYPE, own, except = TrainFence.ARMER)
+        pastWindow()
+        arm("u-armer", TYPE, own).statusCode() shouldBe 200
+        listOf("payload-svc", "tenancy-svc", "reconciliation-svc", "notification-svc").forEach { missing ->
             val v = seedApproved()
             ackAll(TYPE, v, except = missing)
             pastWindow()

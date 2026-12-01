@@ -770,6 +770,7 @@ class RulesConfiguration {
             policies,
             store,
             expected,
+            TrainFence.ARMER,
             compiling,
             clock,
             window.value,

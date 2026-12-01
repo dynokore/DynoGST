@@ -66,6 +66,8 @@ class ArmRegulatoryPack(
     private val policies: TenantReviewPolicyReader,
     private val readiness: StoredReadinessReader,
     private val expected: ExpectedInstances,
+    /** The instance name of the coordinator itself: its loaded copy is its answer to the fence. */
+    private val armer: String,
     private val store: ArmingStore,
     private val clock: Clock,
     private val window: Duration,
@@ -160,6 +162,8 @@ class ArmRegulatoryPack(
         readiness.answers(packType, version).forEach {
             fence.record(PackReadinessAcknowledgement(id, label, it.instance, it.outcome))
         }
+        // The coordinator counts its own prepared state (INV-AC-30746): recorded last, so it is the armer's answer.
+        fence.record(PackReadinessAcknowledgement(id, label, armer, ReadinessOutcome.Loaded))
         return when (val outcome = fence.evaluate()) {
             FenceOutcome.Armed -> {
                 ArmRegulatoryPackResult.Armed
