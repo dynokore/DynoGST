@@ -105,7 +105,7 @@ class JooqIntraTenantPairs(
         count: Int,
     ): Select<Record1<UUID?>> {
         val version = DOCUMENT_VERSION
-        val own = DOCUMENT_PERIOD.`as`("own_period")
+        val own = DOCUMENT_PERIOD
         return DSL
             .select(own.DOC_UUID)
             .from(own)
