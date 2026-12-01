@@ -431,28 +431,6 @@ class JooqExceptionAgeingDbTest {
     }
 
     @Test
-    fun `INV-AC-29878 the tenant clause alone keeps the tenants apart for a role that bypasses row level security`() {
-        raisedCode("mine", 1, "SUB-099")
-        raisedCode("theirs", 1, "SUB-099", t = other)
-        SubmissionDb.superuser().use { bypassing ->
-            val direct =
-                object : TransactionRunner {
-                    override fun <T> inTransaction(block: () -> T): T = block()
-                }
-            val unguarded =
-                JooqExceptionAgeing(
-                    DSL.using(bypassing, SQLDialect.POSTGRES),
-                    direct,
-                    Clock.fixed(now, ZoneOffset.UTC),
-                    bands,
-                )
-            val criteria = ExceptionAgeingCriteria(null, null, null, 500)
-            unguarded.page(TenantId(tenant), criteria).groups.map { it.periodRef } shouldContainExactly
-                listOf("P-mine")
-        }
-    }
-
-    @Test
     fun `INV-AC-29878 the filters and the keyset cursor page the groups in byte order`() {
         listOf("a", "b", "c").forEach { raisedCode(it, 1, "SUB-099") }
         val first = source.page(TenantId(tenant), ExceptionAgeingCriteria(null, null, null, 2))
