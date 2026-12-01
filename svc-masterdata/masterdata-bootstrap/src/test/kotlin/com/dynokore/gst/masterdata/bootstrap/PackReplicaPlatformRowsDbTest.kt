@@ -262,7 +262,7 @@ class PackReplicaPlatformRowsDbTest {
         }
 
     @Test
-    fun `INV-AC-30672 a pack delivered under the platform tenant is read by every tenant and a second delivery changes no row`() =
+    fun `INV-AC-30672 a platform pack is read by every tenant and a second delivery changes no row`() =
         run {
             deliver()
             val expected = listOf(ApprovedSource("MAS", setOf("MID", "BUY")))
@@ -270,7 +270,8 @@ class PackReplicaPlatformRowsDbTest {
             assertThat(approvedUnder(t2)).isEqualTo(expected)
             val after = rows()
             assertThat(after.values).allSatisfy { assertThat(it).hasSize(1) }
-            assertThat(after.values.flatten()).allSatisfy { assertThat(it).contains("ffffffff-ffff-ffff-ffff-ffffffffffff") }
+            assertThat(after.values.flatten())
+                .allSatisfy { assertThat(it).contains("ffffffff-ffff-ffff-ffff-ffffffffffff") }
             deliver()
             assertThat(rows()).isEqualTo(after)
             assertThat(approvedUnder(t1)).isEqualTo(expected)
