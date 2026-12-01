@@ -2428,6 +2428,7 @@ class MappingPackSchemaTest(
                 "completed_at",
                 "changed_count",
                 "unavailable_reason",
+                "first_version",
             )
     }
 

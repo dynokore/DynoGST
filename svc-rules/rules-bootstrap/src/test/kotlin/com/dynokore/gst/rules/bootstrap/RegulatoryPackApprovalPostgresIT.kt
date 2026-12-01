@@ -51,7 +51,7 @@ class RegulatoryPackApprovalPostgresIT(
 ) {
     private val probe: TenancyProbe =
         TenancyProbe.connect(PostgresRules.pg.jdbcUrl, "rules_runtime", "rules_runtime_pw")
-    private val store get() = PersistedRegulatoryPackStore(db, platform, tx)
+    private val store get() = PersistedRegulatoryPackStore(db, platform, tx, java.time.Clock.systemUTC())
 
     private fun platformValue(
         sql: String,

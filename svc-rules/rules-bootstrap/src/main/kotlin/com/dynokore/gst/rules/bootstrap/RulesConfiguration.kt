@@ -599,7 +599,8 @@ class RulesConfiguration {
         dsl: DSLContext,
         platform: PlatformTenantBinding,
         transactions: TransactionRunner,
-    ): RegulatoryPackStore = PersistedRegulatoryPackStore(dsl, platform, transactions)
+        clock: Clock,
+    ): RegulatoryPackStore = PersistedRegulatoryPackStore(dsl, platform, transactions, clock)
 
     /**
      * The scoped approval permission `regulatory-pack.approve`, decided by `AuthorityReplica.decideTenant` for the

@@ -11,6 +11,9 @@ import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.jooq.impl.SQLDataType
+import java.time.Clock
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /**
  * The regulatory pack registry as the approval use case sees it (INV-REQ-489): jOOQ only. A platform pack is read and
@@ -22,6 +25,7 @@ class PersistedRegulatoryPackStore(
     private val dsl: DSLContext,
     private val platform: PlatformTenantBinding,
     private val transactions: TransactionRunner,
+    private val clock: Clock,
 ) : RegulatoryPackStore {
     override fun find(
         packType: String,
@@ -45,13 +49,34 @@ class PersistedRegulatoryPackStore(
         // runs belong to tenants and the row-level policy shows this binding the platform tenant's rows only, so the
         // question goes through rules.tenants_with_delta (definer, platform binding only), which returns the tenant ID,
         // the completion time and the acknowledgement flag and no document value.
-        val delta = dsl.fetchExists(DSL.selectFrom(TENANTS_WITH_DELTA.call(packType, version)))
+        // The first-version basis (owner ruling r1201b): a version reviewed only through first-version runs stops
+        // counting once a platform row of the type is ARMED or SUPERSEDED and in effect from the current UTC date or
+        // earlier; rules.first_version_basis_lapsed answers that and returns no tenant value.
+        val delta =
+            dsl.fetchExists(DSL.selectFrom(TENANTS_WITH_DELTA.call(packType, version))) &&
+                !basisLapsed(packType, version, LocalDate.now(clock.withZone(ZoneOffset.UTC)))
         return RegulatoryPackRecord(
             status = PackStatus.valueOf(checkNotNull(row[PACK_REGISTRY.STATUS]) { "pack_registry.status is NOT NULL" }),
             stagedByUserId = row[PACK_REGISTRY.REGISTERED_BY]?.takeIf { it.isNotBlank() },
             dryRunDeltaExists = delta,
         )
     }
+
+    private fun basisLapsed(
+        packType: String,
+        version: String,
+        on: LocalDate,
+    ): Boolean =
+        dsl
+            .select(
+                DSL.function(
+                    DSL.name("rules", "first_version_basis_lapsed"),
+                    SQLDataType.BOOLEAN,
+                    DSL.`val`(packType, SQLDataType.CLOB),
+                    DSL.`val`(version, SQLDataType.CLOB),
+                    DSL.`val`(on, SQLDataType.LOCALDATE),
+                ),
+            ).fetchOne(0, Boolean::class.javaObjectType) == true
 
     /** The binding carries [approvedBy] as the actor, and the function records the bound actor. */
     override fun markApproved(
