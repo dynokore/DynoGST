@@ -110,7 +110,7 @@ open class AdministrationController(
         val user = caller.require(RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)
         val credential = reference(rotateCredentialRequest.credentialId)
         val tenant = TenantRef(user.tenant.value.toString())
-        // The command, its key record and the audit entry commit in one transaction; a failed write rolls all back.
+        // The command, its key record and the audit entry commit in one transaction; a failure of the write rolls all back.
         return scope.bind(user.tenant, user.actor) {
             tx.inTransaction {
                 var prior: String? = null
