@@ -232,10 +232,14 @@ data class ImportCommand(
     val providedBy: ImportProvenance,
 )
 
-/** One import's answer: the [record] (SUCCEEDED, FAILED or still RUNNING). */
+/**
+ * One import's answer: the [record] (SUCCEEDED, FAILED or still RUNNING). [repeat] is true exactly when the call
+ * found the record of its dry run already existing (nothing loaded, no recording step called).
+ */
 data class ImportRun(
     val record: ImportRecordData,
     val finished: Boolean,
+    val repeat: Boolean,
 )
 
 /**
@@ -257,14 +261,21 @@ class ImportCounterparties(
     private val evidence: ImportEvidence,
     private val runner: LongRunner,
 ) {
-    fun handle(command: ImportCommand): ImportRun {
+    /**
+     * [recording] is called once, as the last step of the transaction that applies and finishes the record, with the
+     * versions this apply appended (empty when it wrote none); a throw of it fails the apply. Not called for a repeat.
+     */
+    fun handle(
+        command: ImportCommand,
+        recording: (List<CounterpartyVersion>) -> Unit,
+    ): ImportRun {
         val started = tx.inTransaction { start(command) }
-        if (!started.mine) return ImportRun(started.record, started.record.state != RecordState.RUNNING)
+        if (!started.mine) return ImportRun(started.record, started.record.state != RecordState.RUNNING, true)
         val importId = started.record.importId
         val outcome =
             runner.run {
                 try {
-                    tx.inTransaction { apply(started.record, started.dryRun) }
+                    tx.inTransaction { recording(apply(started.record, started.dryRun)) }
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,
                 ) {
@@ -273,8 +284,8 @@ class ImportCounterparties(
                 }
             }
         return when (outcome) {
-            is LongOutcome.StillRunning -> ImportRun(started.record, false)
-            is LongOutcome.Finished -> ImportRun(checkNotNull(tx.inTransaction { imports.find(importId) }), true)
+            is LongOutcome.StillRunning -> ImportRun(started.record, false, false)
+            is LongOutcome.Finished -> ImportRun(checkNotNull(tx.inTransaction { imports.find(importId) }), true, false)
         }
     }
 
@@ -310,10 +321,10 @@ class ImportCounterparties(
     private fun apply(
         record: ImportRecordData,
         dry: DryRunRecord,
-    ) {
+    ): List<CounterpartyVersion> {
         val now = clock.instant()
         val analysis = analyseImport(dry.rows, HeldSnapshot(parties.allCurrent()))
-        analysis.targets.forEach { write(record, it, now) }
+        val appended = analysis.targets.map { write(record, it, now) }
         val duplicateRows = analysis.duplicates.sumOf { it.rows.size }
         val done =
             record.copy(
@@ -333,13 +344,14 @@ class ImportCounterparties(
             hash,
         )
         evidence.recorded(record.entity, record.importId, hash)
+        return appended
     }
 
     private fun write(
         record: ImportRecordData,
         target: ImportTarget,
         now: Instant,
-    ) {
+    ): CounterpartyVersion {
         val held = parties.current(target.party)?.content
         val data = target.data
         val uen = data.uen.orEmpty()
@@ -355,6 +367,7 @@ class ImportCounterparties(
         val content = held.after(change, record.importId, record.providedBy.origin, now)
         val version = parties.append(target.party, content, now, record.importId)
         publisher.publish(record.entity, version, heldDocuments.heldFor(record.entity, target.party))
+        return version
     }
 }
 

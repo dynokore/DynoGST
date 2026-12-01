@@ -83,31 +83,31 @@ class ImportRatesTest {
 
     @Test
     fun `INV-AC-18781 only the elected approved source stores records, others store 0`() {
-        val ok = importer.handle(cmd("MAS"))
+        val ok = importer.handle(cmd("MAS")) { }
         assertEquals(1, (ok as ImportRatesOutcome.Loaded).stored)
         assertEquals(1, all.size)
         assertEquals(1, events.size)
 
         approvedSources = setOf("MAS", "MAS2", "mas", "MAS ")
         for (lookAlike in listOf("MAS2", "mas", "MAS ")) {
-            assertEquals(ImportRatesOutcome.SourceNotElected, importer.handle(cmd(lookAlike)), lookAlike)
+            assertEquals(ImportRatesOutcome.SourceNotElected, importer.handle(cmd(lookAlike)) { }, lookAlike)
             assertEquals(1, all.size)
             assertEquals(1, events.size)
         }
         approvedSources = setOf("MAS2")
-        assertEquals(ImportRatesOutcome.SourceNotApproved, importer.handle(cmd("MAS")))
+        assertEquals(ImportRatesOutcome.SourceNotApproved, importer.handle(cmd("MAS")) { })
         assertEquals(1, all.size)
         assertEquals(1, events.size)
         electedSource = "MAS2"
         approvedSources = emptySet()
-        assertEquals(ImportRatesOutcome.SourceNotApproved, importer.handle(cmd("MAS2")))
+        assertEquals(ImportRatesOutcome.SourceNotApproved, importer.handle(cmd("MAS2")) { })
         assertEquals(1, all.size)
         assertEquals(1, events.size)
     }
 
     @Test
     fun `INV-AC-18781 an absent rate is reported absent with the register part present`() {
-        importer.handle(cmd("MAS"))
+        importer.handle(cmd("MAS")) { }
         val register = RegisterAnswer("REGISTERED", day, Reconciliation.NoChange, null)
         val get =
             GetRegisterAndRates({ register }, elected, LookupRate(tx, store))
@@ -126,9 +126,9 @@ class ImportRatesTest {
     @Test
     fun `row count mismatch stores nothing and invalid rates are rejected while others are stored`() {
         val rows = listOf(row(1, "USD", "1.35"), row(2, "EUR", "abc"), row(3, "GBP", "-1"), row(4, "JPY", "0.009"))
-        assertEquals(ImportRatesOutcome.RowCountMismatch, importer.handle(cmd("MAS", rows, 5)))
+        assertEquals(ImportRatesOutcome.RowCountMismatch, importer.handle(cmd("MAS", rows, 5)) { })
         assertTrue(all.isEmpty() && events.isEmpty())
-        val out = assertInstanceOf(ImportRatesOutcome.Loaded::class.java, importer.handle(cmd("MAS", rows)))
+        val out = assertInstanceOf(ImportRatesOutcome.Loaded::class.java, importer.handle(cmd("MAS", rows)) { })
         assertEquals(2, out.stored)
         assertEquals(listOf(2, 3), out.rejected.map { it.row })
         assertEquals(setOf("USD/SGD", "JPY/SGD"), events.single().currencyPairs)
@@ -143,7 +143,7 @@ class ImportRatesTest {
                 row(3, "GBP", "abc"),
                 row(4, "JPY", "0.009"),
             )
-        val out = importer.handle(cmd("MAS", rows)) as ImportRatesOutcome.Loaded
+        val out = importer.handle(cmd("MAS", rows)) { } as ImportRatesOutcome.Loaded
         assertEquals(
             listOf(
                 RateRowRejection.CURRENCY_INVALID,
@@ -173,7 +173,7 @@ class ImportRatesTest {
                 imports,
                 clock,
                 runner,
-            ).handle(cmd("MAS", rows))
+            ).handle(cmd("MAS", rows)) { }
                 as ImportRatesOutcome.Loaded
         assertEquals(1, out.stored)
         assertEquals(listOf(RateRowRejection.REVISION_CONFLICT), out.rejected.map { it.reason })
@@ -181,9 +181,9 @@ class ImportRatesTest {
 
     @Test
     fun `all rows invalid or rowCount 0 stores 0 and publishes no event`() {
-        val bad = importer.handle(cmd("MAS", listOf(row(1, "USD", "abc"), row(2, "EUR", "-1"))))
+        val bad = importer.handle(cmd("MAS", listOf(row(1, "USD", "abc"), row(2, "EUR", "-1")))) { }
         assertEquals(0, (bad as ImportRatesOutcome.Loaded).stored)
-        assertEquals(0, (importer.handle(cmd("MAS", emptyList())) as ImportRatesOutcome.Loaded).stored)
+        assertEquals(0, (importer.handle(cmd("MAS", emptyList())) { } as ImportRatesOutcome.Loaded).stored)
         assertTrue(events.isEmpty() && all.isEmpty())
     }
 
@@ -232,14 +232,14 @@ class ImportRatesTest {
     @Test
     fun `INV-AC-19334 source elected on one row date only is SourceNotElected`() {
         val imp = importerWith({ d -> ElectedRate(if (d.isAfter(cut)) "MAS2" else "MAS", "DAILY") })
-        assertEquals(ImportRatesOutcome.SourceNotElected, imp.handle(rangeCmd("MAS", twoRows())))
+        assertEquals(ImportRatesOutcome.SourceNotElected, imp.handle(rangeCmd("MAS", twoRows())) { })
         assertNothing()
     }
 
     @Test
     fun `INV-AC-19334 no election on one of two row dates is SourceNotElected`() {
         val imp = importerWith({ d -> if (d == d20) null else ElectedRate("MAS", "DAILY") })
-        assertEquals(ImportRatesOutcome.SourceNotElected, imp.handle(rangeCmd("MAS", twoRows())))
+        assertEquals(ImportRatesOutcome.SourceNotElected, imp.handle(rangeCmd("MAS", twoRows())) { })
         assertNothing()
     }
 
@@ -247,9 +247,9 @@ class ImportRatesTest {
     fun `INV-AC-19334 approval false after a date gives SourceNotApproved while earlier rows load`() {
         val imp =
             importerWith({ ElectedRate("MAS", "DAILY") }, { _, _, d -> !d.isAfter(cut) })
-        assertEquals(ImportRatesOutcome.SourceNotApproved, imp.handle(rangeCmd("MAS", twoRows())))
+        assertEquals(ImportRatesOutcome.SourceNotApproved, imp.handle(rangeCmd("MAS", twoRows())) { })
         assertNothing()
-        val ok = imp.handle(rangeCmd("MAS", listOf(row(1, "USD", "1.35", d10), row(2, "EUR", "1.5", cut))))
+        val ok = imp.handle(rangeCmd("MAS", listOf(row(1, "USD", "1.35", d10), row(2, "EUR", "1.5", cut)))) { }
         assertEquals(2, (ok as ImportRatesOutcome.Loaded).stored)
         assertEquals(1, events.size)
     }
@@ -265,7 +265,7 @@ class ImportRatesTest {
                     true
                 },
             )
-        imp.handle(rangeCmd("MAS", twoRows()))
+        imp.handle(rangeCmd("MAS", twoRows())) { }
         assertEquals(
             setOf(Triple("MAS", "DAILY", d10), Triple("MAS", "MONTHLY_AVERAGE", d20)),
             seen.toSet(),
@@ -281,7 +281,7 @@ class ImportRatesTest {
                 asked += d
                 null
             })
-        assertEquals(ImportRatesOutcome.SourceNotElected, imp.handle(rangeCmd("MAS", emptyList(), 0, d20)))
+        assertEquals(ImportRatesOutcome.SourceNotElected, imp.handle(rangeCmd("MAS", emptyList(), 0, d20)) { })
         assertEquals(listOf(d20), asked)
         assertNothing()
     }
@@ -290,7 +290,7 @@ class ImportRatesTest {
     fun `INV-AC-19334 look-alike sources are SourceNotElected`() {
         val imp = importerWith({ ElectedRate("MAS", "DAILY") })
         for (lookAlike in listOf("MAS ", "mas")) {
-            assertEquals(ImportRatesOutcome.SourceNotElected, imp.handle(rangeCmd(lookAlike, twoRows())), lookAlike)
+            assertEquals(ImportRatesOutcome.SourceNotElected, imp.handle(rangeCmd(lookAlike, twoRows())) { }, lookAlike)
         }
         assertNothing()
     }
@@ -298,14 +298,14 @@ class ImportRatesTest {
     @Test
     fun `INV-AC-19334 row count differing after election and approval is RowCountMismatch`() {
         val imp = importerWith({ ElectedRate("MAS", "DAILY") })
-        assertEquals(ImportRatesOutcome.RowCountMismatch, imp.handle(rangeCmd("MAS", twoRows(), 3)))
+        assertEquals(ImportRatesOutcome.RowCountMismatch, imp.handle(rangeCmd("MAS", twoRows(), 3)) { })
         assertNothing()
     }
 
     @Test
     fun `INV-AC-19334 all dates pass stores the records and publishes one event`() {
         val imp = importerWith({ ElectedRate("MAS", "DAILY") })
-        val out = imp.handle(rangeCmd("MAS", twoRows()))
+        val out = imp.handle(rangeCmd("MAS", twoRows())) { }
         assertEquals(2, (out as ImportRatesOutcome.Loaded).stored)
         assertEquals(2, all.size)
         assertEquals(1, events.size)

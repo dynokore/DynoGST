@@ -197,11 +197,18 @@ class ImportRates(
 ) {
     private val rules = RateFileRules(elected, approved)
 
-    fun handle(command: ImportRatesCommand): ImportRatesOutcome {
+    /**
+     * [recording] is called once, as the last step of the transaction that loads and finishes the record, with the
+     * rates this load stored (empty when it stored none); a throw of it fails the load.
+     */
+    fun handle(
+        command: ImportRatesCommand,
+        recording: (List<ExchangeRate>) -> Unit,
+    ): ImportRatesOutcome {
         val refusal = rules.refusal(command)
         if (refusal != null) return outcomeOf(refusal)
         val running = tx.inTransaction { startRecord(command) }
-        val done = runner.run { work(command) }
+        val done = runner.run { work(command, recording) }
         return when (done) {
             is LongOutcome.StillRunning -> {
                 ImportRatesOutcome.Running(running)
@@ -232,7 +239,10 @@ class ImportRates(
         )
 
     /** The load and its record finish in one transaction; a throw marks the record FAILED and propagates. */
-    private fun work(command: ImportRatesCommand): Pair<Int, List<RejectedRateRow>> {
+    private fun work(
+        command: ImportRatesCommand,
+        recording: (List<ExchangeRate>) -> Unit,
+    ): Pair<Int, List<RejectedRateRow>> {
         val (stored, rejected) =
             try {
                 tx.inTransaction {
@@ -244,6 +254,7 @@ class ImportRates(
                         result.second.size,
                         result.second,
                     )
+                    recording(result.first)
                     result
                 }
             } catch (

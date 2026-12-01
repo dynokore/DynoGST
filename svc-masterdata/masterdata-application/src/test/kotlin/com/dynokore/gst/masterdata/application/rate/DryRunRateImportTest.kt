@@ -169,7 +169,7 @@ class DryRunRateImportTest {
                 Clock.fixed(Instant.parse("2026-11-09T01:00:00Z"), ZoneOffset.UTC),
                 directRunner(),
             )
-        val loaded = assertInstanceOf(ImportRatesOutcome.Loaded::class.java, importer.handle(apply(file)))
+        val loaded = assertInstanceOf(ImportRatesOutcome.Loaded::class.java, importer.handle(apply(file)) { })
 
         assertEquals(listOf(1, 2, 3, 4, 6, 9), result.rejected.map { it.row })
         assertEquals(loaded.rejected, result.rejected)

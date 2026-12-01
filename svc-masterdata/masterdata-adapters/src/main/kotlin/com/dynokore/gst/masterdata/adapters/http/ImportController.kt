@@ -130,7 +130,7 @@ open class ImportController(
                 ?: CounterpartyChangeMapping.invalid("providedBy is required")
         val answer =
             try {
-                import.handle(ImportCommand(entity, actor, request.dryRunId, request.fileHash, provided))
+                import.handle(ImportCommand(entity, actor, request.dryRunId, request.fileHash, provided)) { }
             } catch (_: ImportDryRunRefused) {
                 throw MasterdataRefusal(MasterdataErrorCode.IMPORT_DRY_RUN_REFUSED)
             } catch (

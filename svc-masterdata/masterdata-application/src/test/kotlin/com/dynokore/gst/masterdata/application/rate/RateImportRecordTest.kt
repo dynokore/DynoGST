@@ -163,7 +163,7 @@ class RateImportRecordTest {
 
     @Test
     fun `INV-AC-19374 a load with one invalid rate records applied 2 failed 1 and the rejected row`() {
-        val out = importer().handle(cmd(threeRows)) as ImportRatesOutcome.Loaded
+        val out = importer().handle(cmd(threeRows)) { } as ImportRatesOutcome.Loaded
         val rec = imports.records.values.single()
         assertEquals("IMP-1", rec.importId)
         assertEquals(RecordState.SUCCEEDED, rec.state)
@@ -176,7 +176,7 @@ class RateImportRecordTest {
 
     @Test
     fun `INV-AC-19374 a load that stores 0 records is SUCCEEDED with applied 0 and no event`() {
-        importer().handle(cmd(listOf(row(1, "USD", "abc"), row(2, "EUR", "-1"))))
+        importer().handle(cmd(listOf(row(1, "USD", "abc"), row(2, "EUR", "-1")))) { }
         val rec = imports.records.values.single()
         assertEquals(RecordState.SUCCEEDED, rec.state)
         assertEquals(0, rec.appliedCount)
@@ -186,20 +186,20 @@ class RateImportRecordTest {
 
     @Test
     fun `INV-AC-19374 a refusal as SourceNotElected SourceNotApproved or RowCountMismatch stores 0 records`() {
-        assertEquals(ImportRatesOutcome.SourceNotElected, importer().handle(cmd(threeRows, source = "MAS ")))
+        assertEquals(ImportRatesOutcome.SourceNotElected, importer().handle(cmd(threeRows, source = "MAS ")) { })
         assertEquals(0, imports.records.size)
         approvedOk = false
-        assertEquals(ImportRatesOutcome.SourceNotApproved, importer().handle(cmd(threeRows)))
+        assertEquals(ImportRatesOutcome.SourceNotApproved, importer().handle(cmd(threeRows)) { })
         assertEquals(0, imports.records.size)
         approvedOk = true
-        assertEquals(ImportRatesOutcome.RowCountMismatch, importer().handle(cmd(threeRows, 4)))
+        assertEquals(ImportRatesOutcome.RowCountMismatch, importer().handle(cmd(threeRows, 4)) { })
         assertEquals(0, imports.records.size)
         assertEquals(0, saved.size + events.size)
     }
 
     @Test
     fun `INV-AC-19374 the store holds the actor and the range of the command`() {
-        importer().handle(cmd(threeRows))
+        importer().handle(cmd(threeRows)) { }
         val rec = imports.records.getValue("IMP-1")
         assertEquals("IDN-0001", rec.actor)
         assertEquals("E1", rec.entity)
@@ -211,7 +211,7 @@ class RateImportRecordTest {
     @Test
     fun `INV-AC-19374 a work that throws leaves the record FAILED, rethrows and publishes no event`() {
         failSave = true
-        val e = assertThrows(IllegalStateException::class.java) { importer().handle(cmd(threeRows)) }
+        val e = assertThrows(IllegalStateException::class.java) { importer().handle(cmd(threeRows)) { } }
         assertEquals("store down", e.message)
         assertEquals(RecordState.FAILED, imports.records.getValue("IMP-1").state)
         assertEquals(0, events.size)
@@ -244,7 +244,7 @@ class RateImportRecordTest {
                 clock,
                 slow,
             )
-        val out = assertInstanceOf(ImportRatesOutcome.Running::class.java, blocking.handle(cmd(threeRows)))
+        val out = assertInstanceOf(ImportRatesOutcome.Running::class.java, blocking.handle(cmd(threeRows)) { })
         assertEquals(RecordState.RUNNING, out.record.state)
         assertEquals("IMP-1", out.record.importId)
         gate.countDown()
@@ -254,7 +254,7 @@ class RateImportRecordTest {
 
     @Test
     fun `INV-AC-19374 ReadRateImportRecord gives the record to its actor and null to another`() {
-        importer().handle(cmd(threeRows))
+        importer().handle(cmd(threeRows)) { }
         val read = ReadRateImportRecord(tx, imports)
         assertSame(imports.records.getValue("IMP-1"), read.handle("IMP-1", "IDN-0001"))
         assertNull(read.handle("IMP-1", "IDN-0001 "))
@@ -264,7 +264,7 @@ class RateImportRecordTest {
 
     @Test
     fun `INV-AC-19374 one event per load that stored at least one record`() {
-        importer().handle(cmd(threeRows))
+        importer().handle(cmd(threeRows)) { }
         assertEquals(1, events.size)
         assertEquals(setOf("GBP/SGD", "USD/SGD"), events.single().currencyPairs)
         assertEquals("IMP-1", events.single().importId)

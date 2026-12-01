@@ -82,7 +82,7 @@ class RateImport(
         val reviewedId = request.dryRunId?.takeIf { reviewed.permits(it, command) }
         val outcome =
             try {
-                imports.recordingOnly(reviewedId).handle(command)
+                imports.recordingOnly(reviewedId).handle(command) { }
             } catch (_: RateDryRunRequired) {
                 throw RateWireCodes.dryRunRequired()
             } catch (
