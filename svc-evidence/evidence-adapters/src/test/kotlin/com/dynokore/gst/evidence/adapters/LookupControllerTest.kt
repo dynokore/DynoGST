@@ -20,6 +20,7 @@ import com.dynokore.gst.evidence.application.lookup.ChainRecords
 import com.dynokore.gst.evidence.application.lookup.DecisionTraceLookup
 import com.dynokore.gst.evidence.application.lookup.DecisionTraceReader
 import com.dynokore.gst.evidence.application.lookup.ENQUIRY_LOOKUP_BY_ACKNOWLEDGEMENT
+import com.dynokore.gst.evidence.application.lookup.PriorEvidenceChainReader
 import com.dynokore.gst.evidence.application.lookup.ReverseLookup
 import com.dynokore.gst.evidence.application.lookup.SubmissionIndexReader
 import com.dynokore.gst.evidence.application.lookup.TransmittedVersionLookup
@@ -243,6 +244,7 @@ class LookupControllerTest {
                 Reader(records),
                 IntegrityStatusQueryHandler(Integrity(state)),
                 AuditedReads(Audit()),
+                PriorEvidenceChainReader { _, _ -> null },
             )
         return LookupController(
             lookup,

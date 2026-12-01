@@ -15,6 +15,7 @@ import com.dynokore.gst.evidence.application.lookup.DecisionEntry
 import com.dynokore.gst.evidence.application.lookup.DecisionTraceLookup
 import com.dynokore.gst.evidence.application.lookup.DecisionTraceReader
 import com.dynokore.gst.evidence.application.lookup.PackVersionRef
+import com.dynokore.gst.evidence.application.lookup.PriorEvidenceChainReader
 import com.dynokore.gst.evidence.application.lookup.ReverseLookup
 import com.dynokore.gst.evidence.application.lookup.StoredDecisionTrace
 import com.dynokore.gst.evidence.application.lookup.SubmissionIndexReader
@@ -111,6 +112,12 @@ class DecisionTraceControllerTest {
             error("not used")
         } as IntegrityStore
 
+    private fun unusedLocators(): AcknowledgementLocatorStore =
+        Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(AcknowledgementLocatorStore::class.java),
+        ) { _, _, _ -> error("not used") } as AcknowledgementLocatorStore
+
     private fun controller(
         caller: EndUserPrincipal?,
         stored: StoredDecisionTrace? = StoredDecisionTrace.Valid(at, decisions),
@@ -121,18 +128,14 @@ class DecisionTraceControllerTest {
                 check(method.name == "getAttribute") { "unexpected request call ${method.name}" }
                 caller.takeIf { args[0] == EndUserPrincipalBindingFilter.PRINCIPAL_ATTRIBUTE }
             } as HttpServletRequest
-        val locators =
-            Proxy.newProxyInstance(
-                javaClass.classLoader,
-                arrayOf(AcknowledgementLocatorStore::class.java),
-            ) { _, _, _ -> error("not used") } as AcknowledgementLocatorStore
         val chain =
             AcknowledgementChainLookup(
                 replica(false),
-                locators,
+                unusedLocators(),
                 ChainRecordReader { _, _, _, _ -> error("not used") },
                 IntegrityStatusQueryHandler(unused()),
                 AuditedReads(audit),
+                PriorEvidenceChainReader { _, _ -> null },
             )
         return LookupController(
             chain,

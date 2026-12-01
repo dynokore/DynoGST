@@ -16,6 +16,7 @@ import com.dynokore.gst.evidence.application.lookup.ChainRecords
 import com.dynokore.gst.evidence.application.lookup.DecisionTraceLookup
 import com.dynokore.gst.evidence.application.lookup.DecisionTraceReader
 import com.dynokore.gst.evidence.application.lookup.ENQUIRY_LOOKUP_REVERSE
+import com.dynokore.gst.evidence.application.lookup.PriorEvidenceChainReader
 import com.dynokore.gst.evidence.application.lookup.ReverseLookup
 import com.dynokore.gst.evidence.application.lookup.ReverseLookupFilter
 import com.dynokore.gst.evidence.application.lookup.ReverseLookupKey
@@ -182,6 +183,7 @@ class ReverseLookupControllerTest {
                 ChainRecordReader { _, _, _, _ -> ChainRecords.Incomplete },
                 IntegrityStatusQueryHandler(unusedIntegrity()),
                 AuditedReads(audit),
+                PriorEvidenceChainReader { _, _ -> null },
             )
         return LookupController(
             chain,

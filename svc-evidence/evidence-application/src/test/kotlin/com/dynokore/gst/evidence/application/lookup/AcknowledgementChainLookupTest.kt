@@ -207,6 +207,7 @@ class AcknowledgementChainLookupTest {
         Reader(records),
         IntegrityStatusQueryHandler(store),
         AuditedReads(audit),
+        PriorEvidenceChainReader { _, _ -> null },
     ).lookup(tenant, who, ackId, limit, cursor, context)
 
     @Test

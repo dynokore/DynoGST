@@ -193,6 +193,7 @@ class ChainDecisionTraceItemTest {
             Reader(records),
             IntegrityStatusQueryHandler(Integrity(null)),
             AuditedReads(Audit()),
+            PriorEvidenceChainReader { _, _ -> null },
         ).lookup(t1, user, "A1", 100, null, context)
 
     @Test

@@ -16,6 +16,7 @@ import com.dynokore.gst.evidence.application.auditedread.AuditedReads
 import com.dynokore.gst.evidence.application.integrity.IntegrityStatusQueryHandler
 import com.dynokore.gst.evidence.application.lookup.AcknowledgementChainLookup
 import com.dynokore.gst.evidence.application.lookup.DecisionTraceLookup
+import com.dynokore.gst.evidence.application.lookup.PriorEvidenceChainReader
 import com.dynokore.gst.evidence.application.lookup.ReverseLookup
 import com.dynokore.gst.evidence.application.lookup.TransmittedVersionLookup
 import com.dynokore.gst.evidence.application.lookup.TransmittedVersionReader
@@ -56,6 +57,7 @@ class LookupConfiguration {
             ChainWiring.chainRecordReader(dsl),
             integrityStatusQuery,
             audited,
+            PriorEvidenceChainReader { _, _ -> null },
         )
 
     @Bean

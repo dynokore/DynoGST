@@ -18,9 +18,13 @@ const val ENQUIRY_LOOKUP_BY_ACKNOWLEDGEMENT = "enquiry-lookup.by-acknowledgement
 
 /**
  * The kinds of chain item. The declaration order is the tie-break of [ChainCursor] after the append instant, so
- * DECISION_TRACE is declared last and the order of the first two kinds is unchanged (INV-REQ-942).
+ * a new kind is appended and the order of the earlier kinds is unchanged (INV-REQ-942). SOURCE_DOCUMENT_REFERENCE
+ * occurs on the chain of imported evidence only (INV-REQ-954).
  */
-enum class ChainItemKind { PAYLOAD, ACKNOWLEDGEMENT, DECISION_TRACE }
+enum class ChainItemKind { PAYLOAD, ACKNOWLEDGEMENT, DECISION_TRACE, SOURCE_DOCUMENT_REFERENCE }
+
+/** What the chain of imported evidence lacks; the declaration order is the order of the answer (INV-Q-6887). */
+enum class ImportedGap { DECISION_TRACE, PACK_VERSION }
 
 /**
  * One item of the chain. [sequence] is the 1-based rank in the append order of the whole version (never the raw
@@ -64,7 +68,7 @@ fun interface ChainRecordReader {
 }
 
 /**
- * The order key of an item: append instant, then kind (PAYLOAD, ACKNOWLEDGEMENT, DECISION_TRACE), then raw `seq`.
+ * The order key of an item: append instant, then kind (the declaration order of [ChainItemKind]), then raw `seq`.
  * A page starts strictly after the key in the cursor; the cursor never holds a rank.
  */
 data class ChainCursor(
@@ -84,6 +88,9 @@ sealed interface ChainLookupResult {
         val items: List<ChainItem>,
         val nextCursor: ChainCursor?,
         val integrityStatus: IntegrityState,
+        /** True only on the chain of evidence imported from a prior solution (INV-REQ-954). */
+        val imported: Boolean = false,
+        val importedGaps: List<ImportedGap> = emptyList(),
     ) : ChainLookupResult
 
     /** An unknown id and the id of another tenant answer the same. */
@@ -99,6 +106,8 @@ sealed interface ChainLookupResult {
 /**
  * Lookup by Acknowledgement ID (INV-REQ-691, INV-AC-20574). Order: decide the permission, then find the locator (one
  * indexed read), then read the records, the last two inside the audited read whose entry carries the acting user id.
+ * Only when no locator exists is [priorEvidence] read, inside the same audited read, so an imported record never
+ * shadows a chain of the System (INV-REQ-954).
  */
 class AcknowledgementChainLookup(
     private val replica: AuthorityReplica,
@@ -106,6 +115,7 @@ class AcknowledgementChainLookup(
     private val records: ChainRecordReader,
     private val integrity: IntegrityStatusQueryHandler,
     private val audited: AuditedReads,
+    private val priorEvidence: PriorEvidenceChainReader,
 ) {
     @Suppress("LongParameterList") // the request of the operation: caller, id, page, audit context
     fun lookup(
@@ -122,7 +132,7 @@ class AcknowledgementChainLookup(
         return audited.perform(AuditedCall.AcknowledgementChain(ackId), principal.id, context) {
             val locator = locators.find(tenant, ackId)
             if (locator == null) {
-                ChainLookupResult.NotFound
+                importedChain(tenant, ackId, limit, cursor)
             } else {
                 when (val read = records.read(tenant, locator.ackId, locator.docUuid, locator.version)) {
                     ChainRecords.Incomplete -> {
@@ -130,14 +140,44 @@ class AcknowledgementChainLookup(
                     }
 
                     is ChainRecords.Complete -> {
-                        val state =
-                            integrity.handle(tenant, IntegrityStatusQuery(read.entityRef, read.periodRef)).result
+                        val state = integrityState(tenant, read.entityRef, read.periodRef)
                         page(locator.ackId, locator.docUuid, locator.version, read.items, limit, cursor, state)
                     }
                 }
             }
         }
     }
+
+    /**
+     * The chain of the one imported record that holds [ackId]: two items, both recorded at the import instant, the
+     * only instant the System itself knows.
+     */
+    private fun importedChain(
+        tenant: TenantId,
+        ackId: String,
+        limit: Int,
+        cursor: ChainCursor?,
+    ): ChainLookupResult {
+        val record = priorEvidence.read(tenant, ackId) ?: return ChainLookupResult.NotFound
+        val items =
+            listOf(
+                ChainItemKind.ACKNOWLEDGEMENT to record.acknowledgementRef,
+                ChainItemKind.SOURCE_DOCUMENT_REFERENCE to record.documentNumber,
+            ).mapIndexed { index, (kind, reference) ->
+                val key = ChainCursor(record.importedAt, kind, 0)
+                ChainItem(kind, record.importedAt, reference, index + 1L, key)
+            }
+        val docUuid = record.priorDocUuid ?: NIL_DOC_UUID
+        val state = integrityState(tenant, record.entityRef, record.periodRef)
+        return page(ackId, docUuid, IMPORTED_VERSION, items, limit, cursor, state)
+            .copy(imported = true, importedGaps = ImportedGap.entries)
+    }
+
+    private fun integrityState(
+        tenant: TenantId,
+        entityRef: String,
+        periodRef: String,
+    ): IntegrityState = integrity.handle(tenant, IntegrityStatusQuery(entityRef, periodRef)).result
 
     @Suppress("LongParameterList") // one page of one version
     private fun page(
@@ -159,5 +199,10 @@ class AcknowledgementChainLookup(
     companion object {
         /** The contract's `limit` maximum (`getAcknowledgementChain`). */
         const val MAX_LIMIT = 500
+
+        private const val IMPORTED_VERSION = 1
+
+        /** The `docUuid` of an imported record whose prior solution gave none. */
+        private val NIL_DOC_UUID = UUID(0L, 0L)
     }
 }

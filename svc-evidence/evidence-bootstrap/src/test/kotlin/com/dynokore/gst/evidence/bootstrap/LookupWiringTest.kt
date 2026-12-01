@@ -14,6 +14,7 @@ import com.dynokore.gst.evidence.application.lookup.ChainCursor
 import com.dynokore.gst.evidence.application.lookup.ChainItemKind
 import com.dynokore.gst.evidence.application.lookup.ChainLookupResult
 import com.dynokore.gst.evidence.application.lookup.ENQUIRY_LOOKUP_BY_ACKNOWLEDGEMENT
+import com.dynokore.gst.evidence.application.lookup.PriorEvidenceChainReader
 import com.dynokore.platform.auditlog.AuditEntry
 import com.dynokore.platform.auditlog.AuditedOperations
 import com.dynokore.platform.outboxandqueue.EntityRef
@@ -209,6 +210,7 @@ class LookupWiringTest {
                 ChainWiring.chainRecordReader(handDsl),
                 IntegrityStatusQueryHandler(noIntegrity),
                 AuditedReads(operations),
+                PriorEvidenceChainReader { _, _ -> null },
             )
         assertThat(bean.lookup(tenant, principal, "A1", 100, null, context)).isEqualTo(ChainLookupResult.Incomplete)
         assertThat(manual.lookup(tenant, principal, "A1", 100, null, context)).isEqualTo(ChainLookupResult.Incomplete)
