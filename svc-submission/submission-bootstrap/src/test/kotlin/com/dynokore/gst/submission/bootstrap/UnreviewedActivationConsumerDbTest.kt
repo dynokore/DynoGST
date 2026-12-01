@@ -4,6 +4,7 @@ import com.dynokore.gst.submission.adapters.persistence.jooq.tables.ObligationRe
 import com.dynokore.gst.submission.application.completeness.FeedControlStates
 import com.dynokore.gst.submission.application.period.PeriodRecord
 import com.dynokore.gst.submission.application.period.PeriodRecordStore
+import com.dynokore.gst.submission.application.readiness.PeriodEndReader
 import com.dynokore.gst.submission.application.readiness.ReadinessRunResult
 import com.dynokore.gst.submission.application.readiness.RunReadiness
 import com.dynokore.gst.submission.application.readiness.UnreviewedActivation
@@ -317,6 +318,36 @@ class UnreviewedActivationConsumerDbTest {
         }
         rows(a) shouldBe emptyList()
         deliver(envelope(a, data(a))).applied shouldBe 1
+    }
+
+    @Test
+    fun `INV-AC-1044 the period end reader returns the stored period end of the tenant entity and period reference`(
+        @TempDir dir: Path,
+    ) = run(dir) {
+        givenPeriod(a, end = "2026-12-30")
+        val reader = context.getBean(PeriodEndReader::class.java)
+        context.getBeansOfType(PeriodEndReader::class.java).size shouldBe 1
+        asTenant(a) { reader.periodEnd(TenantId(a), entity, period) } shouldBe day("2026-12-30")
+    }
+
+    @Test
+    fun `INV-AC-1044 the period end reader returns null for a period reference that is not stored`(
+        @TempDir dir: Path,
+    ) = run(dir) {
+        givenPeriod(a)
+        val reader = context.getBean(PeriodEndReader::class.java)
+        asTenant(a) { reader.periodEnd(TenantId(a), entity, "NOT-STORED") } shouldBe null
+        asTenant(a) { reader.periodEnd(TenantId(a), "NOT-AN-ENTITY", period) } shouldBe null
+    }
+
+    @Test
+    fun `INV-AC-1044 the period end reader returns null for the same references asked as another tenant`(
+        @TempDir dir: Path,
+    ) = run(dir) {
+        givenPeriod(a)
+        val reader = context.getBean(PeriodEndReader::class.java)
+        asTenant(b) { reader.periodEnd(TenantId(b), entity, period) } shouldBe null
+        asTenant(b) { reader.periodEnd(TenantId(a), entity, period) } shouldBe null
     }
 
     @Test

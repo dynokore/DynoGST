@@ -1,6 +1,7 @@
 package com.dynokore.gst.submission.bootstrap
 
 import com.dynokore.gst.submission.adapters.events.JacksonUnreviewedActivationDataReader
+import com.dynokore.gst.submission.adapters.persistence.JooqPeriodEndReader
 import com.dynokore.gst.submission.adapters.persistence.JooqUnreviewedActivationStore
 import com.dynokore.gst.submission.application.readiness.PeriodEndReader
 import com.dynokore.gst.submission.application.readiness.UnreviewedActivationDataReader
@@ -27,7 +28,7 @@ import java.time.Clock
 
 /**
  * The unreviewed pack activations (INV-REQ-952): the store, which is also the source the readiness run reads, the
- * handler of `UnreviewedActivationRecorded`, the [UnreviewedActivationLookup] over the source and one inbox consumer.
+ * period end reader, the handler of `UnreviewedActivationRecorded`, the [UnreviewedActivationLookup] over the source and one inbox consumer.
  * The consumer refuses to be built when the catalogue does not list the event type on exactly its topic (fail closed).
  * The replay delivery is not wired for this topic.
  */
@@ -38,6 +39,12 @@ class UnreviewedActivationConsumers {
         dsl: DSLContext,
         runner: TransactionRunner,
     ): JooqUnreviewedActivationStore = JooqUnreviewedActivationStore(dsl, runner, Clock.systemUTC())
+
+    @Bean
+    fun periodEndReader(
+        dsl: DSLContext,
+        runner: TransactionRunner,
+    ): PeriodEndReader = JooqPeriodEndReader(dsl, runner)
 
     @Bean
     fun unreviewedActivationDataReader(): UnreviewedActivationDataReader = JacksonUnreviewedActivationDataReader()
