@@ -34,6 +34,9 @@ import java.util.UUID
  * The AP's receipt (custody) is the acknowledgement of an accepted outcome; the IRAS acknowledgement arrives later as
  * a notification (INV-T-4982). Every AP status other than a receipt or a structural refusal, a timeout and any I/O
  * failure is a transient failure.
+ *
+ * The simulator API carries no authentication, so in PRODUCTION every outbound call fails closed: nothing is sent,
+ * and no document is recorded as rejected because no Access Point rejected it (INV-AC-31324).
  */
 class HttpAccessPointAdapter(
     override val adapterId: AdapterId,
@@ -80,6 +83,10 @@ class HttpAccessPointAdapter(
         packageId: String,
         documents: List<Map<String, Any>>,
     ): TransportOutcome {
+        if (endpoints.environment == IrasEnvironment.PRODUCTION) {
+            LOG.warn("AP submission through adapter {} is not sent: {}", adapterId, NOT_IN_PRODUCTION)
+            return TransportOutcome.TransientFailure
+        }
         val body = mapper.writeValueAsString(mapOf("packageId" to packageId, "documents" to documents))
         val base = endpoints.active().toString().trimEnd('/')
         val target = URI.create("$base/ap/v1/$apPath/submissions")
@@ -112,6 +119,9 @@ class HttpAccessPointAdapter(
         cursor: String?,
     ): NotificationPage {
         require(adapter == adapterId) { "adapter $adapter is not served by $adapterId" }
+        if (endpoints.environment == IrasEnvironment.PRODUCTION) {
+            throw AccessPointReadException("the AP page is not read: $NOT_IN_PRODUCTION")
+        }
         val base = endpoints.active().toString().trimEnd('/')
         val query =
             buildList {
@@ -141,6 +151,10 @@ class HttpAccessPointAdapter(
      * UNEXPECTED_RESPONSE. The detail is a code only (INV-Q-2944).
      */
     fun probe(): ProbeOutcome {
+        if (endpoints.environment == IrasEnvironment.PRODUCTION) {
+            LOG.warn("AP connection probe of adapter {} is not sent: {}", adapterId, NOT_IN_PRODUCTION)
+            return ProbeOutcome(TestClass.UNREACHABLE, "AP_NO_PRODUCTION_ADAPTER")
+        }
         val base = endpoints.active().toString().trimEnd('/')
         val target = URI.create("$base/ap/v1/$apPath/notifications?limit=1")
         lastRequestUri = target
@@ -239,6 +253,7 @@ class HttpAccessPointAdapter(
     private companion object {
         val LOG: Logger = LoggerFactory.getLogger(HttpAccessPointAdapter::class.java)
         const val PAGE_LIMIT = 50
+        const val NOT_IN_PRODUCTION = "this adapter speaks the simulator API and is not used in PRODUCTION"
 
         /** The simulator's own type names to the kinds a callback carries (INV-Q-9670 A). */
         val KIND_OF_TYPE: Map<String?, String> =
