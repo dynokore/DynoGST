@@ -309,15 +309,15 @@ class XlsxWorkPaperRendererTest {
             var lines = 1
             var left = capacity
             val tokens = mutableListOf<List<Int>>()
-            var current = mutableListOf<Int>()
+            val current = mutableListOf<Int>()
             part.codePoints().forEach {
                 current += it
                 if (it == 0x20) {
-                    tokens += current
-                    current = mutableListOf()
+                    tokens += current.toList()
+                    current.clear()
                 }
             }
-            if (current.isNotEmpty()) tokens += current
+            if (current.isNotEmpty()) tokens += current.toList()
             tokens.forEach { token ->
                 val u = token.sumOf { units(it) }
                 if (u <= left) {
@@ -397,8 +397,7 @@ class XlsxWorkPaperRendererTest {
             val width = sheet.getColumnWidth(1) / 256.0
             val capacity = Math.floor((width - 1) * 9 / 10).toInt()
             texts.forEachIndexed { i, text ->
-                val rows = (1..sheet.lastRowNum).filter { sheet.getRow(it).getCell(0).stringCellValue == "RC-$i" }
-                val first = rows.first()
+                val first = (1..sheet.lastRowNum).first { sheet.getRow(it).getCell(0).stringCellValue == "RC-$i" }
                 val record = (
                     first until
                         first + 1 +
