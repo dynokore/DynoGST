@@ -2,6 +2,7 @@ package com.dynokore.gst.transport.adapters.http
 
 import com.dynokore.gst.transport.adapters.persistence.JooqCredentialRotationLog
 import com.dynokore.gst.transport.application.AccessPointConnectionStore
+import com.dynokore.gst.transport.application.AdapterCredentialStates
 import com.dynokore.gst.transport.application.ClearAcknowledgementRoute
 import com.dynokore.gst.transport.application.ConnectionNotFound
 import com.dynokore.gst.transport.application.CredentialRef
@@ -26,8 +27,11 @@ import com.dynokore.gst.transport.contract.model.SetThroughputCeilingRequest
 import com.dynokore.gst.transport.domain.AdapterId
 import com.dynokore.gst.transport.domain.EntityRef
 import com.dynokore.gst.transport.domain.TenantRef
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.outboxandqueue.TenantScope
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
+import com.dynokore.platform.tenancykernel.TransactionRunner
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.RestController
 import java.time.Clock
@@ -64,6 +68,9 @@ open class AdministrationController(
     private val rotations: JooqCredentialRotationLog,
     private val window: RotationWindow,
     private val ceiling: ThroughputCeilingCommand,
+    private val credentialStates: AdapterCredentialStates,
+    private val tx: TransactionRunner,
+    private val audit: ObjectProvider<AuditWriter>,
 ) : AdministrationApi {
     /**
      * `setThroughputCeiling` (INV-REQ-1317, owner ruling 2026-11-18 A): asks `vp-56.set` (the set permission of VP-56),
@@ -103,15 +110,29 @@ open class AdministrationController(
         val user = caller.require(RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)
         val credential = reference(rotateCredentialRequest.credentialId)
         val tenant = TenantRef(user.tenant.value.toString())
+        // The command, its key record and the audit entry commit in one transaction; a failed write rolls all back.
         return scope.bind(user.tenant, user.actor) {
-            commands.once(
-                user.actor,
-                idempotencyKey,
-                "POST rotateCredential $adapterRef ${credential.value}",
-                CredentialRotationResult::class.java,
-            ) {
-                connections.load(tenant, adapterRef) ?: throw ConnectionNotFound(adapterRef)
-                rotation(adapterRef, credential, user.actor)
+            tx.inTransaction {
+                var prior: String? = null
+                val response =
+                    commands.once(
+                        user.actor,
+                        idempotencyKey,
+                        "POST rotateCredential $adapterRef ${credential.value}",
+                        CredentialRotationResult::class.java,
+                    ) {
+                        connections.load(tenant, adapterRef) ?: throw ConnectionNotFound(adapterRef)
+                        val before = credentialStates.load(AdapterId(adapterRef))
+                        rotation(adapterRef, credential, user.actor) { repeat ->
+                            prior = if (repeat) null else before?.let { OperationAudit.priorState(it) }
+                        }
+                    }
+                val writer = audit.getIfAvailable() ?: error("no AuditWriter: the rotation is not committed")
+                writer.record(
+                    OperationAudit.rotateCredential(user.actor, adapterRef, idempotencyKey, prior),
+                    OperationAudit.context(user.tenant, adapterRef, idempotencyKey),
+                )
+                response
             }
         }
     }
@@ -125,11 +146,13 @@ open class AdministrationController(
         adapterRef: String,
         credential: CredentialRef,
         actor: String,
+        rotated: (repeat: Boolean) -> Unit,
     ): CredentialRotationResult {
         val adapter = AdapterId(adapterRef)
         val result = rotate.rotate(adapter, credential, window.value, actor)
         if (result is RotateResult.Refused) throw CredentialRotationRefused(result.reason)
-        val outcome = (result as RotateResult.Rotated).outcome
+        rotated((result as RotateResult.Rotated).repeat)
+        val outcome = result.outcome
         val at = rotations.rotatedAt(adapter, credential) ?: clock.instant()
         return CredentialRotationResult(
             adapterRef = adapterRef,
