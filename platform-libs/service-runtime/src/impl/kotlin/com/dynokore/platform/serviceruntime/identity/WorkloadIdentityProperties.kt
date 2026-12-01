@@ -4,6 +4,9 @@ import org.springframework.beans.factory.InitializingBean
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.net.URI
 import java.net.URISyntaxException
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.Path
 
 /**
  * STK-26. [calleeTokens] lists, for each service this one calls, the base URL of it and the file of the projected
@@ -24,6 +27,15 @@ import java.net.URISyntaxException
  * audience — so [afterPropertiesSet] refuses to let a service start without
  * one configured, rather than silently accepting any caller's token.
  *
+ * [jwksCaBundlePath] and [jwksBearerTokenPath] are two optional properties, both without a default value, used only
+ * for the fetch of the key set at [jwkSetUri] (INV-AC-30104): the PEM file of the certificate authority the key-set
+ * server's certificate must chain to (the only trust of that fetch) and the file of the pod's service-account token
+ * sent as `Authorization: Bearer`, each read again on every fetch (see [WorkloadKeySetFetch]). They are set together
+ * or not at all; [afterPropertiesSet] fails the start, naming the property and never a file's content, when only one
+ * is set, one is blank or not a readable file, the bundle holds no certificate, or [jwkSetUri] does not have the
+ * scheme https. The cluster token must never go to an external key-set address: set the pair only for the cluster's
+ * own issuer.
+ *
  * [callers] maps the subject of a verified workload token to the name of the calling service (INV-AC-8251): a
  * Kubernetes subject is `system:serviceaccount:<namespace>:<name>` and the name of the account is not the name of the
  * service, so the map is explicit configuration. The default is the empty list: no caller is mapped.
@@ -35,8 +47,11 @@ data class WorkloadIdentityProperties(
     val issuer: String? = null,
     val audience: String? = null,
     val callers: List<WorkloadCaller> = emptyList(),
+    val jwksCaBundlePath: String? = null,
+    val jwksBearerTokenPath: String? = null,
 ) : InitializingBean {
     override fun afterPropertiesSet() {
+        checkKeySetFetch()
         check(!audience.isNullOrBlank()) {
             "service-runtime.workload-identity.audience must be configured (INV-AC-2200): " +
                 "each service names its own workload-token audience so a token minted for a " +
@@ -57,6 +72,38 @@ data class WorkloadIdentityProperties(
             "service-runtime.workload-identity.callers: two entries have the same subject"
         }
         checkCalleeTokens()
+    }
+
+    private fun checkKeySetFetch() {
+        if (jwksCaBundlePath == null && jwksBearerTokenPath == null) return
+        check(jwksCaBundlePath != null && jwksBearerTokenPath != null) {
+            "service-runtime.workload-identity.jwks-ca-bundle-path and jwks-bearer-token-path are set together or " +
+                "not at all: ${if (jwksCaBundlePath == null) "jwks-ca-bundle-path" else "jwks-bearer-token-path"} is missing"
+        }
+        val files = listOf("jwks-ca-bundle-path" to jwksCaBundlePath, "jwks-bearer-token-path" to jwksBearerTokenPath)
+        files.forEach { (name, value) ->
+            check(value.isNotBlank()) { "service-runtime.workload-identity.$name is blank" }
+            val readable =
+                try {
+                    Files.isRegularFile(Path.of(value)) && Files.isReadable(Path.of(value))
+                } catch (_: InvalidPathException) {
+                    false
+                }
+            check(readable) { "service-runtime.workload-identity.$name does not name a readable file" }
+        }
+        check(WorkloadKeySetFetch.certificates(Path.of(jwksCaBundlePath)).isNotEmpty()) {
+            "service-runtime.workload-identity.jwks-ca-bundle-path: the file holds no certificate"
+        }
+        val scheme =
+            try {
+                URI(jwkSetUri).scheme
+            } catch (_: URISyntaxException) {
+                null
+            }
+        check(scheme.equals("https", ignoreCase = true)) {
+            "service-runtime.workload-identity.jwk-set-uri must have the scheme https when the key set is fetched " +
+                "with jwks-ca-bundle-path and jwks-bearer-token-path"
+        }
     }
 
     /** The messages name an entry by its index: a refused base URL may hold user information. */

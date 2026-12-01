@@ -48,7 +48,17 @@ class IdentityAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(WorkloadTokenVerifier::class)
     fun workloadTokenVerifier(properties: WorkloadIdentityProperties): WorkloadTokenVerifier {
-        val decoder = NimbusJwtDecoder.withJwkSetUri(properties.jwkSetUri).build()
+        val caBundle = properties.jwksCaBundlePath
+        val tokenFile = properties.jwksBearerTokenPath
+        val decoder =
+            if (caBundle != null && tokenFile != null) {
+                NimbusJwtDecoder
+                    .withJwkSetUri(properties.jwkSetUri)
+                    .restOperations(WorkloadKeySetFetch.restOperations(caBundle, tokenFile))
+                    .build()
+            } else {
+                NimbusJwtDecoder.withJwkSetUri(properties.jwkSetUri).build()
+            }
         decoder.setJwtValidator(DelegatingOAuth2TokenValidator(workloadTokenValidators(properties)))
         return JwtWorkloadTokenVerifier(decoder)
     }

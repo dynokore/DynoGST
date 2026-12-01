@@ -127,6 +127,28 @@ fragment, whose `token-path` is blank, or whose origin equals that of another en
 A service replaces the interceptor only with a bean named `workloadTokenPropagationInterceptor`, and the source with
 its own `WorkloadTokenSource` bean (`current(destination)`).
 
+## Workload key set with the cluster certificate authority (INV-T-30105; INV-REQ-1202, INV-AC-30104)
+
+The workload key set at `service-runtime.workload-identity.jwk-set-uri` (default: the cluster's service-account issuer
+discovery address) is refused to an unauthenticated pod and signed by a certificate authority the Java trust store does
+not hold. Two optional properties, with no default value, fix both (Kubernetes service account issuer discovery;
+RFC 8725; NIST SP 800-53 IA-5, SC-23):
+
+- `service-runtime.workload-identity.jwks-ca-bundle-path`: a PEM file of one or more certificates. The key-set fetch
+  trusts these alone (never the Java default trust store) and verifies the host name.
+- `service-runtime.workload-identity.jwks-bearer-token-path`: the pod's service-account token file. Each fetch sends
+  `Authorization: Bearer <content, trimmed>`.
+
+Both files are read on every fetch, so a rewritten token and a replaced bundle take effect on the next fetch. A missing,
+unreadable or empty file sends no request and the token is refused. A redirect is not followed. The start fails, naming
+the property and never a file's content, when only one is set, one is blank or not a readable file, the bundle holds no
+certificate, or the key-set address does not have the scheme https. With neither set the fetch is as before and sends
+no `Authorization` header. The client is no bean and serves this fetch only (timeouts 30 s to connect and to read,
+and the decoder's key-set cache, as before).
+
+**An external key-set address must not be given the cluster token.** Set the pair only for the cluster's own issuer;
+the token is the pod's identity in the cluster.
+
 ## Tenant predicate on jOOQ (INV-T-4134; INV-ADR-3968 item 4a, owner rulings INV-Q-4113, INV-Q-4196)
 
 `TenancyJooqWiring` gives every service one `org.jooq.Configuration` and one `DSLContext`, over tenancy-kernel's

@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.2.0] - 2026-12-01
+### Added
+- INV-T-30105 (INV-AC-30104): two optional properties, `service-runtime.workload-identity.jwks-ca-bundle-path` (a PEM file of the certificate authority) and `service-runtime.workload-identity.jwks-bearer-token-path` (the pod's service-account token file), neither with a default value. Set together, `workloadTokenVerifier` fetches the workload key set with trust in that bundle alone, host name verification, no redirect, and `Authorization: Bearer` with the token file's content; both files are read on every fetch. The start fails, naming the property and never file content, when only one is set, one is blank or unreadable, the bundle holds no certificate, or the key-set address is not https. With neither set the fetch is as before. The client is no bean and is used for this fetch only; an external key-set address must not be given the cluster token.
+
 ## [15.1.1] - 2026-11-30
 ### Changed
 - Version step only (G-DVS, INV-T-30794, INV-AC-30793): the published bytes change because the dependency `config-resolver` steps to 6.2.1; no code change in this module.
