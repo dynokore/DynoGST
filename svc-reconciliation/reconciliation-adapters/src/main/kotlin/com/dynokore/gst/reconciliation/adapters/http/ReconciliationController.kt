@@ -2,20 +2,32 @@ package com.dynokore.gst.reconciliation.adapters.http
 
 import com.dynokore.gst.catalogue.ErrorCode
 import com.dynokore.gst.reconciliation.application.run.GetReconciliation
+import com.dynokore.gst.reconciliation.application.run.ListIntraTenantPairs
+import com.dynokore.gst.reconciliation.application.run.UnpairedSide
 import com.dynokore.gst.reconciliation.application.workpaper.AnnotateVariance
 import com.dynokore.gst.reconciliation.application.workpaper.AnnotationResult
 import com.dynokore.gst.reconciliation.application.workpaper.StoredAnnotation
 import com.dynokore.gst.reconciliation.contract.api.ReconciliationApi
 import com.dynokore.gst.reconciliation.contract.model.AnnotateVarianceRequest
 import com.dynokore.gst.reconciliation.contract.model.ErrorEnvelope
+import com.dynokore.gst.reconciliation.contract.model.IntraTenantPair
+import com.dynokore.gst.reconciliation.contract.model.IntraTenantPairPage
+import com.dynokore.gst.reconciliation.contract.model.IntraTenantUnpaired
+import com.dynokore.gst.reconciliation.contract.model.PairLine
+import com.dynokore.gst.reconciliation.contract.model.PairSide
 import com.dynokore.gst.reconciliation.contract.model.Reconciliation
 import com.dynokore.gst.reconciliation.contract.model.VarianceAnnotation
 import com.dynokore.gst.reconciliation.domain.annotation.AnnotationRefusal
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
+import com.dynokore.platform.serviceruntime.identity.MachineTokenFilter
 import com.dynokore.platform.serviceruntime.logging.CorrelationContext
+import com.dynokore.platform.serviceruntime.replica.Principal
+import com.dynokore.platform.serviceruntime.replica.PrincipalKind
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TransactionRunner
+import jakarta.servlet.http.HttpServletRequest
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -23,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController
 import java.net.URI
 import java.time.ZoneOffset
 import java.util.UUID
+import com.dynokore.gst.reconciliation.application.run.PairSide as StoredSide
 
 /**
  * The reconciliation view and variance annotation operations of the reconciliation contract (TPL-08).
@@ -37,12 +50,16 @@ import java.util.UUID
  * transaction; a port failure is never mapped to any of the three answers.
  */
 @RestController
+@Suppress("LongParameterList")
 open class ReconciliationController(
     private val getReconciliation: GetReconciliation,
     private val transactions: TransactionRunner,
     private val tenants: TenantContext,
     private val retryAfter: PendingRetryAfter,
     private val annotateVariance: AnnotateVariance,
+    private val listIntraTenantPairs: ListIntraTenantPairs,
+    private val readAuthority: ReconciliationReadAuthority,
+    private val requests: ObjectProvider<HttpServletRequest>,
 ) : ReconciliationApi {
     override fun getReconciliation(
         entityRef: String,
@@ -53,6 +70,78 @@ open class ReconciliationController(
         val correlation = CorrelationContext.currentCorrelationId()?.value ?: "http:${UUID.randomUUID()}"
         return ReconciliationResponses.answer(view, entityRef, periodRef, retryAfter, correlation)
     }
+
+    /**
+     * `listIntraTenantPairs` (INV-T-28557, INV-REQ-740, INV-AC-28556). The principal is the verified MACHINE principal
+     * of [MachineTokenFilter.PRINCIPAL_ATTRIBUTE]; without it, or of another kind, the answer is 401 with no decision
+     * and no read (a bound end-user principal is never a fallback). Then exactly one decision of
+     * [LIST_INTRA_TENANT_PAIRS_PERMISSION] on the path entity; a refusal is 403 and the use case is not called.
+     */
+    override fun listIntraTenantPairs(
+        entityRef: String,
+        periodRef: String,
+        limit: Int,
+        cursor: String?,
+    ): ResponseEntity<IntraTenantPairPage> {
+        val principal =
+            (requests.getObject().getAttribute(MachineTokenFilter.PRINCIPAL_ATTRIBUTE) as? Principal)
+                ?.takeIf { it.kind == PrincipalKind.MACHINE }
+        return when {
+            principal == null -> {
+                exportRefusal(ExportRefusal.UNAUTHENTICATED)
+            }
+
+            !readAuthority.decide(principal, LIST_INTRA_TENANT_PAIRS_PERMISSION, entityRef) -> {
+                exportRefusal(ExportRefusal.ACCESS_DENIED)
+            }
+
+            else -> {
+                pairsPage(entityRef, periodRef, limit, cursor)
+            }
+        }
+    }
+
+    private fun pairsPage(
+        entityRef: String,
+        periodRef: String,
+        limit: Int,
+        cursor: String?,
+    ): ResponseEntity<IntraTenantPairPage> {
+        val tenant = tenants.current().toString()
+        val view =
+            try {
+                transactions.inTransaction { listIntraTenantPairs.execute(tenant, entityRef, periodRef, limit, cursor) }
+            } catch (e: IllegalArgumentException) {
+                return closed(ClosedErrorCode.CONTRACT_VIOLATION, e.message ?: "invalid request")
+            }
+        return ResponseEntity.ok(
+            IntraTenantPairPage(
+                items =
+                    view.items.map {
+                        IntraTenantPair(UUID.fromString(it.docUuid), side(it.supply), side(it.purchase))
+                    },
+                unpaired =
+                    view.unpaired.map {
+                        IntraTenantUnpaired(
+                            UUID.fromString(it.docUuid),
+                            when (it.side) {
+                                UnpairedSide.SUPPLY -> IntraTenantUnpaired.Side.SUPPLY
+                                UnpairedSide.PURCHASE -> IntraTenantUnpaired.Side.PURCHASE
+                            },
+                            side(it.entry),
+                        )
+                    },
+                nextCursor = view.nextCursor,
+            ),
+        )
+    }
+
+    private fun side(side: StoredSide) =
+        PairSide(
+            side.entityRef,
+            side.documentVersion,
+            side.lines.map { PairLine(it.lineNumber, it.taxCode, it.netAmount, it.taxAmount) },
+        )
 
     override fun annotateVariance(
         runId: UUID,
@@ -153,3 +242,6 @@ open class ReconciliationController(
             .body(body) as ResponseEntity<T>
     }
 }
+
+/** The `x-operation.permission` of `listIntraTenantPairs` in the reconciliation contract (INV-Q-10027). */
+const val LIST_INTRA_TENANT_PAIRS_PERMISSION = "machine.reconciliation.read"

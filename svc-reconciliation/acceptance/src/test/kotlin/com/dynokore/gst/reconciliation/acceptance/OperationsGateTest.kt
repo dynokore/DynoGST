@@ -46,14 +46,14 @@ class OperationsGateTest {
         OperationsGate.contractOperations(openapi).size shouldBe 10
         OperationsGate.contractChannels(asyncapi).size shouldBe 3
         run(done = doneText).shouldBeEmpty()
-        doneText shouldBe "INV-T-24486\n"
+        doneText shouldBe "INV-T-24486\nINV-T-28557\n"
     }
 
     @Test
     fun `every operation of the real contract is a stub until a task overrides it`() {
         // uploadGstReturn: INV-T-24367; listRuns, getRun: INV-T-24376; getReconciliation: INV-T-24421;
         // getWorkPaper, annotateVariance: INV-T-24380; attestWorkPaper: INV-T-24459;
-        // exportWorkPaper: INV-T-24486. None is a stub.
+        // exportWorkPaper: INV-T-24486; listIntraTenantPairs: INV-T-28557. None is a stub.
         stubs shouldBe
             OperationsGate.contractOperations(openapi) -
             setOf(
@@ -65,6 +65,7 @@ class OperationsGateTest {
                 "annotateVariance",
                 "attestWorkPaper",
                 "exportWorkPaper",
+                "listIntraTenantPairs",
             )
     }
 

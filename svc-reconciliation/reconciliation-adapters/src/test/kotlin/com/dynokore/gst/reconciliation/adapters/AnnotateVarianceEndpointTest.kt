@@ -3,8 +3,11 @@ package com.dynokore.gst.reconciliation.adapters
 import com.dynokore.gst.catalogue.ErrorCode
 import com.dynokore.gst.reconciliation.adapters.http.PendingRetryAfter
 import com.dynokore.gst.reconciliation.adapters.http.ReconciliationController
+import com.dynokore.gst.reconciliation.adapters.http.ReconciliationReadAuthority
 import com.dynokore.gst.reconciliation.adapters.persistence.JooqReturnRecorded
 import com.dynokore.gst.reconciliation.application.run.GetReconciliation
+import com.dynokore.gst.reconciliation.application.run.ListIntraTenantPairs
+import com.dynokore.gst.reconciliation.application.run.PairingRecordsReader
 import com.dynokore.gst.reconciliation.application.run.ReturnRecorded
 import com.dynokore.gst.reconciliation.application.workpaper.AnnotateVariance
 import com.dynokore.gst.reconciliation.contract.model.AnnotateVarianceRequest
@@ -12,8 +15,10 @@ import com.dynokore.gst.reconciliation.contract.model.VarianceAnnotation
 import com.dynokore.gst.reconciliation.domain.boxes.UnmappedLine
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import jakarta.servlet.http.HttpServletRequest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import org.springframework.http.ResponseEntity
 import java.time.Clock
 import java.time.Instant
@@ -37,6 +42,9 @@ class AnnotateVarianceEndpointTest : RunStoreDbFixture() {
                 LazyRunAttestations { session.dsl() },
                 clock,
             ),
+            ListIntraTenantPairs(PairingRecordsReader { _, _, _, _, _ -> error("this fixture never lists pairs") }),
+            ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides") },
+            DefaultListableBeanFactory().getBeanProvider(HttpServletRequest::class.java),
         )
 
     /** Box 1: variance 10.00, residual 10.00. Box 2: variance 10.00, TIMING 6.00, NO_INVOICE_REQUIRED 3.00. */
