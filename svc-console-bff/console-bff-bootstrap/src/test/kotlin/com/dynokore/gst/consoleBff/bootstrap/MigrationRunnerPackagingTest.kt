@@ -8,7 +8,7 @@ import java.io.File
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
-/** The boot jar holds the launch path of the migration Job (INV-REQ-1189): library runner and Flyway's Spring Boot module. */
+/** INV-REQ-1189: the boot jar holds the migration Job launch path: library runner, Flyway Spring Boot module. */
 class MigrationRunnerPackagingTest {
     private fun nestedEntries(
         jar: ZipFile,
@@ -36,6 +36,15 @@ class MigrationRunnerPackagingTest {
         return hits.single()
     }
 
+    private fun assertClasses(
+        jar: ZipFile,
+        nested: String,
+        vararg classes: String,
+    ) {
+        val inside = nestedEntries(jar, nested)
+        classes.forEach { assertTrue(it in inside, "$it missing in $nested") }
+    }
+
     @Test
     fun `INV-AC-31132 boot jar holds the PropertiesLauncher, the library runner, spring-boot-flyway and Flyway`() {
         val path = System.getProperty("gst.boot.jar") ?: fail<String>("system property gst.boot.jar is absent")
@@ -52,27 +61,22 @@ class MigrationRunnerPackagingTest {
                 "org/springframework/boot/loader/launch/PropertiesLauncher.class" in names,
                 "PropertiesLauncher.class is missing",
             )
-            val runtimeJar =
-                only(names, Regex("BOOT-INF/lib/service-runtime-\\d[^/]*\\.jar"), "service-runtime-<digit>...jar")
-            val runtime = nestedEntries(jar, runtimeJar)
-            listOf("MigrationRunner", "MigrationRunnerConfiguration").forEach {
-                assertTrue(
-                    "com/dynokore/platform/serviceruntime/migration/$it.class" in runtime,
-                    "$it.class missing in $runtimeJar",
-                )
-            }
+            val lib = "BOOT-INF/lib/"
+            val runtimeJar = only(names, Regex("${lib}service-runtime-\\d[^/]*\\.jar"), "service-runtime-<digit>...jar")
+            val pkg = "com/dynokore/platform/serviceruntime/migration/"
+            assertClasses(jar, runtimeJar, "${pkg}MigrationRunner.class", "${pkg}MigrationRunnerConfiguration.class")
             val flywayBoot =
-                only(names, Regex("BOOT-INF/lib/spring-boot-flyway-\\d[^/]*\\.jar"), "spring-boot-flyway-<version>.jar")
-            assertTrue(
-                "org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.class" in
-                    nestedEntries(jar, flywayBoot),
-                "FlywayAutoConfiguration.class missing in $flywayBoot",
+                only(names, Regex("${lib}spring-boot-flyway-\\d[^/]*\\.jar"), "spring-boot-flyway-<version>.jar")
+            assertClasses(
+                jar,
+                flywayBoot,
+                "org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.class",
             )
-            val core = only(names, Regex("BOOT-INF/lib/flyway-core-\\d[^/]*\\.jar"), "flyway-core-<version>.jar")
+            val core = only(names, Regex("${lib}flyway-core-\\d[^/]*\\.jar"), "flyway-core-<version>.jar")
             val pg =
                 only(
                     names,
-                    Regex("BOOT-INF/lib/flyway-database-postgresql-\\d[^/]*\\.jar"),
+                    Regex("${lib}flyway-database-postgresql-\\d[^/]*\\.jar"),
                     "flyway-database-postgresql-<version>.jar",
                 )
             println("PACKAGING-PROOF $runtimeJar $flywayBoot $core $pg")
