@@ -4,6 +4,8 @@ import com.dynokore.gst.masterdata.adapters.rate.ApprovedSource
 import com.dynokore.gst.masterdata.adapters.rate.ScopePackStore
 import com.dynokore.gst.masterdata.application.rate.ApprovedRateSources
 import com.dynokore.gst.masterdata.application.rate.ElectedRateSource
+import com.dynokore.platform.outboxandqueue.TenantScope
+import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -21,6 +23,7 @@ class RateSourceReplicaTest {
 
     private fun on(block: (RegistryEnv, ScopePackStore, ApprovedRateSources) -> Unit) =
         runRegistry { env ->
+            emptyPackReplica()
             block(
                 env,
                 env.context.getBean(ScopePackStore::class.java),
@@ -28,8 +31,11 @@ class RateSourceReplicaTest {
             )
         }
 
+    /** The pack replica is written under the platform binding only (its tables are REFERENCE tables, INV-T-30673). */
     private fun RegistryEnv.tx(block: () -> Unit) =
-        ce.inTenant { context.getBean(TransactionRunner::class.java).inTransaction { block() } }
+        context.getBean(TenantScope::class.java).bindWorkload(TenantId.PLATFORM) {
+            context.getBean(TransactionRunner::class.java).inTransaction { block() }
+        }
 
     @Test
     fun `the same RulePackStaged replayed leaves one row`() =
@@ -40,7 +46,10 @@ class RateSourceReplicaTest {
                 assertThat(packs.stage("sg-scope", "1.0.0", sources, now)).isFalse()
             }
             assertThat(
-                env.count("select count(*) from masterdata.scope_pack_version where tenant_id = '{tenant}'::uuid"),
+                env.count(
+                    "select count(*) from masterdata.scope_pack_version " +
+                        "where tenant_id = 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid",
+                ),
             ).isEqualTo(1)
         }
 
@@ -77,16 +86,6 @@ class RateSourceReplicaTest {
                 assertThat(approved.isApproved("MAS", "BUY", jan)).isFalse()
                 assertThat(approved.isApproved("MAS", "MID", jan.minusDays(1))).isFalse()
             }
-        }
-
-    @Test
-    fun `the replica of one tenant is not seen by another`() =
-        on { env, packs, approved ->
-            env.tx {
-                packs.stage("sg-scope", "1.0.0", listOf(ApprovedSource("MAS", setOf("MID"))), now)
-                packs.activate("sg-scope", "1.0.0", jan, now)
-            }
-            env.ce.anotherTenant().inTenant { assertThat(approved.isApproved("MAS", "MID", jan)).isFalse() }
         }
 
     @Test

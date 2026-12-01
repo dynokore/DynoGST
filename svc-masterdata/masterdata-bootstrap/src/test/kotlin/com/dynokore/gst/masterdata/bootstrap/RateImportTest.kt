@@ -2,8 +2,6 @@ package com.dynokore.gst.masterdata.bootstrap
 
 import com.dynokore.gst.catalogue.ErrorCode
 import com.dynokore.gst.masterdata.adapters.events.ReferenceRateLoadedOutbox
-import com.dynokore.gst.masterdata.adapters.rate.ApprovedSource
-import com.dynokore.gst.masterdata.adapters.rate.ScopePackStore
 import com.dynokore.gst.masterdata.application.permission.TenantPermission
 import com.dynokore.gst.masterdata.application.rate.RateStore
 import com.dynokore.gst.masterdata.application.rate.SaveResult
@@ -15,7 +13,6 @@ import com.dynokore.platform.configresolver.ResolvedSetting
 import com.dynokore.platform.configresolver.ScopeLevel
 import com.dynokore.platform.configresolver.SelectedOption
 import com.dynokore.platform.configresolver.VariationPointKey
-import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.config.BeanPostProcessor
@@ -146,13 +143,7 @@ internal open class RateImportHarness {
     protected fun RegistryEnv.approve(
         from: LocalDate,
         vararg sources: String,
-    ) = ce.inTenant {
-        val packs = context.getBean(ScopePackStore::class.java)
-        context.getBean(TransactionRunner::class.java).inTransaction {
-            packs.stage("sg-scope", "1.0.0", sources.map { ApprovedSource(it, setOf("DAILY")) }, now)
-            packs.activate("sg-scope", "1.0.0", from, now)
-        }
-    }
+    ) = approvePlatformPack(from, now, *sources)
 
     protected fun RegistryEnv.post(
         body: String,

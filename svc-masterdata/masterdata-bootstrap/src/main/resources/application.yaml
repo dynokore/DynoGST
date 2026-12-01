@@ -67,5 +67,10 @@ inv:
       - masterdata.job_retention
       - masterdata.stale_record_tenants             # INV-Q-18051 A: a definer function, tenant ids only
       - masterdata.connection_expiry_tenants        # INV-T-18776: a definer function, tenant ids only
+    # The scope pack replica (V202612021100): REFERENCE, so every tenant reads the platform rows and only the definer
+    # functions write them (INV-ADR-3968 item 4a, INV-T-30673).
+    reference-tables:
+      - masterdata.scope_pack_version
+      - masterdata.scope_pack_activation
   masterdata:
     job-scheduling.enabled: true                    # INV-Q-16793 A: fire the registered jobs on their cron; the boundary tests set it false

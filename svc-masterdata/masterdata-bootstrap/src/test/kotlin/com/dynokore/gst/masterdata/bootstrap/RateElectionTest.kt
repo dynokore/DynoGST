@@ -1,8 +1,6 @@
 package com.dynokore.gst.masterdata.bootstrap
 
 import com.dynokore.gst.catalogue.ErrorCode
-import com.dynokore.gst.masterdata.adapters.rate.ApprovedSource
-import com.dynokore.gst.masterdata.adapters.rate.ScopePackStore
 import com.dynokore.platform.configresolver.ConstraintVerdict
 import com.dynokore.platform.configresolver.PolicyReader
 import com.dynokore.platform.configresolver.PolicyScope
@@ -118,14 +116,7 @@ class RateElectionTest {
         }
 
     private fun RegistryEnv.approve(vararg sources: String) =
-        ce.inTenant {
-            val packs = context.getBean(ScopePackStore::class.java)
-            context.getBean(TransactionRunner::class.java).inTransaction {
-                val now = Instant.parse("2026-01-01T00:00:00Z")
-                packs.stage("sg-scope", "1.0.0", sources.map { ApprovedSource(it, setOf("DAILY")) }, now)
-                packs.activate("sg-scope", "1.0.0", businessDate(), now)
-            }
-        }
+        approvePlatformPack(businessDate(), Instant.parse("2026-01-01T00:00:00Z"), *sources)
 
     private fun RegistryEnv.importRates(
         entity: String,

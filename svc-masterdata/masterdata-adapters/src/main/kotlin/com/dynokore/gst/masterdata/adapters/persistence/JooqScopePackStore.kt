@@ -5,14 +5,19 @@ import com.dynokore.gst.masterdata.adapters.persistence.jooq.tables.references.S
 import com.dynokore.gst.masterdata.adapters.rate.ApprovedSource
 import com.dynokore.gst.masterdata.adapters.rate.ScopePackStore
 import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.impl.DSL
+import org.jooq.impl.SQLDataType
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 /**
- * TPL-11. The scope pack replica of the bound tenant (row-level security on the signed binding). A row is inserted
- * once: a replayed `RulePackStaged` or `RulePackActivated` finds its primary key and changes nothing.
+ * TPL-11. The scope pack replica: the tables are of tenancy class REFERENCE (INV-T-30673), so every tenant reads the
+ * platform rows (no tenant filter: row-level security decides) and each write is a definer function that answers the
+ * platform binding only. A row is inserted once: a replayed `RulePackStaged` or `RulePackActivated` finds its primary
+ * key and changes nothing.
  */
 class JooqScopePackStore(
     private val dsl: DSLContext,
@@ -26,14 +31,13 @@ class JooqScopePackStore(
     ): Boolean {
         val json =
             mapper.writeValueAsString(sources.map { mapOf("sourceId" to it.sourceId, "bases" to it.bases.sorted()) })
-        return dsl
-            .insertInto(SCOPE_PACK_VERSION)
-            .set(SCOPE_PACK_VERSION.PACK_IDENTIFIER, packIdentifier)
-            .set(SCOPE_PACK_VERSION.PACK_VERSION, version)
-            .set(SCOPE_PACK_VERSION.EXCHANGE_RATE_SOURCES, json)
-            .set(SCOPE_PACK_VERSION.RECORDED_AT, recordedAt.atOffset(ZoneOffset.UTC))
-            .onConflictDoNothing()
-            .execute() > 0
+        return call(
+            "store_scope_pack_version",
+            DSL.`val`(packIdentifier, SQLDataType.CLOB),
+            DSL.`val`(version, SQLDataType.CLOB),
+            DSL.`val`(json, SQLDataType.CLOB),
+            DSL.`val`(recordedAt.atOffset(ZoneOffset.UTC), SQLDataType.TIMESTAMPWITHTIMEZONE),
+        )
     }
 
     override fun activate(
@@ -52,14 +56,13 @@ class JooqScopePackStore(
                 .fetchOne()
                 ?.value1()
         if (latest != null && !effectiveFrom.isAfter(latest)) return false
-        return dsl
-            .insertInto(SCOPE_PACK_ACTIVATION)
-            .set(SCOPE_PACK_ACTIVATION.PACK_IDENTIFIER, packIdentifier)
-            .set(SCOPE_PACK_ACTIVATION.PACK_VERSION, version)
-            .set(SCOPE_PACK_ACTIVATION.EFFECTIVE_FROM, effectiveFrom)
-            .set(SCOPE_PACK_ACTIVATION.RECORDED_AT, recordedAt.atOffset(ZoneOffset.UTC))
-            .onConflictDoNothing()
-            .execute() > 0
+        return call(
+            "store_scope_pack_activation",
+            DSL.`val`(packIdentifier, SQLDataType.CLOB),
+            DSL.`val`(version, SQLDataType.CLOB),
+            DSL.`val`(effectiveFrom, SQLDataType.LOCALDATE),
+            DSL.`val`(recordedAt.atOffset(ZoneOffset.UTC), SQLDataType.TIMESTAMPWITHTIMEZONE),
+        )
     }
 
     override fun approvedOn(on: LocalDate): List<ApprovedSource>? {
@@ -86,5 +89,19 @@ class JooqScopePackStore(
                 ApprovedSource(node["sourceId"].asString(), node["bases"].values().map { it.asString() }.toSet())
             }
         }
+    }
+
+    /** One definer function of schema `masterdata`, called by a select (tenancy-jooq refuses a generated routine). */
+    private fun call(
+        function: String,
+        vararg arguments: Field<*>,
+    ): Boolean =
+        dsl
+            .select(DSL.function(DSL.name(SCHEMA, function), SQLDataType.BOOLEAN, *arguments))
+            .fetchSingle()
+            .value1() == true
+
+    private companion object {
+        const val SCHEMA = "masterdata"
     }
 }
