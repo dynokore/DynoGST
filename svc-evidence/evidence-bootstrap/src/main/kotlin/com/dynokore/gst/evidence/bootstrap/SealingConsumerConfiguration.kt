@@ -7,6 +7,7 @@ import com.dynokore.gst.evidence.adapters.persistence.ChainWiring
 import com.dynokore.gst.evidence.adapters.persistence.JooqHeldPayloadStore
 import com.dynokore.gst.evidence.adapters.persistence.JooqParkedDespatchStore
 import com.dynokore.gst.evidence.adapters.persistence.JooqPayloadQuarantineStore
+import com.dynokore.gst.evidence.adapters.persistence.JooqReproductionVersionStore
 import com.dynokore.gst.evidence.adapters.persistence.JooqSealedPayloadSink
 import com.dynokore.gst.evidence.adapters.persistence.JooqSubmissionIndexStore
 import com.dynokore.gst.evidence.application.payload.SealSignals
@@ -29,8 +30,9 @@ import java.time.Clock
  * (INV-REQ-645): one inbox consumer each on the inbox, offset and dead-letter tables of schema `evidence`, both
  * over one [TransmittedPayloadSealer] built on the jOOQ stores. Both topics are ordinary ones, so the consumers keep
  * the `docsequence` check. A handler runs in its consumer's transaction, so the held payload, the record, the
- * `sealed_payload` link, the inbox row and the offset commit together (INV-REQ-1222). A consumer fails construction
- * when the catalogue lacks the entry of its topic with the event type below (fail closed).
+ * `sealed_payload` link, the Schematron version of the payload (INV-AC-29348), the inbox row and the offset commit
+ * together (INV-REQ-1222). A consumer fails construction when the catalogue lacks the entry of its topic with the
+ * event type below (fail closed).
  */
 @Configuration(proxyBeanMethods = false)
 class SealingConsumerConfiguration {
@@ -53,7 +55,11 @@ class SealingConsumerConfiguration {
         )
 
     @Bean
-    fun payloadReadyHandler(sealer: TransmittedPayloadSealer): PayloadReadyHandler = PayloadReadyHandler(sealer)
+    fun payloadReadyHandler(
+        sealer: TransmittedPayloadSealer,
+        dsl: DSLContext,
+        clock: Clock,
+    ): PayloadReadyHandler = PayloadReadyHandler(sealer, JooqReproductionVersionStore(dsl), clock)
 
     @Bean
     fun submissionDespatchedHandler(

@@ -1,21 +1,36 @@
 package com.dynokore.gst.evidence.bootstrap
 
 import com.dynokore.platform.outboxandqueue.CatalogueEntry
+import com.dynokore.platform.outboxandqueue.CausationId
+import com.dynokore.platform.outboxandqueue.CorrelationId
+import com.dynokore.platform.outboxandqueue.DocUuid
+import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.outboxandqueue.Envelope
 import com.dynokore.platform.outboxandqueue.EventCatalogue
+import com.dynokore.platform.outboxandqueue.EventId
 import com.dynokore.platform.outboxandqueue.EventLogReader
 import com.dynokore.platform.outboxandqueue.JdbcInboxConsumer
 import com.dynokore.platform.outboxandqueue.RebuildRequiredSink
 import com.dynokore.platform.outboxandqueue.TenantScope
 import com.dynokore.platform.tenancykernel.CurrentConnection
 import com.dynokore.platform.tenancykernel.TenantContext
+import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
+import org.jooq.tools.jdbc.MockConnection
+import org.jooq.tools.jdbc.MockDataProvider
+import org.jooq.tools.jdbc.MockResult
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
+import java.security.MessageDigest
 import java.time.Clock
+import java.time.LocalDate
+import java.util.Base64
+import java.util.HexFormat
+import java.util.UUID
 
 /**
  * INV-AC-20568: the bootstrap configuration consumes PayloadReady and SubmissionDespatched with one subscription and
@@ -57,7 +72,7 @@ class SealingWiringTest {
             RebuildRequiredSink { },
             clock,
             dsl,
-            configuration.payloadReadyHandler(sealer),
+            configuration.payloadReadyHandler(sealer, dsl, clock),
         )
 
     private fun despatched(catalogue: EventCatalogue): JdbcInboxConsumer =
@@ -157,5 +172,49 @@ class SealingWiringTest {
         val otherType =
             EventCatalogue(without(readyType) + CatalogueEntry(readyType + "x", readyTopic, setOf("payload-svc"), true))
         assertThatThrownBy { ready(otherType) }.isInstanceOf(IllegalStateException::class.java)
+    }
+
+    private fun readyEvent(doc: UUID): Envelope {
+        val bytes = "<Invoice/>".toByteArray()
+        val digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        val data =
+            """{"docUuid":"$doc","version":1,"payloadBytes":"${Base64.getEncoder().encodeToString(bytes)}",""" +
+                """"payloadSha256":"$digest","regenerationKey":{"packVersions":""" +
+                """[{"packRef":"schematron","version":"SCH-1"}]}}"""
+        return Envelope(
+            id = EventId("P-1"),
+            source = "/gst/test",
+            type = readyType,
+            subject = "s",
+            time = clock.instant(),
+            tenant = TenantId(UUID.randomUUID()),
+            entity = EntityRef("ENT-3F2A9C"),
+            docUuid = DocUuid(doc),
+            transactionDate = LocalDate.of(2026, 1, 15),
+            docSequence = 1,
+            instanceId = "i-0",
+            correlation = CorrelationId("corr-1"),
+            causation = CausationId("cause-1"),
+            dataJson = data,
+        )
+    }
+
+    @Test
+    fun `INV-AC-29348 the handler built by the configuration inserts into reproduction_version on the dsl`() {
+        val sql = mutableListOf<String>()
+        val provider =
+            MockDataProvider { ctx ->
+                sql += ctx.sql()
+                if (ctx.sql().startsWith("insert", ignoreCase = true)) {
+                    arrayOf(MockResult(1))
+                } else {
+                    arrayOf(MockResult(0, DSL.using(SQLDialect.POSTGRES).newResult()))
+                }
+            }
+        val recording = DSL.using(MockConnection(provider), SQLDialect.POSTGRES)
+        val sealerOnRecording = configuration.transmittedPayloadSealer(recording, clock, configuration.sealSignals())
+        configuration.payloadReadyHandler(sealerOnRecording, recording, clock).handle(readyEvent(UUID.randomUUID()))
+        assertThat(sql.filter { it.startsWith("insert", ignoreCase = true) && it.contains("reproduction_version") })
+            .hasSize(1)
     }
 }

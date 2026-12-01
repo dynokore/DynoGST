@@ -12,6 +12,7 @@ import com.dynokore.gst.evidence.application.payload.PayloadQuarantineStore
 import com.dynokore.gst.evidence.application.payload.QuarantineOrigin
 import com.dynokore.gst.evidence.application.payload.SealedPayloadSink
 import com.dynokore.gst.evidence.application.payload.TransmittedPayloadSealer
+import com.dynokore.gst.evidence.application.reproduction.ReproductionVersionStore
 import com.dynokore.gst.evidence.domain.payload.HeldPayload
 import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.ContractViolation
@@ -129,7 +130,7 @@ class SealingHandlersTest {
     private val sink = Sink()
     private val clock = Clock.fixed(Instant.parse("2026-11-01T00:00:00Z"), ZoneOffset.UTC)
     private val sealer = TransmittedPayloadSealer(held, parked, quarantine, sink, LoggingSealSignals(logger), clock)
-    private val ready = PayloadReadyHandler(sealer)
+    private val ready = PayloadReadyHandler(sealer, ReproductionVersionStore { _, _, _, _, _, _, _, _ -> }, clock)
     private val despatched =
         SubmissionDespatchedHandler(
             sealer,
