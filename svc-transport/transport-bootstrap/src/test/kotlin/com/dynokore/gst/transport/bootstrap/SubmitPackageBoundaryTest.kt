@@ -279,7 +279,7 @@ class SubmitPackageBoundaryTest {
         TransportContext.secrets(dir)
         val primary = AdapterId("p-${UUID.randomUUID().toString().take(UNIQUE)}")
         val secondary = AdapterId("s-${UUID.randomUUID().toString().take(UNIQUE)}")
-        val secret = dir.resolve("transport/ap-callback/${primary.value}")
+        val secret = dir.resolve("transport/ap-callback-${primary.value}")
         Files.createDirectories(secret.parent)
         Files.writeString(secret, Service.SECRET)
         val properties =
