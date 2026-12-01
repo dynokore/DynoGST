@@ -16,6 +16,7 @@ import com.dynokore.gst.submission.domain.ordering.LifecycleState
 import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
+import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.charset.StandardCharsets
 import java.time.Clock
@@ -397,7 +398,7 @@ class JooqExceptionAgeing(
         const val CHUNK = 5000
         const val FIRST_VERSION = 1
         val SINGAPORE: ZoneId = ZoneId.of("Asia/Singapore")
-        val LOG = LoggerFactory.getLogger(JooqExceptionAgeing::class.java)
+        val LOG: Logger = LoggerFactory.getLogger(JooqExceptionAgeing::class.java)
         val ENDED_STATES =
             setOf(LifecycleState.SUPERSEDED.name, LifecycleState.CANCELLED.name, LifecycleState.WITHDRAWN.name)
 
