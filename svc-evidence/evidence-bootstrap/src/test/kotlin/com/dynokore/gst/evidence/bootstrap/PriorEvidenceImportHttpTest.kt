@@ -95,6 +95,7 @@ class RecordingPriorEvidenceAuthorizer : PriorEvidenceAuthorizer {
  * while [PriorEvidenceImportHttpTest] sets [PROPERTY]: the scan of other tests skips it.
  */
 @Configuration(proxyBeanMethods = false)
+@Suppress("UtilityClassWithPublicConstructor") // Spring builds the configuration class
 @ConditionalOnProperty(RecordingAuthorizerBeans.PROPERTY, havingValue = "true")
 class RecordingAuthorizerBeans {
     companion object {
@@ -339,42 +340,94 @@ class PriorEvidenceImportHttpTest {
         }
     }
 
+    /** The retention units of [ENTITY] and quarter [period], and the members registered under them. */
+    private fun unit(
+        tenant: UUID,
+        period: String,
+    ): Pair<Int, Int> {
+        val where = "r.tenant_id = ? and r.entity_ref = '$ENTITY' and r.period_from = '$period'"
+        val units = strings("select r.partition_id from evidence.retention_partition r where $where", tenant)
+        val members =
+            strings(
+                "select m.chain_table from evidence.retention_partition_member m " +
+                    "join evidence.retention_partition r on r.partition_id = m.partition_id where $where",
+                tenant,
+            )
+        return units.size to members.size
+    }
+
+    private fun partitionTables(): Int =
+        superuser { c ->
+            c.createStatement().use { s ->
+                s
+                    .executeQuery(
+                        "select count(*) from pg_inherits where inhparent = 'evidence.prior_evidence'::regclass",
+                    ).use {
+                        it.next()
+                        it.getInt(1)
+                    }
+            }
+        }
+
+    @Test
+    fun `INV-AC-28461 a refused import rolls back the units and members it created for a new quarter`() {
+        val tenant = UUID.randomUUID()
+        post(tenant, oneRecord()).status shouldBe 201
+        // the queries see a unit and its member where an import was committed
+        unit(tenant, STORED_QUARTER) shouldBe (1 to 1)
+        unit(tenant, NEW_QUARTER) shouldBe (0 to 0)
+        val tables = partitionTables()
+        val before = stored(tenant)
+        val answer = post(tenant, body(record("DOC-NEW", "ACK-NEW", NEW_QUARTER_DATE), record(ack = "ACK-OTHER")))
+        withClue(answer.body) { answer.status shouldBe 409 }
+        unit(tenant, NEW_QUARTER) shouldBe (0 to 0)
+        partitionTables() shouldBe tables
+        stored(tenant) shouldBe before
+    }
+
+    /** Bodies with a member the schema does not have, a member it requires missing, or a size out of bounds. */
+    private fun badMembers(): Map<String, String> =
+        mapOf(
+            "unknown member" to mapper.writeValueAsString(tree(record()).put("extra", "x")),
+            "unknown record member" to body(record().put("extra", "x")),
+            "look-alike member" to body(record().put("DocumentNumber", "x")),
+            "empty records" to body(),
+            "501 records" to body(*Array(TOO_MANY) { record("D-$it", "A-$it") }),
+            "no documentNumber" to body(record().also { it.remove("documentNumber") }),
+            "null record" to
+                mapper.writeValueAsString(tree(record()).also { (it.get("records") as ArrayNode).addNull() }),
+            "not json" to "{",
+            "array body" to "[]",
+        )
+
+    /** Bodies with a value of the wrong type, form or length. */
+    private fun badValues(): Map<String, String> =
+        mapOf(
+            "30 February" to body(record(date = "2026-02-30")),
+            "date-time" to body(record(date = "2026-01-15T00:00:00Z")),
+            "local date-time" to body(record(date = "2026-01-15T10:00:00")),
+            "date as array" to
+                body(
+                    record().also {
+                        it
+                            .putArray("transactionDate")
+                            .add(2026)
+                            .add(1)
+                            .add(15)
+                    },
+                ),
+            "number as documentNumber" to body(record().put("documentNumber", 7)),
+            "number as priorSolution" to mapper.writeValueAsString(tree(record()).put("priorSolution", 7)),
+            "null priorDocUuid" to body(record().putNull("priorDocUuid")),
+            "bad priorDocUuid" to body(record().put("priorDocUuid", "not-a-uuid")),
+            "empty documentNumber" to body(record(document = "")),
+            "long acknowledgementRef" to body(record(ack = "a".repeat(REF_TOO_LONG))),
+        )
+
     @Test
     fun `INV-AC-28461 a body that breaks the request schema answers 400 SRT-001 and stores nothing`() {
         val tenant = UUID.randomUUID()
-        val bad =
-            mapOf(
-                "unknown member" to mapper.writeValueAsString(tree(record()).put("extra", "x")),
-                "unknown record member" to body(record().put("extra", "x")),
-                "look-alike member" to body(record().put("DocumentNumber", "x")),
-                "empty records" to body(),
-                "501 records" to body(*Array(TOO_MANY) { record("D-$it", "A-$it") }),
-                "no documentNumber" to body(record().also { it.remove("documentNumber") }),
-                "30 February" to body(record(date = "2026-02-30")),
-                "date-time" to body(record(date = "2026-01-15T00:00:00Z")),
-                "local date-time" to body(record(date = "2026-01-15T10:00:00")),
-                "date as array" to
-                    body(
-                        record().also {
-                            it
-                                .putArray("transactionDate")
-                                .add(2026)
-                                .add(1)
-                                .add(15)
-                        },
-                    ),
-                "number as documentNumber" to body(record().put("documentNumber", 7)),
-                "number as priorSolution" to mapper.writeValueAsString(tree(record()).put("priorSolution", 7)),
-                "null priorDocUuid" to body(record().putNull("priorDocUuid")),
-                "bad priorDocUuid" to body(record().put("priorDocUuid", "not-a-uuid")),
-                "null record" to
-                    mapper.writeValueAsString(tree(record()).also { (it.get("records") as ArrayNode).addNull() }),
-                "empty documentNumber" to body(record(document = "")),
-                "long acknowledgementRef" to body(record(ack = "a".repeat(REF_TOO_LONG))),
-                "not json" to "{",
-                "array body" to "[]",
-            )
-        bad.forEach { (name, text) ->
+        (badMembers() + badValues()).forEach { (name, text) ->
             val answer = post(tenant, text)
             withClue("$name: ${answer.body}") {
                 answer.status shouldBe 400
@@ -617,6 +670,24 @@ class PriorEvidenceImportHttpTest {
         }
     }
 
+    /** A file at the repository root, the parent of the module the test runs in; a missing file is an error. */
+    private fun rootLines(name: String): List<String> {
+        val file = File(File(System.getProperty("user.dir")).parentFile, name)
+        check(file.isFile) { "$file does not exist" }
+        return file.readLines()
+    }
+
+    @Test
+    fun `INV-AC-28461 operations tsv assigns the operation and its channel to the task and to no other row`() {
+        val rows = rootLines("operations.tsv").map { it.split('\t') }
+        val topic = "gst.evidence.prior-submission-evidence-imported.v1"
+        rows.filter { it.getOrNull(1) == "importPriorEvidence" } shouldBe
+            listOf(listOf("operation", "importPriorEvidence", TASK))
+        rows.filter { it.getOrNull(1) == topic } shouldBe listOf(listOf("channel", topic, TASK))
+        rows.count { it.getOrNull(2) == TASK } shouldBe 2
+        rootLines("done-tasks.txt").count { it == TASK } shouldBe 1
+    }
+
     private val tenantOfGrant = TenantId(UUID.randomUUID())
     private val caller = Principal(USER, PrincipalKind.HUMAN)
     private val fixed: Clock = Clock.fixed(Instant.parse("2026-03-10T20:00:00Z"), ZoneOffset.UTC)
@@ -671,6 +742,10 @@ class PriorEvidenceImportHttpTest {
         const val ENTITY = "ENT-A"
         const val OTHER_ENTITY = "ENT-B"
         const val SOLUTION = "LEGACY"
+        const val STORED_QUARTER = "2026-Q1"
+        const val NEW_QUARTER = "2025-Q3"
+        const val NEW_QUARTER_DATE = "2025-08-01"
+        const val TASK = "INV-T-28466"
         const val MAX_RECORDS = 500
         const val TOO_MANY = 501
         const val REF_TOO_LONG = 101
