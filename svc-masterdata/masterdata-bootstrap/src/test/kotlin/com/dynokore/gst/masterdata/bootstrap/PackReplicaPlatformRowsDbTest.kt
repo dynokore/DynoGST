@@ -246,8 +246,7 @@ class PackReplicaPlatformRowsDbTest {
     private fun run(block: Env.() -> Unit) {
         emptyPackReplica()
         val log = Log()
-        val runner: WebApplicationContextRunner = 
-            BoundaryFixture.runner()
+        val runner: WebApplicationContextRunner = BoundaryFixture.runner()
         runner.run { context ->
             context.startupFailure?.let { throw it }
             Env(context, log).block()
