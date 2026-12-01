@@ -35,6 +35,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
+private const val PLATFORM_ONLY = "written under the platform binding only"
 private const val PLATFORM_ACTOR = "masterdata-svc"
 private val PACK_TABLES = listOf("scope_pack_version", "scope_pack_activation")
 private val PACK_FUNCTION_CALLS =
@@ -176,7 +177,13 @@ class PackReplicaPlatformRowsDbTest {
         fun stateUnder(
             tenant: TenantId,
             sql: String,
-        ): String? =
+        ): String? = refusalUnder(tenant, sql)?.sqlState
+
+        /** The refusal of [sql] under the binding of [tenant], or null when it ran. */
+        fun refusalUnder(
+            tenant: TenantId,
+            sql: String,
+        ): SQLException? =
             try {
                 scope.bind(tenant, PLATFORM_ACTOR) {
                     runner.inTransaction {
@@ -185,12 +192,22 @@ class PackReplicaPlatformRowsDbTest {
                 }
                 null
             } catch (e: Exception) {
-                generateSequence<Throwable>(e) { it.cause }.filterIsInstance<SQLException>().first().sqlState
+                generateSequence<Throwable>(e) { it.cause }.filterIsInstance<SQLException>().first()
             }
 
         /** Runs [sql] as the runtime login with nothing bound. */
-        fun stateUnbound(sql: String): String? =
-            BoundaryFixture.asRuntime { c -> attempt(c, sql) }
+        fun stateUnbound(sql: String): String? = BoundaryFixture.asRuntime { c -> attempt(c, sql) }
+
+        /** The refusal text of [sql] as the runtime login with nothing bound. */
+        fun messageUnbound(sql: String): String? =
+            BoundaryFixture.asRuntime { c ->
+                try {
+                    c.createStatement().use { it.execute(sql) }
+                    null
+                } catch (e: SQLException) {
+                    e.message
+                }
+            }
 
         fun rows(): Map<String, List<String>> =
             BoundaryFixture.asSuperuser { c ->
@@ -332,6 +349,9 @@ class PackReplicaPlatformRowsDbTest {
             PACK_FUNCTION_CALLS.forEach { sql ->
                 assertThat(stateUnder(t1, sql)).describedAs("$sql under T1").isEqualTo("42501")
                 assertThat(stateUnbound(sql)).describedAs("$sql unbound").isEqualTo("42501")
+                // the refusal is the function's own check of the binding, not the row-level security behind it
+                assertThat(refusalUnder(t1, sql)?.message).describedAs("$sql under T1").contains(PLATFORM_ONLY)
+                assertThat(messageUnbound(sql)).describedAs("$sql unbound").contains(PLATFORM_ONLY)
             }
             assertThat(rows()).isEqualTo(before)
         }
