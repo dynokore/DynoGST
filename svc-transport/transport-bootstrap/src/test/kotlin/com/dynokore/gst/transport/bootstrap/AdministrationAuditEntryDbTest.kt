@@ -42,8 +42,10 @@ private const val AUDIT_BFF_TOKEN = "W-bff"
 private const val AUDIT_SECRET = "audit-test-secret-never-stored"
 private const val AUDIT_EVENT_TYPE = "com.dynokore.gst.platform.AuditEntryRecorded.v1"
 
-/** The test's own audit writer: the outbox writer of the service in the open transaction of the caller. */
-// Not annotated: a stereotype would let TransportApplication's scan add it to the contexts of other tests.
+/*
+ * The test's own audit writer: the outbox writer of the service in the open transaction of the caller. Not annotated:
+ * a stereotype would let TransportApplication's scan add it to the contexts of other tests.
+ */
 internal class OwnAuditWriterConfig {
     @Bean
     @Primary
@@ -78,7 +80,8 @@ class AdministrationAuditEntryDbTest {
             val header = TestPrincipals.register(tenant)
             if (keys.isNotEmpty()) {
                 val since = Clock.systemUTC().instant().minusSeconds(60)
-                val record = AuthorityRecord.GrantRecord("tenant-wide", keys.map { Grant(it, ScopeLevel.TENANT, "x", since) })
+                val grants = keys.map { Grant(it, ScopeLevel.TENANT, "x", since) }
+                val record = AuthorityRecord.GrantRecord("tenant-wide", grants)
                 authority.accept(AuthorityChanged(TenantId(tenant), TestPrincipals.actorOf(header), ++sequence, record))
             }
             actor = TestPrincipals.actorOf(header)
@@ -142,7 +145,7 @@ class AdministrationAuditEntryDbTest {
     ): Answer {
         val request =
             HttpRequest
-                .newBuilder(URI.create("http://localhost:$port/internal/v1/transport/adapters/$adapter/credential-rotations"))
+                .newBuilder(URI.create("http://localhost:$port$ADAPTERS/$adapter/credential-rotations"))
                 .header("Content-Type", "application/json")
                 .header("Idempotency-Key", key)
                 .header(WorkloadToken.HEADER_NAME, AUDIT_BFF_TOKEN)
@@ -195,8 +198,9 @@ class AdministrationAuditEntryDbTest {
     ): Int =
         TransportDb.superuser().use { connection ->
             connection
-                .prepareStatement("select count(*) from transport.idempotency_key where tenant_id = ? and idempotency_key = ?")
-                .use { statement ->
+                .prepareStatement(
+                    "select count(*) from transport.idempotency_key where tenant_id = ? and idempotency_key = ?",
+                ).use { statement ->
                     statement.setObject(1, tenant)
                     statement.setObject(2, UUID.fromString(key))
                     statement.executeQuery().use { rows ->
@@ -243,13 +247,15 @@ class AdministrationAuditEntryDbTest {
         entries(tenant).size shouldBe 1
         // the window ends (set in the past, as superuser): the next rotation records the stored state as prior state
         TransportDb.superuser().use { c ->
-            c.prepareStatement(
-                "update transport.ap_credential_state set overlap_end = '2020-01-02T03:04:05Z' where tenant_id = ? and adapter_id = ?",
-            ).use {
-                it.setObject(1, tenant)
-                it.setString(2, primary)
-                it.executeUpdate() shouldBe 1
-            }
+            c
+                .prepareStatement(
+                    "update transport.ap_credential_state set overlap_end = '2020-01-02T03:04:05Z' " +
+                        "where tenant_id = ? and adapter_id = ?",
+                ).use {
+                    it.setObject(1, tenant)
+                    it.setString(2, primary)
+                    it.executeUpdate() shouldBe 1
+                }
         }
         r.rotate(primary, "vault/cred-c3", user).status shouldBe 200
         val rows = entries(tenant)
@@ -317,10 +323,14 @@ class AdministrationAuditEntryDbTest {
             c.createStatement().use {
                 it.execute(
                     "create function transport.$fault() returns trigger language plpgsql as " +
-                        "\$\$ begin if new.type = '$AUDIT_EVENT_TYPE' then raise exception 'audit insert refused'; end if; " +
+                        "\$\$ begin if new.type = '$AUDIT_EVENT_TYPE' then " +
+                        "raise exception 'audit insert refused'; end if; " +
                         "return new; end \$\$",
                 )
-                it.execute("create trigger $fault before insert on transport.outbox for each row execute function transport.$fault()")
+                it.execute(
+                    "create trigger $fault before insert on transport.outbox " +
+                        "for each row execute function transport.$fault()",
+                )
             }
         }
         try {
@@ -359,5 +369,6 @@ class AdministrationAuditEntryDbTest {
 
     private companion object {
         const val UNIQUE = 12
+        const val ADAPTERS = "/internal/v1/transport/adapters"
     }
 }
