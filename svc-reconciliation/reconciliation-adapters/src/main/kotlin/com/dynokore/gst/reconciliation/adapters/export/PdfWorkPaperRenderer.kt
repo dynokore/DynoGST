@@ -390,9 +390,12 @@ class PdfWorkPaperRenderer : WorkPaperRenderer {
             when (block) {
                 is Block.Summary -> {
                     block.lines.forEach { (label, value) ->
-                        ensure(LINE_TABLE)
-                        text(MARGIN, "$label: $value", TABLE_SIZE)
-                        y -= LINE_TABLE
+                        // a line wider than the page less both margins wraps; each wrapped line checks the page space
+                        wrap("$label: $value", PAGE_WIDTH - 2 * MARGIN).forEach { line ->
+                            ensure(LINE_TABLE)
+                            text(MARGIN, line, TABLE_SIZE)
+                            y -= LINE_TABLE
+                        }
                     }
                     y -= LINE_TABLE
                 }
@@ -534,6 +537,7 @@ class PdfWorkPaperRenderer : WorkPaperRenderer {
 
         private companion object {
             const val MARGIN = 36f
+            val PAGE_WIDTH = PDRectangle.A4.height // A4 landscape width
             const val BOTTOM = 36f
             const val TABLE_SIZE = 7f
             const val TITLE_SIZE = 9f

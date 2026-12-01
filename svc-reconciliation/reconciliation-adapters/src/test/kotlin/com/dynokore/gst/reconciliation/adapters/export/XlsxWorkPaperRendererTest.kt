@@ -11,12 +11,14 @@ import com.dynokore.gst.reconciliation.application.workpaper.export.ExportRows
 import com.dynokore.gst.reconciliation.application.workpaper.export.ExportUnmappedLine
 import com.dynokore.gst.reconciliation.application.workpaper.export.WorkPaperExport
 import org.apache.poi.ss.usermodel.CellType
+import org.apache.poi.ss.usermodel.PageMargin
 import org.apache.poi.ss.usermodel.Sheet
 import org.apache.poi.util.DefaultTempFileCreationStrategy
 import org.apache.poi.util.TempFile
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
@@ -253,6 +255,168 @@ class XlsxWorkPaperRendererTest {
             assertEquals(true, dir.listDirectoryEntries().size <= 1)
         } finally {
             TempFile.setTempFileCreationStrategy(DefaultTempFileCreationStrategy())
+        }
+    }
+
+    private val sheetNames = listOf("Summary", "Boxes", "Items", "RelaxedControls", "UnmappedLines")
+
+    @Test
+    fun `INV-AC-2004 each sheet stores the A4 landscape fit-to-width print setup`() {
+        read(renderer.render(fixture(), ExportFormat.SPREADSHEET).bytes).use { wb ->
+            sheetNames.forEach { name ->
+                val sheet = wb.getSheet(name)
+                assertEquals(true, sheet.fitToPage, name)
+                assertEquals(9.toShort(), sheet.printSetup.paperSize, name)
+                assertEquals(true, sheet.printSetup.landscape, name)
+                assertEquals(1.toShort(), sheet.printSetup.fitWidth, name)
+                assertEquals(0.toShort(), sheet.printSetup.fitHeight, name)
+                assertEquals(0.5, sheet.getMargin(PageMargin.LEFT), name)
+                assertEquals(0.5, sheet.getMargin(PageMargin.RIGHT), name)
+                val repeated = sheet.repeatingRows
+                if (name == "Summary") {
+                    assertEquals(null, repeated, name)
+                } else {
+                    assertEquals(0, repeated.firstRow, name)
+                    assertEquals(0, repeated.lastRow, name)
+                }
+                val widths = (0 until sheet.getRow(0).lastCellNum).map { sheet.getColumnWidth(it) / 256.0 }
+                widths.forEach { assertTrue(it >= 5.0, "$name $it") }
+                assertTrue(widths.sum() <= 140.0, "$name ${widths.sum()}")
+                val defaultFont = wb.getFontAt(0)
+                assertEquals("Calibri", defaultFont.fontName)
+                assertEquals(1, wb.numberOfFonts)
+                val styles = sheet.flatMap { row -> row.map { it.cellStyle.index } }.toSet()
+                assertEquals(1, styles.size, name)
+                sheet.forEach { row -> row.forEach { assertEquals(true, it.cellStyle.wrapText) } }
+            }
+        }
+    }
+
+    /** The line count rule of the task text, written out in the test with the literal unit values. */
+    private fun units(cp: Int): Int =
+        when {
+            cp in 0x0B80..0x0BFF -> 3
+            cp in 0x20..0x7E && cp !in 'A'.code..'Z'.code && cp !in listOf('m', 'w', '@', '%', '&').map { it.code } -> 1
+            else -> 2
+        }
+
+    private fun lineCount(
+        text: String,
+        width: Double,
+    ): Int {
+        val capacity = Math.floor((width - 1) * 9 / 10).toInt()
+        return text.split("\n").sumOf { part ->
+            var lines = 1
+            var left = capacity
+            val tokens = mutableListOf<List<Int>>()
+            val current = mutableListOf<Int>()
+            part.codePoints().forEach {
+                current += it
+                if (it == 0x20) {
+                    tokens += current.toList()
+                    current.clear()
+                }
+            }
+            if (current.isNotEmpty()) tokens += current.toList()
+            tokens.forEach { token ->
+                val u = token.sumOf { units(it) }
+                if (u <= left) {
+                    left -= u
+                } else {
+                    lines++
+                    left = capacity
+                    if (u <= capacity) {
+                        left -= u
+                    } else {
+                        token.forEach { cp ->
+                            if (units(cp) > left) {
+                                lines++
+                                left = capacity
+                            }
+                            left -= units(cp)
+                        }
+                    }
+                }
+            }
+            lines
+        }
+    }
+
+    private fun assertHeights(sheet: Sheet) {
+        val widths = (0 until sheet.getRow(0).lastCellNum).map { sheet.getColumnWidth(it) / 256.0 }
+        sheet.forEach { row ->
+            val need = row.maxOf { lineCount(it.stringCellValue, widths[it.columnIndex]) }
+            assertTrue(
+                row.heightInPoints >= 18f * need,
+                "${sheet.sheetName} row ${row.rowNum}: ${row.heightInPoints} < $need lines",
+            )
+            assertTrue(row.heightInPoints <= 409f, "${sheet.sheetName} row ${row.rowNum}: ${row.heightInPoints}")
+        }
+    }
+
+    /** The pieces joined in row order, the U+000A restored where a cut fell on one (checked against [original]). */
+    private fun restore(
+        pieces: List<String>,
+        original: String,
+    ): String {
+        val out = StringBuilder()
+        pieces.forEachIndexed { i, piece ->
+            if (i > 0 && !original.startsWith(piece, out.length) &&
+                original.startsWith("\n$piece", out.length)
+            ) {
+                out.append('\n')
+            }
+            out.append(piece)
+        }
+        return out.toString()
+    }
+
+    @Test
+    fun `INV-AC-2004 every row is tall enough for its tallest cell and holds all 60 supporting documents`() {
+        val docs = (1..60).map { "SUPPORTING-DOCUMENT-REFERENCE-$it" }
+        val export =
+            fixture().copy(
+                boxes = fixture().boxes + ExportBox("7", "1.00", "1.00", "0.00", emptyList(), docs, emptyList()),
+            )
+        read(renderer.render(export, ExportFormat.SPREADSHEET).bytes).use { wb ->
+            sheetNames.forEach { assertHeights(wb.getSheet(it)) }
+            val sheet = wb.getSheet("Boxes")
+            val box7 = (1..sheet.lastRowNum).first { sheet.getRow(it).getCell(0).stringCellValue == "7" }
+            val pieces = (box7..sheet.lastRowNum).map { sheet.getRow(it).getCell(5).stringCellValue }
+            assertEquals(docs.joinToString("\n"), restore(pieces, docs.joinToString("\n")))
+        }
+    }
+
+    @Test
+    fun `INV-AC-2004 long descriptions in Chinese, Tamil and Latin W take rows of at least the literal line count`() {
+        val texts = listOf("\u4E2D".repeat(400), "\u0BA3".repeat(400), "W".repeat(400))
+        val per = listOf(2, 3, 2)
+        val export = fixture().copy(relaxedControls = texts.mapIndexed { i, t -> ExportRelaxedControl("RC-$i", t) })
+        read(renderer.render(export, ExportFormat.SPREADSHEET).bytes).use { wb ->
+            val sheet = wb.getSheet("RelaxedControls")
+            val width = sheet.getColumnWidth(1) / 256.0
+            val capacity = Math.floor((width - 1) * 9 / 10).toInt()
+            texts.forEachIndexed { i, text ->
+                val first = (1..sheet.lastRowNum).first { sheet.getRow(it).getCell(0).stringCellValue == "RC-$i" }
+                val record = (
+                    first until
+                        first + 1 +
+                        (first + 1..sheet.lastRowNum)
+                            .takeWhile {
+                                sheet
+                                    .getRow(
+                                        it,
+                                    ).getCell(0)
+                                    .stringCellValue
+                                    .isEmpty()
+                            }.size
+                )
+                val perLine = capacity / per[i]
+                val minLines = (400 + perLine - 1) / perLine
+                assertTrue(record.sumOf { sheet.getRow(it).heightInPoints.toDouble() } >= 18.0 * minLines, "record $i")
+                record.forEach { assertTrue(sheet.getRow(it).heightInPoints <= 409f) }
+                assertEquals(text, restore(record.map { sheet.getRow(it).getCell(1).stringCellValue }, text))
+            }
         }
     }
 }

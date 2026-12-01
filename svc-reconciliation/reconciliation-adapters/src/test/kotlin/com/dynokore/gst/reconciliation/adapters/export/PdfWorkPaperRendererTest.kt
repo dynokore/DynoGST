@@ -643,3 +643,137 @@ class PdfWorkPaperRendererTest {
         assertTrue(pages(render(big()).bytes).size > 1)
     }
 }
+
+class PdfWorkPaperRendererPrintTest {
+    private val renderer = PdfWorkPaperRenderer()
+
+    private fun render(export: WorkPaperExport) = renderer.render(export, ExportFormat.PDF)
+
+    private class Glyph(
+        val page: Int,
+        val left: Float,
+        val right: Float,
+        val baseline: Float,
+        val size: Float,
+    )
+
+    private fun glyphs(bytes: ByteArray): Pair<List<Glyph>, Pair<Float, Float>> {
+        val out = mutableListOf<Glyph>()
+        var size = 0f to 0f
+        Loader.loadPDF(bytes).use { doc ->
+            size = doc.getPage(0).mediaBox.width to doc.getPage(0).mediaBox.height
+            val stripper =
+                object : PDFTextStripper() {
+                    override fun writeString(
+                        text: String,
+                        textPositions: MutableList<TextPosition>,
+                    ) {
+                        textPositions.forEach {
+                            out +=
+                                Glyph(
+                                    currentPageNo,
+                                    it.xDirAdj,
+                                    it.xDirAdj + it.widthDirAdj,
+                                    it.yDirAdj,
+                                    it.fontSizeInPt,
+                                )
+                        }
+                    }
+                }
+            stripper.setSuppressDuplicateOverlappingText(false)
+            stripper.getText(doc)
+        }
+        return out to size
+    }
+
+    private fun assertInsideMargins(
+        glyphs: List<Glyph>,
+        size: Pair<Float, Float>,
+    ) {
+        assertTrue(glyphs.isNotEmpty())
+        glyphs.forEach {
+            assertTrue(it.left >= 36f - 0.5f, "left ${it.left} page ${it.page}")
+            assertTrue(it.right <= size.first - 36f + 0.5f, "right ${it.right} page ${it.page}")
+            assertTrue(it.baseline >= 35f - 0.5f, "baseline ${it.baseline} page ${it.page}")
+            assertTrue(it.baseline <= size.second - 35f + 0.5f, "baseline ${it.baseline} page ${it.page}")
+            assertTrue(it.size >= 7f - 0.01f, "size ${it.size}")
+        }
+    }
+
+    private fun assertNoOverlap(glyphs: List<Glyph>) {
+        glyphs.groupBy { it.page }.forEach { (page, onPage) ->
+            val sorted = onPage.sortedBy { it.baseline }
+            val cluster = mutableListOf<Glyph>()
+
+            fun check() {
+                var maxRight = Float.NEGATIVE_INFINITY
+                cluster.sortedBy { it.left }.forEach {
+                    assertTrue(it.left >= maxRight - 0.5f, "overlap on page $page at ${it.left} < $maxRight")
+                    maxRight = maxOf(maxRight, it.right)
+                }
+            }
+            sorted.forEach {
+                if (cluster.isNotEmpty() && it.baseline - cluster.last().baseline > 0.5f) {
+                    check()
+                    cluster.clear()
+                }
+                cluster += it
+            }
+            check()
+        }
+    }
+
+    private fun printExport(attester: String): WorkPaperExport {
+        val boxes =
+            (1..12).map { n ->
+                ExportBox(
+                    "B$n",
+                    "$n.00",
+                    "$n.50",
+                    "0.50",
+                    listOf(WorkPaperVarianceShare("MATERIAL", "0.50")),
+                    listOf("SUPDOC-$n-A", "SUPDOC-$n-B", "SUPDOC-$n-C"),
+                    listOf(ExportReconcilingItem("SUPDOC-$n-A", 1, n, "0.50", listOf("EVREF-$n"))),
+                )
+            }
+        return fixture().copy(boxes = boxes, attestation = ExportAttestation(attester, "2026-11-02T00:00:00Z"))
+    }
+
+    private fun assertPrintContent(
+        bytes: ByteArray,
+        attester: String,
+    ) {
+        val text = pages(bytes).joinToString("")
+        listOf("Boxes", "Items", "Relaxedcontrols", "Unmappedlines", "2026-11-02T00:00:00Z", attester).forEach {
+            assertTrue(text.contains(it), "missing $it")
+        }
+        (1..12).forEach { n -> listOf("A", "B", "C").forEach { assertTrue(text.contains("SUPDOC-$n-$it")) } }
+    }
+
+    @Test
+    fun `INV-AC-2004 every glyph stays inside the margins at 7 pt or more and none overlaps another`() {
+        val attester = "Zq9".repeat(100)
+        val bytes = render(printExport(attester)).bytes
+        val (glyphs, size) = glyphs(bytes)
+        assertInsideMargins(glyphs, size)
+        assertNoOverlap(glyphs)
+    }
+
+    @Test
+    fun `INV-AC-2004 the sections, document references, attester id and attestation time are all present`() {
+        val attester = "Zq9".repeat(100)
+        assertPrintContent(render(printExport(attester)).bytes, attester)
+    }
+
+    @Test
+    fun `INV-AC-2004 an attester id needing more lines than a page holds continues on the next page and is whole`() {
+        val attester = "Zq9".repeat(6667).take(20000)
+        val bytes = render(printExport(attester)).bytes
+        val (glyphs, size) = glyphs(bytes)
+        assertInsideMargins(glyphs, size)
+        assertNoOverlap(glyphs)
+        val perPage = pages(bytes)
+        assertTrue(perPage.count { it.contains("Zq9Zq9Zq9") } >= 2, "id on fewer than two pages")
+        assertPrintContent(bytes, attester)
+    }
+}
