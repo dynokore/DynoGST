@@ -67,6 +67,10 @@ inv:
     many-versions-from: 3 # INV-REQ-1070 behaviour 1: documents with three or more versions; per-company default, overridden by configuration
     high-at-or-above: { numerator: 1, denominator: 10 } # resubmission rate from which the signal reads HIGH; per-company default, overridden by configuration
     trend-periods: 6 # periods in the resubmission trend (the contract allows at most 24); per-company default, overridden by configuration
+  exception-ageing:
+    # The age bands of the exception ageing read (INV-REQ-980): the last day (Singapore calendar days) of the first and of the second band; no default in code.
+    first-band-last-day: 7 # 0-7d
+    second-band-last-day: 30 # 8-30d; older is 31d+
   compliance-evaluation:
     # The daily compliance evaluation (INV-REQ-1069, INV-Q-12767 A, INV-Q-16757 A): a six-field cron, evaluated in UTC; no default in code.
     cron: "0 0 2 * * *"

@@ -2,13 +2,18 @@ package com.dynokore.gst.submission.adapters
 
 import com.dynokore.gst.catalogue.DeploymentForm
 import com.dynokore.gst.catalogue.OperationRoles
+import com.dynokore.gst.submission.adapters.catalogue.GstErrorCodeOwners
 import com.dynokore.gst.submission.adapters.http.ComplianceRefusal
 import com.dynokore.gst.submission.adapters.http.ComplianceRefusalAdvice
 import com.dynokore.gst.submission.adapters.http.OperationalReportsController
+import com.dynokore.gst.submission.adapters.persistence.ExceptionAgeingBands
+import com.dynokore.gst.submission.adapters.persistence.JooqExceptionAgeing
 import com.dynokore.gst.submission.adapters.persistence.JooqPackActivationHistory
 import com.dynokore.gst.submission.adapters.persistence.JooqPackActivations
+import com.dynokore.gst.submission.application.compliance.ExceptionAgeingQuery
 import com.dynokore.gst.submission.application.compliance.PackActivation
 import com.dynokore.gst.submission.application.compliance.PackActivationHistoryQuery
+import com.dynokore.gst.submission.contract.model.ExceptionAgeingPage
 import com.dynokore.gst.submission.contract.model.PackActivationHistoryPage
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
@@ -109,7 +114,14 @@ class OperationalReportsControllerTest {
     }
 
     private fun reports(replica: AuthorityReplica) =
-        OperationalReportsController(PackActivationHistoryQuery(replica, JooqPackActivationHistory(dsl, runner)))
+        OperationalReportsController(
+            PackActivationHistoryQuery(replica, JooqPackActivationHistory(dsl, runner)),
+            ExceptionAgeingQuery(
+                replica,
+                JooqExceptionAgeing(dsl, runner, clock, ExceptionAgeingBands(7, 30)),
+                GstErrorCodeOwners(),
+            ),
+        )
 
     private fun user(covered: Set<String> = entities) =
         EndUserPrincipal(USER, tenantA, covered.map { EntityRef(it) }.toSet(), true)
@@ -319,6 +331,64 @@ class OperationalReportsControllerTest {
         history(limit = 500).items.size shouldBe 4
     }
 
+    private fun ageing(
+        entityRef: String? = null,
+        periodRef: String? = null,
+        limit: Int = 100,
+        cursor: String? = null,
+        by: Access = Access(reports(replica(holderOf(AGEING_KEY)))),
+    ): ExceptionAgeingPage = inCall { by.controller.exceptionAgeing(by.caller, entityRef, periodRef, limit, cursor) }
+
+    private fun raise(
+        doc: String,
+        code: String,
+        entity: String = "e01",
+        tenant: TenantId = tenantA,
+    ) = asTenant(tenant) {
+        dsl.execute(
+            "insert into submission.raised_code (tenant_id, doc_uuid, version, entity_ref, period_ref, code, " +
+                "raised_at) values (?, ?, 1, ?, '2026-Q1', ?, ?::timestamptz)",
+            tenant.value,
+            "$doc-${tenant.value}",
+            entity,
+            code,
+            daysAgo(2).atOffset(ZoneOffset.UTC),
+        )
+    }
+
+    @Test
+    fun `INV-AC-29878 the delegate serves the open groups with the owner or Unassigned and three bands`() {
+        raise("d1", "SUB-099")
+        raise("d2", "SUB-099")
+        raise("d3", "SUB-099", tenant = tenantB)
+        val page = ageing()
+        page.nextCursor shouldBe null
+        val entry = page.items.single()
+        listOf(entry.code, entry.owner, entry.entityRef, entry.periodRef, "${entry.openCount}") shouldContainExactly
+            listOf("SUB-099", "Unassigned", "e01", "2026-Q1", "2")
+        entry.oldestRaisedAt.toInstant() shouldBe daysAgo(2)
+        entry.ageBuckets.map { it.label to it.count } shouldContainExactly
+            listOf("0-7d" to 2, "8-30d" to 0, "31d+" to 0)
+        GstErrorCodeOwners().ownerOf("NO-SUCH-CODE") shouldBe "Unassigned"
+    }
+
+    @Test
+    fun `INV-AC-29878 the delegate refuses 403 without permission, 404 outside scope and 400 for a bad request`() {
+        raise("d1", "SUB-099")
+        refusal { ageing(by = Access(reports(replica(null)))) } shouldBe FORBIDDEN
+        val narrow = Access(reports(replica(holderOf(AGEING_KEY))), user(covered = setOf("e02")))
+        refusal { ageing(entityRef = "e01", by = narrow) } shouldBe NOT_FOUND
+        listOf<() -> Unit>(
+            { ageing(entityRef = "") },
+            { ageing(entityRef = "e".repeat(41)) },
+            { ageing(periodRef = " ") },
+            { ageing(periodRef = "p".repeat(21)) },
+            { ageing(limit = 0) },
+            { ageing(limit = 501) },
+            { ageing(cursor = "not-a-cursor") },
+        ).forEach { call -> refusal(call) shouldBe BAD_REQUEST }
+    }
+
     private fun encoded(vararg parts: String): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(parts.joinToString("\u0000").toByteArray())
 
@@ -331,6 +401,7 @@ class OperationalReportsControllerTest {
 
         // the catalogue key of the read, written here to pin what the use case asks the replica
         const val HISTORY_KEY = "pack-activation-history.view"
+        const val AGEING_KEY = "exception-ageing.view"
         const val OTHER_KEY = "submission.view-status"
         val BAD_REQUEST = 400 to "SRT-001"
         val FORBIDDEN = 403 to "SRT-004"

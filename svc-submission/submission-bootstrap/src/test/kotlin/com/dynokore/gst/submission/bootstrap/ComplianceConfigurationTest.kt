@@ -1,6 +1,9 @@
 package com.dynokore.gst.submission.bootstrap
 
 import com.dynokore.gst.submission.adapters.http.OperationalReportsController
+import com.dynokore.gst.submission.application.compliance.ErrorCodeOwners
+import com.dynokore.gst.submission.application.compliance.ExceptionAgeingQuery
+import com.dynokore.gst.submission.application.compliance.ExceptionAgeingSource
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.serviceruntime.replica.OperationRoleMap
 import com.dynokore.platform.tenancykernel.TransactionRunner
@@ -28,7 +31,7 @@ class ComplianceConfigurationTest {
             "trend-periods" to "inv.compliance-metrics.trend-periods",
         )
 
-    private fun shipped(): Map<String, Any> {
+    private fun shipped(prefix: String = this.prefix): Map<String, Any> {
         val source = YamlPropertySourceLoader().load("application", ClassPathResource("application.yaml")).single()
         val names = (source as org.springframework.core.env.EnumerablePropertySource<*>).propertyNames
         return names.filter { it.startsWith("$prefix.") }.associateWith { source.getProperty(it)!! }
@@ -83,11 +86,56 @@ class ComplianceConfigurationTest {
             .withBean(AuthorityReplica::class.java, {
                 AuthorityReplica(Clock.systemUTC(), OperationRoleMap { emptyMap() })
             })
-            .withPropertyValues(*shipped().map { (key, value) -> "$key=$value" }.toTypedArray())
-            .withUserConfiguration(ComplianceConfiguration::class.java)
+            .withBean(Clock::class.java, { Clock.systemUTC() })
+            .withPropertyValues(
+                *(shipped() + shipped("inv.exception-ageing")).map { (key, value) -> "$key=$value" }.toTypedArray(),
+            ).withUserConfiguration(ComplianceConfiguration::class.java)
             .run { context ->
                 context.startupFailure shouldBe null
                 context.getBeansOfType(OperationalReportsController::class.java).size shouldBe 1
             }
+    }
+
+    @Test
+    fun `INV-AC-29878 the context holds the three ageing beans and the bands are required configuration`() {
+        val ageing = shipped("inv.exception-ageing")
+        ageing shouldBe
+            mapOf(
+                "inv.exception-ageing.first-band-last-day" to 7,
+                "inv.exception-ageing.second-band-last-day" to 30,
+            )
+        val runner =
+            object : TransactionRunner {
+                override fun <T> inTransaction(block: () -> T): T = block()
+            }
+
+        fun context() =
+            ApplicationContextRunner()
+                .withBean(DSLContext::class.java, { DSL.using(SQLDialect.POSTGRES) })
+                .withBean(TransactionRunner::class.java, { runner })
+                .withBean(Clock::class.java, { Clock.systemUTC() })
+                .withBean(AuthorityReplica::class.java, {
+                    AuthorityReplica(Clock.systemUTC(), OperationRoleMap { emptyMap() })
+                })
+                .withUserConfiguration(ComplianceConfiguration::class.java)
+        val metrics = shipped().map { (key, value) -> "$key=$value" }
+        context().withPropertyValues(*(metrics + ageing.map { (k, v) -> "$k=$v" }).toTypedArray()).run {
+            it.startupFailure shouldBe null
+            it.getBeansOfType(ExceptionAgeingSource::class.java).size shouldBe 1
+            it.getBeansOfType(ErrorCodeOwners::class.java).size shouldBe 1
+            it.getBeansOfType(ExceptionAgeingQuery::class.java).size shouldBe 1
+        }
+        listOf(
+            ageing.filterKeys { !it.endsWith("first-band-last-day") },
+            ageing.filterKeys { !it.endsWith("second-band-last-day") },
+            ageing + ("inv.exception-ageing.first-band-last-day" to 0),
+            ageing + ("inv.exception-ageing.second-band-last-day" to 7),
+            ageing + ("inv.exception-ageing.second-band-last-day" to 6),
+            emptyMap(),
+        ).forEach { variant ->
+            context().withPropertyValues(*(metrics + variant.map { (k, v) -> "$k=$v" }).toTypedArray()).run {
+                (it.startupFailure != null) shouldBe true
+            }
+        }
     }
 }
