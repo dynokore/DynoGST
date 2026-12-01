@@ -90,6 +90,7 @@ Service inputs:
 | rulepack-kernel | `PackVerifier`, `PackContentValidator`, `PackRegistry` | `BouncyCastlePackVerifier`, `JacksonPackContentValidator`, `InMemoryPackRegistry` | nothing |
 | service-runtime | `SecretStore` (§12.1) | `MountedFileSecretStore` | nothing |
 | service-runtime | `TelemetryExport` (§12.1) | `ConfiguredTelemetryExport` | `gst.bindings.telemetry-export`, `gst.bindings.telemetry-export-otlp-endpoint`; no other `TelemetryExport` |
+| service-runtime | `IdentityProvider` (§12.1, INV-REQ-882) | `ConfiguredIdentityProvider`, with the default `EndUserPrincipalResolver` over it (see "Identity provider from the installation settings") | `gst.bindings.identity-provider-issuer-uri`, optional `gst.bindings.identity-provider-jwk-set-uri`, `service-runtime.end-user-identity.audience`, an `AuthorityReplica`; no other `IdentityProvider` |
 | service-runtime | `OperationRunner` | `TransactionalOperationRunner` | (a `TransactionRunner` with its `CurrentConnection`, an `AuditWriter`) |
 | service-runtime | `ConnectionStatusReporter`, the only `ConnectionStatusChanged` publisher (INV-REQ-836 b4) | `OutboxConnectionStatusReporter` | (an `OutboxWriter`) |
 | service-runtime | `EvidenceArtefactRecorder` | `OutboxEvidenceArtefactRecorder` | (an `OutboxWriter`) |
@@ -99,9 +100,39 @@ Service inputs:
 
 Left for the service, with no platform-libs implementation: the §12.1 `PackSource` (rules-svc, INV-ADR-2773,
 INV-REQ-1079), the base `LicenceCheck` (tenancy-svc, INV-REQ-1076), `MessageDelivery` (INV-REQ-817: one implementation per channel, EMAIL and SMS; the SMS channel carries passcodes only, INV-REQ-2762),
-`IdentityProvider` (INV-REQ-882); `JobCommandAuthorizer`, `DeadlineSource`
+`JobCommandAuthorizer`, `DeadlineSource`
 and `EndUserPrincipalResolver`; and the per-edge or per-adapter `ResilientExecutor`, `VersionedAdapterRouter` and
 `SigningKey`. No other L1 module depends on service-runtime (`CompositionRootDirectionTest`).
+
+## Identity provider from the installation settings (INV-REQ-882; INV-AC-30047)
+
+A service with no `IdentityProvider` bean of its own gets the library's binding from two installation settings. Neither
+has a default.
+
+| Setting | Environment name | Rule |
+| --- | --- | --- |
+| `gst.bindings.identity-provider-issuer-uri` | `GST_BINDINGS_IDENTITYPROVIDERISSUERURI` | an absolute `https` URI with a host, no query and no fragment; a token's `iss` must equal it exactly |
+| `gst.bindings.identity-provider-jwk-set-uri` | `GST_BINDINGS_IDENTITYPROVIDERJWKSETURI` | optional: an absolute `https` URI with a host; refused without the issuer setting. Absent: the `jwks_uri` of the issuer's OIDC discovery document |
+
+The scheme is compared without case. There is no loopback exception, and no property or profile allows another scheme.
+Either setting being present, with any value, selects the binding, so a wrong or blank value stops the start with a
+message that names the setting. `gst.bindings.identity-provider` selects nothing. With neither setting the library
+provides no `IdentityProvider`. A discovered `jwks_uri` that is not an `https` URI with a host is never requested: no
+token resolves, and each is answered as an unavailable issuer. The service also needs
+`service-runtime.end-user-identity.audience`; without it the start fails.
+
+**The `issuer` of a discovery document.** With the issuer setting alone, the `issuer` member of the discovery document
+must be a string equal to the setting, by exact string equality: no trimming, no case folding and no trailing-slash
+folding (OpenID Connect Discovery 1.0 section 4.3; RFC 8414 section 3.3). A document with another, a missing or a
+non-string `issuer` is refused before its `jwks_uri` is checked or requested. So a provider whose published `issuer`
+differs from the setting in any character resolves no token until the setting is corrected. With the key set setting
+present there is no discovery, and this check does not apply.
+
+**Back-off.** `ConfiguredIdentityProviderAutoConfiguration`, an auto-configuration, is evaluated after all user
+configuration. An `IdentityProvider` bean of the service wins wherever it is declared, a bean method of the
+application class included, and the library then does not read the settings' values. An `EndUserPrincipalResolver` of
+the service wins too. The rules above apply to the library binding only. The binding needs auto-configuration
+(`@SpringBootApplication`); importing ServiceRuntimeConfiguration alone does not create it.
 
 ## Outbound workload tokens (INV-T-30020; INV-REQ-1202, INV-AC-30019)
 

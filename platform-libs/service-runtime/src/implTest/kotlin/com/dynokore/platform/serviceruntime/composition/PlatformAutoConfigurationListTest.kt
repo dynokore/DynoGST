@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.composition
 
+import com.dynokore.platform.serviceruntime.binding.ConfiguredIdentityProviderAutoConfiguration
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -18,7 +19,8 @@ class PlatformAutoConfigurationListTest {
             .load(AutoConfiguration::class.java, Composition::class.java.classLoader)
             .filter { it.startsWith("com.dynokore.platform.") }
 
-    private val listed: List<String> = platform().map { it.name }
+    private val listed: List<String> =
+        platform().map { it.name } + ConfiguredIdentityProviderAutoConfiguration::class.java.name
 
     @Test
     fun `every platform class AutoConfiguration-imports names has a class literal in the list`() {

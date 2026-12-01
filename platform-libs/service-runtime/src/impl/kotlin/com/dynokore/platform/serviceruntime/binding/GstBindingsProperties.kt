@@ -43,6 +43,11 @@ data class GstProperties(
  * @property telemetryExport `bundled-otel` or `managed-observability` (both select [ConfiguredTelemetryExport]); null
  *   means the auto-configuration provides no [TelemetryExport] (INV-T-11067, INV-Q-11058).
  * @property telemetryExportOtlpEndpoint the OTLP endpoint [TelemetryExport.otlpEndpoint] returns, used as given.
+ * @property identityProviderIssuerUri the https issuer of the library's [IdentityProvider]
+ *   ([ConfiguredIdentityProvider], INV-REQ-882). No default: with this and [identityProviderJwkSetUri] absent the
+ *   library provides none.
+ * @property identityProviderJwkSetUri the https key set of that issuer; null means the `jwks_uri` of the issuer's
+ *   discovery document. Refused without [identityProviderIssuerUri].
  */
 data class BindingsProperties(
     val eventBinding: String = "postgres",
@@ -50,6 +55,8 @@ data class BindingsProperties(
     val secretStore: SecretStoreProperties = SecretStoreProperties(),
     val telemetryExport: String? = null,
     val telemetryExportOtlpEndpoint: String? = null,
+    val identityProviderIssuerUri: String? = null,
+    val identityProviderJwkSetUri: String? = null,
 )
 
 /**

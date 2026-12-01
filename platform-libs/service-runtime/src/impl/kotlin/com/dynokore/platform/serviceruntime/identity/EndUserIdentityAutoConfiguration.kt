@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.binding.ConfiguredIdentityProvider
 import com.dynokore.platform.serviceruntime.binding.IdentityProvider
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.serviceruntime.replica.BreakGlassActionReporter
@@ -28,12 +29,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
+import org.springframework.core.convert.converter.Converter
 import org.springframework.core.io.ResourceLoader
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2TokenValidator
 import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtClaimNames
 import org.springframework.security.oauth2.jwt.JwtClaimValidator
 import org.springframework.security.oauth2.jwt.JwtValidators
+import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import java.io.IOException
 import java.net.URI
@@ -48,7 +52,8 @@ data class EndUserIdentityProperties(
 
 /**
  * Wires the default [EndUserPrincipalResolver] (INV-Q-3716) when the service binds an [IdentityProvider] and
- * provides no resolver of its own. The token is verified against the binding's issuer: signature from its JWK
+ * provides no resolver of its own (the library's own binding, INV-REQ-882, is wired by
+ * ConfiguredIdentityProviderAutoConfiguration). The token is verified against the binding's issuer: signature from its JWK
  * set (or the issuer's discovery document) with the last keys obtained kept for an outage ([LastKnownKeySource],
  * INV-Q-3773), issuer, expiry and audience.
  */
@@ -63,13 +68,7 @@ class EndUserIdentityAutoConfiguration {
         properties: EndUserIdentityProperties,
         authority: AuthorityReplica,
         clock: Clock,
-    ): EndUserPrincipalResolver {
-        val issuer = identityProvider.issuer()
-        val remote = issuer.jwkSetUri?.let { remoteKeys(URI(it)) } ?: DiscoveredKeySource(issuer.issuerUri)
-        val decoder = endUserJwtDecoder(LastKnownKeySource(remote))
-        decoder.setJwtValidator(DelegatingOAuth2TokenValidator(endUserTokenValidators(issuer.issuerUri, properties)))
-        return JwtEndUserPrincipalResolver(decoder, authority, clock)
-    }
+    ): EndUserPrincipalResolver = jwtEndUserPrincipalResolver(identityProvider, properties, authority, clock)
 
     /**
      * Verifies the machine access token of every operation `machine-principal-operations.tsv` lists, before the
@@ -243,6 +242,36 @@ class EndUserIdentityAutoConfiguration {
     }
 }
 
+/** The default resolver over the issuer of [identityProvider]. */
+internal fun jwtEndUserPrincipalResolver(
+    identityProvider: IdentityProvider,
+    properties: EndUserIdentityProperties,
+    authority: AuthorityReplica,
+    clock: Clock,
+): EndUserPrincipalResolver {
+    val issuer = identityProvider.issuer()
+    // The library's binding checks the discovery document and its key set address; a service's own is as given.
+    val discovered: (Map<String, Any?>) -> URI =
+        if (identityProvider is ConfiguredIdentityProvider) {
+            identityProvider::discoveredKeySet
+        } else {
+            { URI(JSONObjectUtils.getString(it, "jwks_uri")) }
+        }
+    val remote = issuer.jwkSetUri?.let { remoteKeys(URI(it)) } ?: DiscoveredKeySource(issuer.issuerUri, discovered)
+    val decoder = endUserJwtDecoder(LastKnownKeySource(remote))
+    if (identityProvider is ConfiguredIdentityProvider) decoder.setClaimSetConverter(issuerAsSent())
+    decoder.setJwtValidator(DelegatingOAuth2TokenValidator(endUserTokenValidators(issuer.issuerUri, properties)))
+    return JwtEndUserPrincipalResolver(decoder, authority, clock)
+}
+
+/**
+ * Spring's claim conversion, except that `iss` stays the string the token holds, so it equals the issuer setting
+ * exactly or not at all (OpenID Connect Core 1.0 section 3.1.3.7). The default reads it as a URL, which lower-cases
+ * the scheme.
+ */
+private fun issuerAsSent(): MappedJwtClaimSetConverter =
+    MappedJwtClaimSetConverter.withDefaults(mapOf(JwtClaimNames.ISS to Converter<Any, String?> { it as? String }))
+
 /** A decoder over [keys] (RS256); claims are checked by the Spring validators set on it, not by Nimbus. */
 fun endUserJwtDecoder(keys: JWKSource<SecurityContext>): NimbusJwtDecoder {
     val processor = DefaultJWTProcessor<SecurityContext>()
@@ -260,6 +289,7 @@ private fun remoteKeys(jwkSetUri: URI): JWKSource<SecurityContext> =
  */
 private class DiscoveredKeySource(
     private val issuerUri: String,
+    private val keySetAddress: (Map<String, Any?>) -> URI,
 ) : JWKSource<SecurityContext> {
     @Volatile private var keys: JWKSource<SecurityContext>? = null
 
@@ -272,7 +302,7 @@ private class DiscoveredKeySource(
         try {
             val document = URI(issuerUri.trimEnd('/') + "/.well-known/openid-configuration").toURL()
             val body = DefaultResourceRetriever().retrieveResource(document).content
-            remoteKeys(URI(JSONObjectUtils.getString(JSONObjectUtils.parse(body), "jwks_uri")))
+            remoteKeys(keySetAddress(JSONObjectUtils.parse(body)))
         } catch (unreachable: IOException) {
             throw KeySourceException("issuer discovery failed", unreachable)
         } catch (malformed: ParseException) {

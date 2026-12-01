@@ -23,8 +23,16 @@ import java.nio.file.Path
  *
  * The other bindings are bound in `composition/` (INV-T-2875, INV-Q-3710, INV-Q-3732): outbox-and-queue's
  * `EventBinding` and evidence-store's `ObjectStore` to their selected implementation, adapter-runtime's
- * `SecretStore` adapted to this one; [IdentityProvider], [PackSource], [MessageDelivery]
- * and the base `LicenceCheck` have no platform-libs implementation and are the owning service's.
+ * `SecretStore` adapted to this one; [PackSource], [MessageDelivery] and the base `LicenceCheck` have no
+ * platform-libs implementation and are the owning service's.
+ *
+ * [IdentityProvider] (INV-REQ-882) is bound by [ConfiguredIdentityProviderAutoConfiguration], not here, when
+ * `gst.bindings.identity-provider-issuer-uri` or `gst.bindings.identity-provider-jwk-set-uri` is set: https
+ * addresses only, the key set setting only beside the issuer setting. With the issuer setting alone, a discovery
+ * document whose `issuer` is not a string exactly equal to that setting is refused before its `jwks_uri` is checked
+ * or requested (OpenID Connect Discovery 1.0 section 4.3; RFC 8414 section 3.3). It backs off to an
+ * [IdentityProvider] bean of the service. That back-off must see every bean of the application, which a
+ * configuration that ServiceRuntimeConfiguration imports, as this one, does not.
  */
 @AutoConfiguration
 @EnableConfigurationProperties(GstProperties::class)

@@ -6,6 +6,11 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.3.0] - 2026-12-01
+### Added
+- INV-T-30048 (INV-AC-30047, INV-REQ-882): the library's `IdentityProvider` binding, from `gst.bindings.identity-provider-issuer-uri` and the optional `gst.bindings.identity-provider-jwk-set-uri` (no defaults), with the default `EndUserPrincipalResolver` over it. `https` only, a discovered `jwks_uri` included; a token's `iss` equals the issuer setting exactly, and so does the `issuer` of a discovery document, or the document is refused before its `jwks_uri` is requested. It backs off to an `IdentityProvider` or `EndUserPrincipalResolver` bean of the service. A service with neither setting behaves as before.
+- `ConfiguredIdentityProviderAutoConfiguration` in `AutoConfiguration.imports`, and the two fields of `BindingsProperties`.
+
 ## [15.2.1] - 2026-12-01
 ### Changed
 - Version step only (G-DVS, INV-T-30361, INV-AC-30360): the published bytes change because the dependency `config-resolver` steps to 6.3.0; no code change in this module.
