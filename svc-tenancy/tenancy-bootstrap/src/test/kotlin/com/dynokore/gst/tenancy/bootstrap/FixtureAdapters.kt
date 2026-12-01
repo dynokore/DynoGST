@@ -38,6 +38,7 @@ object FixturePack {
             mapOf("F5" to DueRule(1, true, 0), "F8" to DueRule(3, true, 0)),
             BusinessCalendar(setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), emptySet()),
             null,
+            safetyMargin = java.time.Duration.ofHours(6),
         )
 }
 

@@ -71,6 +71,7 @@ internal open class Vp62TestSupport {
             ),
             BusinessCalendar(setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), emptySet()),
             pinned,
+            safetyMargin = java.time.Duration.ofHours(6),
         )
     }
 

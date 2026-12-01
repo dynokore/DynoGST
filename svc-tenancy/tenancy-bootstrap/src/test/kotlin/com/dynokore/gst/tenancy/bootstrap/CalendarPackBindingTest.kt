@@ -45,6 +45,7 @@ class CalendarPackBindingTest {
          "dueRules":{"F5":{"monthsAfterEnd":1,"endOfMonth":true,"daysAfterEnd":0},
                      "F8":{"monthsAfterEnd":3,"endOfMonth":true,"daysAfterEnd":0}},
          ${pinned?.let { "\"pinnedRule\":\"$it\"," }.orEmpty()}
+         "safetyMargin":{"value":6,"unit":"HOURS"},
          "weekend":["SATURDAY","SUNDAY"],"holidays":[]}
         """.trimIndent()
 

@@ -112,6 +112,7 @@ class PeriodListTest {
     @Test
     fun `INV-AC-16068 the six records show one state each, the filing date of a late period and the extension flag`() {
         run { period, tenant, entity ->
+            period.register(entity, "2026-01-01")
             period.insertRecord(entity, record("2026-04", "2026-04-01", "2026-04-30", "2026-05-31"))
             period.insertRecord(entity, record("2026-05", "2026-05-01", "2026-05-31", "2026-06-30"))
             period.insertRecord(entity, record("2026-06", "2026-06-01", "2026-06-30", "2026-07-31"))

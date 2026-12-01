@@ -27,6 +27,7 @@ class PeriodExtendedPayloadSchemaTest {
     @Test
     fun `the payload validates, and the same payload without irasReference is refused`() {
         runPeriods { period, entity ->
+            period.register(entity, "2026-01-01")
             period.insertRecord(entity, record("2026Q1", "2026-01-01", "2026-03-31", "2026-04-30"))
             period.actAs(entity, "tax.approver")
             assertThat(period.events(PERIOD_EXTENDED)).isEmpty()

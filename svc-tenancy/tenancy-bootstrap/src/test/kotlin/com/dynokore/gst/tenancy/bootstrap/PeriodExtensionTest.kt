@@ -17,6 +17,7 @@ import java.util.UUID
 class PeriodExtensionTest {
     private fun withPeriods(block: (PeriodEnv, EntityResponse) -> Unit) =
         runPeriods { period, entity ->
+            period.register(entity, "2026-01-01")
             period.insertRecord(entity, record("2026Q1", "2026-01-01", "2026-03-31", "2026-04-30"))
             period.insertRecord(entity, record("2026Q2", "2026-04-01", "2026-06-30", "2026-07-31"))
             period.actAs(entity, "tax.approver")
