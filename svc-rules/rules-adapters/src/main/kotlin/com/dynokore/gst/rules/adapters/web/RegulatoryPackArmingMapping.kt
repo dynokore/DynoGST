@@ -9,7 +9,6 @@ import com.dynokore.gst.rules.application.ArmingStore
 import com.dynokore.gst.rules.application.ArmingWrite
 import com.dynokore.gst.rules.contract.model.RegulatoryPack
 import com.dynokore.gst.rules.domain.pack.GraceDays
-import com.dynokore.gst.rules.domain.pack.ReviewPolicy
 import com.dynokore.platform.integrationcanon.schematron.CompilationListener
 import com.dynokore.platform.rulepackkernel.PackType
 import com.dynokore.platform.rulepackkernel.fence.CompileOutcome
@@ -211,7 +210,8 @@ class CompilingArmingStore(
 }
 
 /**
- * The reading of the replica text of VP-39, VP-57 and VP-79 (INV-T-4977, allowlist input validation OWASP ASVS V5.1.3,
+ * The reading of the replica text of VP-57 and VP-79 (INV-T-30381: VP-39 is read from the stored settings; its
+ * option keys stay here) (INV-T-4977, allowlist input validation OWASP ASVS V5.1.3,
  * NIST SP 800-53 SI-10, fail closed). The text is the JSON `value` of the `PolicyChanged` payload: an array of exactly
  * one option object `{"key": <option key>, "value": <integer, typed options only>}`. An absent value (null) is the
  * catalogue default of the row; every other text that is not listed here throws [unavailable] (503 SRT-013), with no
@@ -234,17 +234,6 @@ object ReviewPolicyValues {
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build()
-
-    /** VP-39 at the tenant's scope. */
-    fun reviewPolicy(text: String?): ReviewPolicy =
-        if (text == null) {
-            ReviewPolicy.REVIEW_IN_GRACE_WINDOW
-        } else {
-            when (option(text, mapOf(VP39_REVIEW to false, VP39_NOTICE to false)).first) {
-                VP39_REVIEW -> ReviewPolicy.REVIEW_IN_GRACE_WINDOW
-                else -> ReviewPolicy.NOTICE_ONLY
-            }
-        }
 
     /** VP-57 at the tenant's scope: none stored means the platform maximum applies. */
     fun storedDays(text: String?): GraceDays? {

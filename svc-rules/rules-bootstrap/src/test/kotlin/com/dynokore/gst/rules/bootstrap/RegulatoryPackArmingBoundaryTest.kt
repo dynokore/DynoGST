@@ -481,6 +481,27 @@ open class ArmingHarness(
         ),
     )
 
+    /**
+     * A stored VP-39 row of [who] (scope level TENANT, source OVERRIDE, effective in the past): the latest row wins.
+     * [keys] are the selected option keys in order; [values] is the JSON object of `option_values` or null.
+     */
+    protected fun storeVp39(
+        who: TenantId,
+        keys: List<String>,
+        values: String? = null,
+    ) = exec(
+        "insert into rules.config_setting (id, tenant_id, entity_id, vp_key, scope_level, scope_id, option_keys, " +
+            "option_values, source, effective_from, set_by, reason, recorded_at) " +
+            "values (?::uuid, ?::uuid, null, 'VP-39', 'TENANT', ?, ?::text[], ?::jsonb, 'OVERRIDE', " +
+            "'2020-01-01'::date, 'u-test', 'test', ?::timestamptz)",
+        UUID.randomUUID().toString(),
+        who.toString(),
+        who.toString(),
+        keys.joinToString(",", "{", "}"),
+        values,
+        clock.instant().toString(),
+    )
+
     protected fun setInstallation(
         vp: String,
         value: String,
@@ -544,7 +565,7 @@ class RegulatoryPackArmingBoundaryTest(
             v,
             clock.instant().toString(),
         )
-        setPolicy(notice, "VP-39", """[{"key":"ACTIVATE_WITH_NOTICE"}]""")
+        storeVp39(notice, listOf("ACTIVATE_WITH_NOTICE"))
         grantArmer("u-armer")
         val answer = arm("u-armer", TYPE, v, effective)
         answer.body() shouldContain "ARMED"
@@ -560,7 +581,7 @@ class RegulatoryPackArmingBoundaryTest(
         val v = seedApproved(effective = effective)
         ackAll(TYPE, v)
         delta(tenant, TYPE, v, daysAgo = 30)
-        if (policyValue != null) setPolicy(tenant, "VP-39", """[{"key":"$policyValue"}]""")
+        if (policyValue != null) storeVp39(tenant, listOf(policyValue))
         grantArmer("u-armer")
         arm("u-armer", TYPE, v, effective).statusCode() shouldBe 200
         return reviews(v)
@@ -771,9 +792,9 @@ class RegulatoryPackArmingBoundaryTest(
         val t = TenantId(UUID.randomUUID())
         reader.read(t.toString()) shouldBe saas() // the three absent values: the catalogue defaults
         ReviewPolicyValues.maximumDays(null) shouldBe GraceDays(14)
-        setPolicy(t, "VP-39", """[{"key":"REVIEW_THEN_ACTIVATE"}]""")
+        storeVp39(t, listOf("REVIEW_THEN_ACTIVATE"))
         reader.read(t.toString()) shouldBe saas()
-        setPolicy(t, "VP-39", """[{"key":"ACTIVATE_WITH_NOTICE"}]""")
+        storeVp39(t, listOf("ACTIVATE_WITH_NOTICE"))
         reader.read(t.toString()) shouldBe saas(policy = ReviewPolicy.NOTICE_ONLY)
         setPolicy(t, "VP-57", """[{"key":"PLATFORM_MAXIMUM"}]""")
         reader.read(t.toString()) shouldBe saas(policy = ReviewPolicy.NOTICE_ONLY)
@@ -820,7 +841,6 @@ class RegulatoryPackArmingBoundaryTest(
     fun `INV-AC-1903 every unrecognised replica text is refused by the reader, never defaulted`() {
         rejected.forEach { text ->
             listOf<(String?) -> Any?>(
-                ReviewPolicyValues::reviewPolicy,
                 ReviewPolicyValues::storedDays,
                 ReviewPolicyValues::maximumDays,
             ).forEach { read ->
@@ -828,6 +848,19 @@ class RegulatoryPackArmingBoundaryTest(
             }
         }
     }
+
+    private val storedVp39Forms =
+        listOf(
+            listOf("SHORTER") to null,
+            listOf("review_then_activate") to null,
+            listOf("REVIEW_THEN_ACTIVATED") to null,
+            listOf("ACTIVATE_WITH_NOTICE", "REVIEW_THEN_ACTIVATE") to null,
+            listOf("REVIEW_THEN_ACTIVATE", "ACTIVATE_WITH_NOTICE") to null,
+            listOf("ACTIVATE_WITH_NOTICE", "ACTIVATE_WITH_NOTICE") to null,
+            listOf("REVIEW_THEN_ACTIVATE") to """{"REVIEW_THEN_ACTIVATE":1}""",
+            listOf("ACTIVATE_WITH_NOTICE") to """{"ACTIVATE_WITH_NOTICE":1}""",
+            listOf("ACTIVATE_WITH_NOTICE") to """{"ACTIVATE_WITH_NOTICE":null}""",
+        )
 
     @Test
     fun `INV-AC-1903 an unrecognised replica text answers 503 SRT-013 and every table is equal`() {
@@ -839,22 +872,10 @@ class RegulatoryPackArmingBoundaryTest(
         val before = snapshot()
         try {
             rejected.forEach { text ->
-                listOf("VP-39", "VP-57").forEach { vp ->
-                    setPolicy(tenant, vp, text)
-                    refused(arm("u-armer", TYPE, v, effective), 503, "SRT-013")
-                    snapshot() shouldBe before
-                    setPolicy(
-                        tenant,
-                        vp,
-                        if (vp ==
-                            "VP-39"
-                        ) {
-                            """[{"key":"REVIEW_THEN_ACTIVATE"}]"""
-                        } else {
-                            """[{"key":"PLATFORM_MAXIMUM"}]"""
-                        },
-                    )
-                }
+                setPolicy(tenant, "VP-57", text)
+                refused(arm("u-armer", TYPE, v, effective), 503, "SRT-013")
+                snapshot() shouldBe before
+                setPolicy(tenant, "VP-57", """[{"key":"PLATFORM_MAXIMUM"}]""")
                 setInstallation("VP-79", text)
                 refused(arm("u-armer", TYPE, v, effective), 503, "SRT-013")
                 snapshot() shouldBe before
@@ -863,7 +884,152 @@ class RegulatoryPackArmingBoundaryTest(
         } finally {
             setInstallation("VP-79", """[{"key":"DAYS_14"}]""")
         }
+        storedVp39Forms.forEach { (keys, values) ->
+            storeVp39(tenant, keys, values)
+            val stored = snapshot()
+            refused(arm("u-armer", TYPE, v, effective), 503, "SRT-013")
+            snapshot() shouldBe stored
+        }
+        storeVp39(tenant, listOf("REVIEW_THEN_ACTIVATE"))
         arm("u-armer", TYPE, v, effective).statusCode() shouldBe 200
+    }
+
+    // ---- INV-AC-30380: VP-39 read from the stored settings of each tenant ----
+
+    /** A pack of a unique date, acknowledged by every holder; [who] holds a complete delta, window open. */
+    private fun openDelta(who: List<TenantId>): String {
+        val v = seedApproved(effective = EFFECTIVE)
+        ackAll(TYPE, v)
+        who.forEach { delta(it, TYPE, v, daysAgo = 1) }
+        return v
+    }
+
+    private fun applyReplica(
+        who: TenantId,
+        key: String,
+    ) = setPolicy(who, "VP-39", """[{"key":"$key"}]""")
+
+    /** Review policy: an open window refuses, the acknowledgement is accepted, and the reviewed delta then arms. */
+    private fun expectReview(who: TenantId) {
+        val v = openDelta(listOf(who))
+        refused(arm("u-armer", TYPE, v), 409, "SRT-008")
+        acknowledge("u-ack", TYPE, v, who).statusCode() shouldBe 200
+        arm("u-armer", TYPE, v).statusCode() shouldBe 200
+    }
+
+    /**
+     * Notice only: a reviewed delta still waits for the effective date, and on the effective date an unacknowledged
+     * delta activates and its stored review record says unreviewed.
+     */
+    private fun expectNotice(who: TenantId) {
+        val v = openDelta(listOf(who))
+        acknowledge("u-ack", TYPE, v, who).statusCode() shouldBe 200
+        refused(arm("u-armer", TYPE, v), 409, "SRT-008")
+        val today = LocalDate.now(clock).toString()
+        val onDay = seedApproved(effective = today)
+        ackAll(TYPE, onDay)
+        delta(who, TYPE, onDay, daysAgo = 1)
+        arm("u-armer", TYPE, onDay, today).statusCode() shouldBe 200
+        reviews(onDay) shouldBe "$who:false"
+    }
+
+    @Test
+    fun `INV-AC-30380 the stored VP-39 of each tenant is applied and the replica changes no answer`() {
+        val n = TenantId(UUID.randomUUID())
+        val r = TenantId(UUID.randomUUID())
+        val d = TenantId(UUID.randomUUID())
+        storeVp39(n, listOf("ACTIVATE_WITH_NOTICE"))
+        storeVp39(r, listOf("REVIEW_THEN_ACTIVATE"))
+        grantArmer("u-armer")
+        listOf(n, r, d).forEach { grant("u-ack", roles(DeploymentForm.SAAS, ACK_KEY).single(), it) }
+        reader.read(n.toString()) shouldBe saas(policy = ReviewPolicy.NOTICE_ONLY)
+        reader.read(r.toString()) shouldBe saas()
+        reader.read(d.toString()) shouldBe saas()
+        // the replica holds no VP-39 record: the stored value alone decides
+        expectNotice(n)
+        expectReview(r)
+        expectReview(d)
+        // a replica record saying the opposite of each stored value, and a notice record for D, change no answer
+        applyReplica(n, "REVIEW_THEN_ACTIVATE")
+        applyReplica(r, "ACTIVATE_WITH_NOTICE")
+        applyReplica(d, "ACTIVATE_WITH_NOTICE")
+        expectNotice(n)
+        expectReview(r)
+        expectReview(d)
+    }
+
+    @Test
+    fun `INV-AC-30380 N together with R is refused 409 SRT-008 and writes nothing`() {
+        val n = TenantId(UUID.randomUUID())
+        val r = TenantId(UUID.randomUUID())
+        storeVp39(n, listOf("ACTIVATE_WITH_NOTICE"))
+        storeVp39(r, listOf("REVIEW_THEN_ACTIVATE"))
+        grantArmer("u-armer")
+        val v = openDelta(listOf(n, r))
+        val before = snapshot()
+        val answer = arm("u-armer", TYPE, v)
+        refused(answer, 409, "SRT-008")
+        (answer.body().contains(n.toString()) || answer.body().contains(r.toString())) shouldBe false
+        snapshot() shouldBe before
+    }
+
+    @Test
+    fun `INV-AC-30380 a notice replica record changes nothing for a tenant with no stored row`() {
+        val d = TenantId(UUID.randomUUID())
+        applyReplica(d, "ACTIVATE_WITH_NOTICE")
+        reader.read(d.toString()) shouldBe saas()
+        grantArmer("u-armer")
+        val v = openDelta(listOf(d))
+        val before = snapshot()
+        refused(arm("u-armer", TYPE, v), 409, "SRT-008")
+        snapshot() shouldBe before
+        grant("u-ack", roles(DeploymentForm.SAAS, ACK_KEY).single(), d)
+        acknowledge("u-ack", TYPE, v, d).statusCode() shouldBe 200
+        // the review default: the reviewed delta arms (a notice read would wait)
+        arm("u-armer", TYPE, v).statusCode() shouldBe 200
+    }
+
+    @Test
+    fun `INV-AC-30380 an unknown key, a value, two keys and a failed read are 503 SRT-013`() {
+        val n = TenantId(UUID.randomUUID())
+        storeVp39(n, listOf("ACTIVATE_WITH_NOTICE"))
+        grantArmer("u-armer")
+        val v = openDelta(listOf(n))
+        listOf(
+            listOf("SHORTER") to null,
+            listOf("ACTIVATE_WITH_NOTICE") to """{"ACTIVATE_WITH_NOTICE":1}""",
+            listOf("REVIEW_THEN_ACTIVATE") to """{"REVIEW_THEN_ACTIVATE":1}""",
+            listOf("ACTIVATE_WITH_NOTICE", "REVIEW_THEN_ACTIVATE") to null,
+            listOf("REVIEW_THEN_ACTIVATE", "ACTIVATE_WITH_NOTICE") to null,
+        ).forEach { (keys, values) ->
+            storeVp39(n, keys, values)
+            val stored = snapshot()
+            refused(arm("u-armer", TYPE, v), 503, "SRT-013")
+            snapshot() shouldBe stored
+            status(TYPE, v) shouldBe "APPROVED"
+        }
+        storeVp39(n, listOf("ACTIVATE_WITH_NOTICE"))
+        val before = snapshot()
+        exec("alter table rules.config_setting rename to config_setting_x")
+        try {
+            refused(arm("u-armer", TYPE, v), 503, "SRT-013")
+        } finally {
+            exec("alter table rules.config_setting_x rename to config_setting")
+        }
+        snapshot() shouldBe before
+        status(TYPE, v) shouldBe "APPROVED"
+    }
+
+    @Test
+    fun `INV-AC-30380 the read of one tenant never returns the row of another`() {
+        val a = TenantId(UUID.randomUUID())
+        val b = TenantId(UUID.randomUUID())
+        storeVp39(a, listOf("ACTIVATE_WITH_NOTICE"))
+        reader.read(a.toString()) shouldBe saas(policy = ReviewPolicy.NOTICE_ONLY)
+        reader.read(b.toString()) shouldBe saas()
+        storeVp39(b, listOf("REVIEW_THEN_ACTIVATE"))
+        reader.read(a.toString()) shouldBe saas(policy = ReviewPolicy.NOTICE_ONLY)
+        reader.read(b.toString()) shouldBe saas()
     }
 
     // ---- the platform row (INV-AC-1903) ----

@@ -116,11 +116,14 @@ import com.dynokore.gst.rules.application.SilenceLimitPort
 import com.dynokore.gst.rules.application.TenantReviewPolicy
 import com.dynokore.gst.rules.application.TenantReviewPolicyReader
 import com.dynokore.gst.rules.application.TrustAnchorSource
+import com.dynokore.gst.rules.domain.pack.ReviewPolicy
 import com.dynokore.gst.rules.domain.resolution.PackResolver
 import com.dynokore.gst.rules.domain.resolution.PackTypes
 import com.dynokore.gst.rules.domain.scope.ScopeVerdictPort
 import com.dynokore.platform.auditlog.AuditWriter
+import com.dynokore.platform.configresolver.PolicyReader
 import com.dynokore.platform.configresolver.PolicyScope
+import com.dynokore.platform.configresolver.VariationPointKey
 import com.dynokore.platform.crypto.DetachedSigner
 import com.dynokore.platform.outboxandqueue.CatalogueEntry
 import com.dynokore.platform.outboxandqueue.ConsumerSubscription
@@ -701,21 +704,28 @@ class RulesConfiguration {
     }
 
     /**
-     * VP-39 and VP-57 at the tenant's scope and VP-79 at installation scope, read through `PolicyReplica` (no tenant
-     * binding is needed: the scope names the tenant). An absent value is the catalogue default (VP-39 review in the
-     * grace window, VP-57 the platform maximum, VP-79 14 days); a value this reader does not recognise is the 503
+     * VP-39 is read from rules-svc's own stored settings (INV-REQ-1300 behaviour 4): `PolicyReader.resolve` at the
+     * asked tenant's scope, inside `TenantContext.bind` of that tenant and its own transaction, never from the policy
+     * replica. Accepted is exactly one selected option with no value; anything else, and any failure of the read, is
+     * the 503 SRT-013 with no default (allowlist input validation, OWASP ASVS V5.1.3; fail closed). VP-57 at the
+     * tenant's scope and VP-79 at installation scope are read through `PolicyReplica`: an absent value is the
+     * catalogue default (VP-57 the platform maximum, VP-79 14 days); a value this reader does not recognise is the 503
      * SRT-013, never a guess.
      */
     @Bean
+    @Suppress("LongParameterList") // the collaborators of the reader, named once in the composition root (TPL-18)
     fun tenantReviewPolicyReader(
         policy: PolicyReplica,
+        settings: PolicyReader,
+        tenants: TenantContext,
+        transactions: TransactionRunner,
         gst: GstProperties,
         clock: Clock,
     ): TenantReviewPolicyReader =
         TenantReviewPolicyReader { tenantId ->
             val today = LocalDate.now(clock)
             val scope = PolicyScope.tenant(TenantId.of(tenantId))
-            val review = policy.valueAt(scope, VP_REVIEW_POLICY, today)?.value
+            val review = storedReviewPolicy(settings, tenants, transactions, TenantId.of(tenantId), today)
             val stored = policy.valueAt(scope, VP_GRACE_WINDOW, today)?.value
             val maximum = policy.valueAt(PolicyScope.installation(), VP_GRACE_MAXIMUM, today)?.value
             TenantReviewPolicy(
@@ -727,11 +737,54 @@ class RulesConfiguration {
                     } else {
                         DomainDeploymentForm.SAAS
                     },
-                policy = ReviewPolicyValues.reviewPolicy(review),
+                policy = review,
                 stored = ReviewPolicyValues.storedDays(stored),
                 maximum = ReviewPolicyValues.maximumDays(maximum),
             )
         }
+
+    /**
+     * The stored VP-39 of [tenant] at [today]: one selected option without a value, else the 503 SRT-013 (no
+     * default). The read never joins a transaction of another tenant: it binds [tenant] and opens its own.
+     */
+    private fun storedReviewPolicy(
+        settings: PolicyReader,
+        tenants: TenantContext,
+        transactions: TransactionRunner,
+        tenant: TenantId,
+        today: LocalDate,
+    ): ReviewPolicy {
+        val actor =
+            try {
+                tenants.currentActor()
+            } catch (_: IllegalStateException) {
+                null // no binding on this thread: the service acts for itself
+            } ?: REVIEW_POLICY_READER_ACTOR
+        val selected =
+            try {
+                tenants.bind(tenant, actor) {
+                    transactions.inTransaction {
+                        settings
+                            .resolve(
+                                VariationPointKey(VP_REVIEW_POLICY),
+                                PolicyScope.tenant(tenant),
+                                today,
+                            ).selected
+                    }
+                }
+            } catch (
+                @Suppress("TooGenericExceptionCaught") e: Exception,
+            ) {
+                // fail closed: any failure is the 503
+                throw unavailable("the stored review policy cannot be read").also { it.addSuppressed(e) }
+            }
+        val option = selected.singleOrNull()?.takeIf { it.valueJson == null }
+        return when (option?.key) {
+            ReviewPolicyValues.VP39_REVIEW -> ReviewPolicy.REVIEW_IN_GRACE_WINDOW
+            ReviewPolicyValues.VP39_NOTICE -> ReviewPolicy.NOTICE_ONLY
+            else -> throw unavailable("the stored review policy is not recognised")
+        }
+    }
 
     /** The expected instances of the fence: rules-svc and every pack holder (a missing holder never arms). */
     @Bean
@@ -998,6 +1051,7 @@ class RulesConfiguration {
         const val REGULATORY_PACK_ARM = "regulatory-pack.arm"
         const val REGULATORY_PACK_ACKNOWLEDGE = "regulatory-pack.acknowledge"
         const val VP_REVIEW_POLICY = "VP-39"
+        private const val REVIEW_POLICY_READER_ACTOR = "rules-svc"
         const val VP_GRACE_WINDOW = "VP-57"
         const val VP_GRACE_MAXIMUM = "VP-79"
         const val FENCE_WINDOW = "rules.fence.acknowledgement-window"
