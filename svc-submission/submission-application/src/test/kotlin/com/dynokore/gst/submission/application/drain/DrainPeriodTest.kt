@@ -167,6 +167,7 @@ class DrainPeriodTest {
         w.despatched shouldBe emptyList()
     }
 
+    @Suppress("LongParameterList") // one switch per failure of the fakes
     private fun machineWorld(
         failAssign: Boolean = false,
         failAudit: Boolean = false,
