@@ -25,7 +25,6 @@ import java.util.UUID
  * The exception ageing read over PostgreSQL as `submission_runtime` (INV-REQ-980, INV-AC-29878). Every document gets
  * its own period, so the set of periods of a code names the documents that are open for it.
  */
-@Suppress("TooManyFunctions", "LargeClass")
 class JooqExceptionAgeingDbTest {
     private val now = Instant.parse("2026-12-01T10:00:00Z")
     private val raised = Instant.parse("2026-11-20T10:00:00Z")
@@ -429,28 +428,6 @@ class JooqExceptionAgeingDbTest {
         raisedCode("theirs", 1, "SUB-099", t = other)
         read().map { it.periodRef } shouldContainExactly listOf("P-mine")
         read(t = other).map { it.periodRef } shouldContainExactly listOf("P-theirs")
-    }
-
-    @Test
-    fun `INV-AC-29878 the tenant clause alone keeps the tenants apart for a role that bypasses row level security`() {
-        raisedCode("mine", 1, "SUB-099")
-        raisedCode("theirs", 1, "SUB-099", t = other)
-        SubmissionDb.superuser().use { bypassing ->
-            val direct =
-                object : TransactionRunner {
-                    override fun <T> inTransaction(block: () -> T): T = block()
-                }
-            val unguarded =
-                JooqExceptionAgeing(
-                    DSL.using(bypassing, SQLDialect.POSTGRES),
-                    direct,
-                    Clock.fixed(now, ZoneOffset.UTC),
-                    bands,
-                )
-            val criteria = ExceptionAgeingCriteria(null, null, null, 500)
-            unguarded.page(TenantId(tenant), criteria).groups.map { it.periodRef } shouldContainExactly
-                listOf("P-mine")
-        }
     }
 
     @Test

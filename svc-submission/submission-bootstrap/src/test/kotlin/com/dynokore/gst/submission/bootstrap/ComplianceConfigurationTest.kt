@@ -89,7 +89,8 @@ class ComplianceConfigurationTest {
             .withBean(Clock::class.java, { Clock.systemUTC() })
             .withPropertyValues(
                 *(shipped() + shipped("inv.exception-ageing")).map { (key, value) -> "$key=$value" }.toTypedArray(),
-            ).withUserConfiguration(ComplianceConfiguration::class.java)
+            )
+            .withUserConfiguration(ComplianceConfiguration::class.java)
             .run { context ->
                 context.startupFailure shouldBe null
                 context.getBeansOfType(OperationalReportsController::class.java).size shouldBe 1
@@ -108,7 +109,6 @@ class ComplianceConfigurationTest {
             object : TransactionRunner {
                 override fun <T> inTransaction(block: () -> T): T = block()
             }
-
         fun context() =
             ApplicationContextRunner()
                 .withBean(DSLContext::class.java, { DSL.using(SQLDialect.POSTGRES) })
@@ -116,8 +116,7 @@ class ComplianceConfigurationTest {
                 .withBean(Clock::class.java, { Clock.systemUTC() })
                 .withBean(AuthorityReplica::class.java, {
                     AuthorityReplica(Clock.systemUTC(), OperationRoleMap { emptyMap() })
-                })
-                .withUserConfiguration(ComplianceConfiguration::class.java)
+                }).withUserConfiguration(ComplianceConfiguration::class.java)
         val metrics = shipped().map { (key, value) -> "$key=$value" }
         context().withPropertyValues(*(metrics + ageing.map { (k, v) -> "$k=$v" }).toTypedArray()).run {
             it.startupFailure shouldBe null
