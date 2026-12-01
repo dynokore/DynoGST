@@ -29,16 +29,23 @@ class PlatformAuthorisationTest {
     private val publish = Permission("release-train.publish")
     private val plan = Permission("plan.manage")
     private val scoped = Permission("entity.scoped")
+    private val shared = Permission("shared.read")
     private val matrix =
         PermissionMatrix(
             listOf(
                 PermissionDefinition(publish, PermissionKind.WRITE),
                 PermissionDefinition(plan, PermissionKind.WRITE),
                 PermissionDefinition(scoped, PermissionKind.READ),
+                PermissionDefinition(shared, PermissionKind.READ),
             ),
             mapOf(
-                Role.RELEASE_MANAGER to mapOf(publish to Allowance.PERMITTED, scoped to Allowance.WITHIN_SCOPE),
-                Role.COMMERCIAL_ADMIN to mapOf(plan to Allowance.PERMITTED),
+                Role.RELEASE_MANAGER to
+                    mapOf(
+                        publish to Allowance.PERMITTED,
+                        scoped to Allowance.WITHIN_SCOPE,
+                        shared to Allowance.PERMITTED,
+                    ),
+                Role.COMMERCIAL_ADMIN to mapOf(plan to Allowance.PERMITTED, shared to Allowance.PERMITTED),
             ),
         )
     private val open = ValidityWindow(now.minusSeconds(60), now.plusSeconds(60))
@@ -48,8 +55,9 @@ class PlatformAuthorisationTest {
         status: GrantStatus = GrantStatus.ACTIVE,
         window: ValidityWindow = open,
         scope: Scope = Scope.Tenant(tenant),
+        ref: String = "g",
     ) = Grant(
-        GrantHeader(GrantRef("g"), tenant, IdentityRef("i")),
+        GrantHeader(GrantRef(ref), tenant, IdentityRef("i")),
         role,
         scope,
         window,
@@ -63,8 +71,11 @@ class PlatformAuthorisationTest {
 
     @Test
     fun `INV-AC-9789 an active tenant grant of a permitted role allows with that role`() {
-        assertEquals(Decision.Allow(Role.RELEASE_MANAGER), decide(grant(Role.RELEASE_MANAGER)))
-        assertEquals(Decision.Allow(Role.COMMERCIAL_ADMIN), decide(grant(Role.COMMERCIAL_ADMIN), permission = plan))
+        assertEquals(Decision.Allow(Role.RELEASE_MANAGER, GrantRef("g")), decide(grant(Role.RELEASE_MANAGER)))
+        assertEquals(
+            Decision.Allow(Role.COMMERCIAL_ADMIN, GrantRef("g")),
+            decide(grant(Role.COMMERCIAL_ADMIN), permission = plan),
+        )
     }
 
     @Test
@@ -103,8 +114,20 @@ class PlatformAuthorisationTest {
             ),
         )
         assertEquals(
-            Decision.Allow(Role.RELEASE_MANAGER),
+            Decision.Allow(Role.RELEASE_MANAGER, GrantRef("g")),
             decide(grant(Role.COMMERCIAL_ADMIN), grant(Role.RELEASE_MANAGER)),
         )
+    }
+
+    @Test
+    fun `INV-AC-30286 the role is the first covering grant and grantRef the lowest covering reference`() {
+        val allow =
+            decide(
+                grant(Role.RELEASE_MANAGER, ref = "g-5"),
+                grant(Role.COMMERCIAL_ADMIN, ref = "g-3"),
+                grant(Role.RELEASE_MANAGER, status = GrantStatus.REVOKED, ref = "g-1"),
+                permission = shared,
+            )
+        assertEquals(Decision.Allow(Role.RELEASE_MANAGER, GrantRef("g-3")), allow)
     }
 }

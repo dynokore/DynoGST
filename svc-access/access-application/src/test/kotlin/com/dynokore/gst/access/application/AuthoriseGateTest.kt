@@ -190,7 +190,7 @@ class AuthoriseGateTest {
     @Test
     fun `INV-AC-9089 synced decides a granted live entity ALLOW`() {
         synced = true
-        assertEquals(AuthoriseOutcome.Decided(Decision.Allow(Role.TENANT_ADMIN)), ask(live))
+        assertEquals(AuthoriseOutcome.Decided(Decision.Allow(Role.TENANT_ADMIN, GrantRef("G-1"))), ask(live))
     }
 
     @Test
@@ -208,7 +208,7 @@ class AuthoriseGateTest {
     @Test
     fun `INV-AC-9089 a flip from synced to not synced makes the second call NotReady`() {
         synced = true
-        assertEquals(AuthoriseOutcome.Decided(Decision.Allow(Role.TENANT_ADMIN)), ask(live))
+        assertEquals(AuthoriseOutcome.Decided(Decision.Allow(Role.TENANT_ADMIN, GrantRef("G-1"))), ask(live))
         val callsAfterFirst = directoryCalls.size
         synced = false
         assertEquals(AuthoriseOutcome.NotReady, ask(live))

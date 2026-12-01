@@ -21,12 +21,13 @@ object PlatformAuthorisation {
         at: Instant,
     ): Decision {
         val covering =
-            platformGrants.firstOrNull {
+            platformGrants.filter {
                 it.status == GrantStatus.ACTIVE &&
                     it.window.isValidAt(at) &&
                     it.scope.level == ScopeLevel.TENANT &&
                     matrix.allowance(it.role, permission) == Allowance.PERMITTED
             }
-        return if (covering == null) Decision.Deny(NO_GRANT) else Decision.Allow(covering.role)
+        val first = covering.firstOrNull() ?: return Decision.Deny(NO_GRANT)
+        return Decision.Allow(first.role, GrantRef(covering.minOf { it.ref.value }))
     }
 }

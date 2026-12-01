@@ -114,6 +114,8 @@ class Grant(
 sealed interface Decision {
     data class Allow(
         val role: Role,
+        /** The lowest reference, in string order, among the covering grants; null when no grant gave the allow. */
+        val grantRef: GrantRef? = null,
     ) : Decision
 
     data class Deny(
@@ -144,7 +146,8 @@ object AuthorisationPolicy {
         at: Instant,
     ): Decision {
         val covering =
-            grants.firstOrNull { it.authorises(question.permission, question.target, question.membership, matrix, at) }
-        return if (covering == null) Decision.Deny(NO_GRANT) else Decision.Allow(covering.role)
+            grants.filter { it.authorises(question.permission, question.target, question.membership, matrix, at) }
+        val first = covering.firstOrNull() ?: return Decision.Deny(NO_GRANT)
+        return Decision.Allow(first.role, covering.minOf { it.ref.value }.let(::GrantRef))
     }
 }

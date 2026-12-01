@@ -48,7 +48,8 @@ class DomainTest {
         role: Role,
         scope: Scope,
         window: ValidityWindow = this.window,
-    ) = Grant.issue(GrantHeader(GrantRef("g"), tenant, IdentityRef("i")), role, scope, window)
+        ref: String = "g",
+    ) = Grant.issue(GrantHeader(GrantRef(ref), tenant, IdentityRef("i")), role, scope, window)
 
     private fun decide(
         grants: List<Grant>,
@@ -97,20 +98,23 @@ class DomainTest {
     fun `a grant authorises only inside its scope and only while its window is open`() {
         val e1 = Target(EntityRef("e1"))
         assertEquals(
-            Decision.Allow(Role.TAX_OPERATOR),
+            Decision.Allow(Role.TAX_OPERATOR, GrantRef("g")),
             decide(listOf(grant(Role.TAX_OPERATOR, Scope.Entity(EntityRef("e1")))), edit, e1),
         )
         assertEquals(
             Decision.Deny("NO_GRANT"),
             decide(listOf(grant(Role.TAX_OPERATOR, Scope.Entity(EntityRef("e2")))), edit, e1),
         )
-        assertEquals(Decision.Allow(Role.AUDITOR), decide(listOf(grant(Role.AUDITOR, Scope.Tenant(tenant))), view, e1))
+        assertEquals(
+            Decision.Allow(Role.AUDITOR, GrantRef("g")),
+            decide(listOf(grant(Role.AUDITOR, Scope.Tenant(tenant))), view, e1),
+        )
         assertEquals(
             Decision.Deny("NO_GRANT"),
             decide(listOf(grant(Role.AUDITOR, Scope.Tenant(TenantRef("other")))), view, e1),
         )
         assertEquals(
-            Decision.Allow(Role.AUDITOR),
+            Decision.Allow(Role.AUDITOR, GrantRef("g")),
             decide(listOf(grant(Role.AUDITOR, Scope.Group(GroupRef("g1"), tenant))), view, e1),
         )
         assertEquals(
@@ -139,7 +143,7 @@ class DomainTest {
             )
         assertEquals(Decision.Deny("NO_GRANT"), decide(grants, edit, Target(EntityRef("e1"))))
         // the permission on e2 is held, the scope of e1 is held: the pair is still denied on e1 and allowed on e2
-        assertEquals(Decision.Allow(Role.TAX_OPERATOR), decide(grants, edit, Target(EntityRef("e2"))))
+        assertEquals(Decision.Allow(Role.TAX_OPERATOR, GrantRef("g")), decide(grants, edit, Target(EntityRef("e2"))))
     }
 
     @Test
@@ -173,5 +177,17 @@ class DomainTest {
         assertThrows(
             IllegalArgumentException::class.java,
         ) { PeriodRange(LocalDate.of(2027, 2, 1), LocalDate.of(2027, 1, 1)) }
+    }
+
+    @Test
+    fun `INV-AC-30286 the role is the first covering grant and grantRef the lowest covering reference`() {
+        val e1 = Target(EntityRef("e1"))
+        val grants =
+            listOf(
+                grant(Role.TAX_OPERATOR, Scope.Tenant(tenant), ref = "g-5"),
+                grant(Role.AUDITOR, Scope.Tenant(tenant), ref = "g-3"),
+                grant(Role.AUDITOR, Scope.Entity(EntityRef("e2")), ref = "g-1"),
+            )
+        assertEquals(Decision.Allow(Role.TAX_OPERATOR, GrantRef("g-3")), decide(grants, view, e1))
     }
 }
