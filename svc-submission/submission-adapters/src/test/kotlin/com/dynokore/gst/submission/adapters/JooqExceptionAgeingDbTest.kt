@@ -25,7 +25,7 @@ import java.util.UUID
  * The exception ageing read over PostgreSQL as `submission_runtime` (INV-REQ-980, INV-AC-29878). Every document gets
  * its own period, so the set of periods of a code names the documents that are open for it.
  */
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 class JooqExceptionAgeingDbTest {
     private val now = Instant.parse("2026-12-01T10:00:00Z")
     private val raised = Instant.parse("2026-11-20T10:00:00Z")
