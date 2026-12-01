@@ -25,7 +25,7 @@ class EventConfiguration {
         val topics = TopicsYamlCatalogue.parse(resourceText(SubmissionEvents.TOPICS_RESOURCE))
         return EventCatalogue(
             SubmissionEvents.entries + SubmissionEvents.consumed + SubmissionEvents.platformEntries +
-                SubmissionEvents.breakGlassEntry,
+                SubmissionEvents.breakGlassEntry + SubmissionEvents.auditEntry,
             listOf(topics.replayTopics().single { it.topic == SubmissionEvents.CONSOLE_BFF_REPLAY_TOPIC }),
             listOf(topics.requestTopics().single { it.topic == SubmissionEvents.CONSOLE_BFF_REPLAY_REQUEST_TOPIC }),
         )
@@ -83,6 +83,19 @@ object SubmissionEvents {
                 retainedWhileResolvable = false,
             )
         }
+
+    /** `AuditEntryRecorded`: the audit entry of a drain by a machine principal is written through the outbox. */
+    val auditEntry: List<CatalogueEntry> =
+        listOf(
+            CatalogueEntry(
+                PlatformEventCatalogue.AUDIT_ENTRY_RECORDED.eventType,
+                checkNotNull(PlatformEventCatalogue.AUDIT_ENTRY_RECORDED.topic),
+                setOf(CatalogueEntry.EVERY_SERVICE),
+                contentTopic = false,
+                recordTopic = true,
+                retainedWhileResolvable = false,
+            ),
+        )
 
     const val PAYLOAD_READY_TOPIC = "gst.payload.payload-ready.v1"
 

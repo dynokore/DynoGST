@@ -36,7 +36,12 @@ import com.dynokore.gst.submission.domain.ordering.LifecycleState
 import com.dynokore.gst.submission.domain.readiness.CompletenessState
 import com.dynokore.gst.submission.domain.readiness.ReadinessEntry
 import com.dynokore.gst.submission.domain.register.ListFacts
+import com.dynokore.platform.auditlog.AuditEntry
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.outboxandqueue.DrainOrderAssigner
+import com.dynokore.platform.outboxandqueue.Envelope
+import com.dynokore.platform.outboxandqueue.EventContext
+import com.dynokore.platform.outboxandqueue.EventId
 import com.dynokore.platform.outboxandqueue.Lane
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipalBindingFilter
@@ -246,6 +251,30 @@ internal class DrainFixture(
 
     fun preview() = PreviewDrain(authority, selection, factsStore)
 
+    private val auditWriter =
+        object : AuditWriter {
+            override fun record(
+                entry: AuditEntry,
+                context: EventContext,
+            ): Envelope =
+                Envelope(
+                    EventId("e-1"),
+                    "/gst/submission-svc",
+                    "com.dynokore.gst.platform.AuditEntryRecorded.v1",
+                    context.aggregateKey,
+                    Instant.parse("2026-11-01T00:00:00Z"),
+                    context.tenant,
+                    context.entity,
+                    null,
+                    null,
+                    null,
+                    "test",
+                    context.correlation,
+                    context.causation,
+                    "{}",
+                )
+        }
+
     fun drain(): DrainPeriod {
         val next = ArrayDeque(queue)
         return DrainPeriod(
@@ -270,6 +299,7 @@ internal class DrainFixture(
             transactions,
             DrainConfig(2),
             clock,
+            auditWriter,
         )
     }
 

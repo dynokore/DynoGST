@@ -18,7 +18,14 @@ import com.dynokore.gst.submission.domain.ordering.LifecycleState
 import com.dynokore.gst.submission.domain.readiness.CompletenessState
 import com.dynokore.gst.submission.domain.readiness.ReadinessEntry
 import com.dynokore.gst.submission.domain.register.ListFacts
+import com.dynokore.platform.auditlog.AuditEntry
+import com.dynokore.platform.auditlog.AuditWriter
+import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.DrainOrderAssigner
+import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.outboxandqueue.Envelope
+import com.dynokore.platform.outboxandqueue.EventContext
+import com.dynokore.platform.outboxandqueue.EventId
 import com.dynokore.platform.outboxandqueue.Lane
 import com.dynokore.platform.serviceruntime.replica.AuthorityDecision
 import com.dynokore.platform.serviceruntime.replica.DecisionReason
@@ -160,6 +167,154 @@ class DrainPeriodTest {
         w.despatched shouldBe emptyList()
     }
 
+    @Suppress("LongParameterList") // one switch per failure of the fakes
+    private fun machineWorld(
+        failAssign: Boolean = false,
+        failAudit: Boolean = false,
+        margins: Map<String, SafetyMarginAnswer> = sevenDays,
+        marginsAfterDespatch: Map<String, SafetyMarginAnswer>? = null,
+        residualRows: List<ResidualCandidate> = emptyList(),
+        failDespatch: Boolean = false,
+        failReadiness: Boolean = false,
+        allowed: Boolean = true,
+    ) = DrainWorld(
+        five(),
+        dues,
+        margins,
+        before = "2026-11-28",
+        after = "2026-12-07",
+        batchSize = 1,
+        allowedKeys = { _, _, _ -> allowed },
+        residualRows = residualRows,
+        failAssign = failAssign,
+        failAudit = failAudit,
+        marginsAfterDespatch = marginsAfterDespatch,
+        failDespatch = failDespatch,
+        failReadiness = failReadiness,
+    )
+
+    private fun DrainWorld.machineRequest() = request(machineFor("E1"))
+
+    private fun DrainWorld.assertEntry(
+        index: Int,
+        action: String,
+        reason: String,
+    ) {
+        val (entry, context) = audits[index]
+        entry shouldBe AuditEntry("machine-1", action, "entity:E1/period:2026-Q1", reason, null)
+        context.tenant shouldBe TENANT
+        context.entity shouldBe EntityRef("E1")
+        context.docUuid shouldBe null
+        context.transactionDate shouldBe null
+        context.aggregateKey shouldBe "E1/2026-Q1"
+        context.aggregateVersion shouldBe null
+        context.causation shouldBe CausationId("drainPeriod:E1/2026-Q1")
+        context.correlation.value.isNotBlank() shouldBe true
+    }
+
+    private fun DrainWorld.firstWork() =
+        events.indexOfFirst {
+            it == "select" || it.startsWith("assign") ||
+                it.startsWith("despatch")
+        }
+
+    @Test
+    fun `INV-AC-30370 a the start entry is committed before the first selection order write and despatch`() {
+        val w = machineWorld()
+        w.drain().run(w.machineRequest(), w.deadline).shouldBeInstanceOf<DrainResult.Drained>()
+        w.audits.size shouldBe 1
+        w.assertEntry(0, "drainPeriod", "E1/2026-Q1")
+        w.events.indexOf("audit drainPeriod") shouldBe w.events.indexOf("authorize") + 1
+        w.events.indexOf("audit drainPeriod") shouldBe w.firstWork() - 1
+    }
+
+    @Test
+    fun `INV-AC-30370 b a denied call writes only the refused entry with the decision reason name`() {
+        val w = machineWorld(allowed = false)
+        w.drain().run(w.machineRequest(), w.deadline).shouldBeInstanceOf<DrainResult.Forbidden>()
+        w.audits.size shouldBe 1
+        w.assertEntry(0, "drainPeriod.refused", "NO_GRANT")
+        w.events.none { it == "select" || it.startsWith("assign") || it.startsWith("despatch") } shouldBe true
+    }
+
+    private fun unavailableCase(
+        w: DrainWorld,
+        text: String,
+    ) {
+        w
+            .drain()
+            .run(w.machineRequest(), w.deadline)
+            .shouldBeInstanceOf<DrainResult.Unavailable>()
+            .cause shouldBe text
+        w.audits.size shouldBe 2
+        w.assertEntry(0, "drainPeriod", "E1/2026-Q1")
+        w.assertEntry(1, "drainPeriod.refused", text)
+        w.events.indexOf("audit drainPeriod.refused") shouldBe w.events.size - 1
+    }
+
+    @Test
+    fun `INV-AC-30370 c1 the first selection that is not ranked writes the start and one refused entry`() {
+        val w = machineWorld(margins = mapOf("E1" to SafetyMarginAnswer.Unavailable))
+        unavailableCase(w, "a due date, a margin or the backlog is unavailable")
+        w.despatched shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-30370 c2 a failed order write writes the start and one refused entry`() {
+        val w = machineWorld(failAssign = true)
+        unavailableCase(w, "the drain order could not be written")
+        w.despatched shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-30370 c3 a refused later selection after a despatch writes the start and one refused entry`() {
+        val w = machineWorld(marginsAfterDespatch = mapOf("E1" to SafetyMarginAnswer.Unavailable))
+        unavailableCase(w, "a due date, a margin or the backlog is unavailable")
+        (w.despatched.size >= 1) shouldBe true
+    }
+
+    @Test
+    fun `INV-AC-30370 c4 unreadable residual items write the start and one refused entry`() {
+        val dead = ResidualCandidate("d3", 1, ResidualKind.DEAD_LETTERED, null, Instant.parse("2026-11-20T00:00:00Z"))
+        val w = machineWorld(residualRows = listOf(dead))
+        unavailableCase(w, "the residual items cannot be read")
+    }
+
+    @Test
+    fun `INV-AC-30370 c5 a failed readiness record writes the start and one refused entry`() {
+        val w = machineWorld(failReadiness = true)
+        unavailableCase(w, "the readiness check could not be recorded")
+    }
+
+    @Test
+    fun `INV-AC-30370 c6 an exception writes the start and one refused entry with the class name and is rethrown`() {
+        val w = machineWorld(failDespatch = true)
+        shouldThrow<DespatchBlew> { w.drain().run(w.machineRequest(), w.deadline) }
+        w.audits.size shouldBe 2
+        w.assertEntry(0, "drainPeriod", "E1/2026-Q1")
+        w.assertEntry(1, "drainPeriod.refused", "DespatchBlew")
+        w.events.indexOf("audit drainPeriod.refused") shouldBe w.events.size - 1
+    }
+
+    @Test
+    fun `INV-AC-30370 d a start entry that cannot be written assigns and despatches nothing and is Unavailable`() {
+        val w = machineWorld(failAudit = true)
+        w.drain().run(w.machineRequest(), w.deadline).shouldBeInstanceOf<DrainResult.Unavailable>()
+        w.events.none { it == "select" || it.startsWith("assign") || it.startsWith("despatch") } shouldBe true
+        w.audits shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-30370 e a call by a person writes no entry`() {
+        val w = world()
+        w.drain().run(w.request(HUMAN), w.deadline).shouldBeInstanceOf<DrainResult.Drained>()
+        val denied = machineWorld(allowed = false)
+        denied.drain().run(denied.request(HUMAN), denied.deadline).shouldBeInstanceOf<DrainResult.Forbidden>()
+        val failing = DrainWorld(five(), dues, sevenDays, failAssign = true)
+        failing.drain().run(failing.request(HUMAN), failing.deadline).shouldBeInstanceOf<DrainResult.Unavailable>()
+        (w.audits + denied.audits + failing.audits) shouldBe emptyList()
+    }
+
     @Test
     fun `a batch size of zero is refused at construction`() {
         shouldThrow<IllegalArgumentException> { DrainConfig(0) }
@@ -201,6 +356,10 @@ internal val TENANT = TenantId(UUID.fromString("00000000-0000-0000-0000-00000000
 internal val HUMAN = Principal("user-1", PrincipalKind.HUMAN)
 internal val AGENT = Principal("agent-1", PrincipalKind.CONSENT_AGENT)
 
+internal class DespatchBlew(
+    message: String,
+) : RuntimeException(message)
+
 internal fun machineFor(entity: String): Principal =
     MachinePrincipalFixtures.machine("machine-1", TENANT, MachineEntityCoverage.Entity(entity), "drain-runner")
 
@@ -234,6 +393,10 @@ internal class DrainWorld(
     val facts: Map<String, ListFacts?> = emptyMap(),
     val failAssign: Boolean = false,
     val repeatDespatch: Boolean = false,
+    val failAudit: Boolean = false,
+    val marginsAfterDespatch: Map<String, SafetyMarginAnswer>? = null,
+    val failDespatch: Boolean = false,
+    val failReadiness: Boolean = false,
 ) {
     val events = mutableListOf<String>()
     val despatched = mutableListOf<String>()
@@ -246,6 +409,7 @@ internal class DrainWorld(
     var readinessTxOpen: Boolean? = null
     var readinessAfterDespatches: Int? = null
     val approvers = mutableListOf<String>()
+    val audits = mutableListOf<Pair<AuditEntry, EventContext>>()
 
     private val beforeDate = date(before)
     private val afterDate = date(after)
@@ -300,7 +464,10 @@ internal class DrainWorld(
         }
 
     private val marginPort =
-        SafetyMargins { _, entity, _ -> margins[entity] ?: SafetyMarginAnswer.Unavailable }
+        SafetyMargins { _, entity, _ ->
+            val current = if (despatched.isEmpty()) margins else marginsAfterDespatch ?: margins
+            current[entity] ?: SafetyMarginAnswer.Unavailable
+        }
 
     private val backlogPort =
         DrainBacklog { tenant ->
@@ -329,6 +496,7 @@ internal class DrainWorld(
 
     private val nextPort =
         NextDespatch {
+            if (failDespatch) throw DespatchBlew("a message that is not the class name")
             val chosen =
                 if (repeatDespatch) {
                     backlog.firstOrNull()
@@ -390,6 +558,7 @@ internal class DrainWorld(
                 approver: String,
                 outcomeValues: String?,
             ): StoredReadinessCheck {
+                if (failReadiness) error("readiness store failed")
                 events += "readiness"
                 readinessTxOpen = txOpen
                 readinessAfterDespatches = despatched.size
@@ -439,6 +608,35 @@ internal class DrainWorld(
             ): ListFacts? = facts[docUuid]
         }
 
+    private val auditWriter =
+        object : AuditWriter {
+            override fun record(
+                entry: AuditEntry,
+                context: EventContext,
+            ): Envelope {
+                check(txOpen) { "the audit entry needs an open transaction" }
+                if (failAudit) error("audit store failed")
+                events += "audit ${entry.action}"
+                audits += entry to context
+                return Envelope(
+                    EventId("e-${audits.size}"),
+                    "/gst/submission-svc",
+                    "com.dynokore.gst.platform.AuditEntryRecorded.v1",
+                    context.aggregateKey,
+                    Instant.parse("2026-11-01T00:00:00Z"),
+                    context.tenant,
+                    context.entity,
+                    null,
+                    null,
+                    null,
+                    "test",
+                    context.correlation,
+                    context.causation,
+                    "{}",
+                )
+            }
+        }
+
     private val selection = DrainSelection(backlogPort, dueDatePort, marginPort, clock)
 
     fun drain() =
@@ -453,6 +651,7 @@ internal class DrainWorld(
             transactions,
             config,
             clock,
+            auditWriter,
         )
 
     fun preview() = PreviewDrain(authority, selection, factsPort)

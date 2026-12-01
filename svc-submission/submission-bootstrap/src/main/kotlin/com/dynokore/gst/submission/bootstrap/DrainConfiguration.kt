@@ -33,6 +33,7 @@ import com.dynokore.gst.submission.application.readiness.RunReadiness
 import com.dynokore.gst.submission.application.readiness.UnreviewedActivationLookup
 import com.dynokore.gst.submission.application.register.PeriodDueDates
 import com.dynokore.gst.submission.application.register.RegisterListFactsStore
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.configresolver.PolicyReader
 import com.dynokore.platform.outboxandqueue.DrainOrderAssigner
 import com.dynokore.platform.outboxandqueue.OutboxWriter
@@ -174,6 +175,7 @@ class DrainConfiguration {
         tenants: TenantContext,
         transactions: TransactionRunner,
         config: DrainConfig,
+        audit: AuditWriter,
     ): DrainPeriod =
         DrainPeriod(
             authority,
@@ -186,6 +188,7 @@ class DrainConfiguration {
             transactions,
             config,
             Clock.systemUTC(),
+            audit,
         )
 
     @Bean

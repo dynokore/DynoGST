@@ -4,14 +4,22 @@ import com.dynokore.gst.submission.application.queue.DespatchedVersion
 import com.dynokore.gst.submission.application.readiness.ReadinessRunResult
 import com.dynokore.gst.submission.application.readiness.RunReadiness
 import com.dynokore.gst.submission.domain.drain.Tier
+import com.dynokore.platform.auditlog.AuditEntry
+import com.dynokore.platform.auditlog.AuditWriter
+import com.dynokore.platform.outboxandqueue.CausationId
+import com.dynokore.platform.outboxandqueue.CorrelationId
 import com.dynokore.platform.outboxandqueue.DrainOrderAssigner
+import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.outboxandqueue.EventContext
 import com.dynokore.platform.outboxandqueue.Lane
 import com.dynokore.platform.serviceruntime.replica.DecisionReason
+import com.dynokore.platform.serviceruntime.replica.PrincipalKind
 import com.dynokore.platform.serviceruntime.resilience.Deadline
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import java.time.Clock
 import java.time.Instant
+import java.util.UUID
 
 /** A version of the drained entity and period that the drain could not despatch, with its stored reason code. */
 data class ResidualItem(
@@ -65,6 +73,7 @@ class DrainPeriod(
     private val transactions: TransactionRunner,
     private val config: DrainConfig,
     private val clock: Clock,
+    private val audit: AuditWriter,
 ) {
     private val tiers = ResidualTiers(residuals, selection)
 
@@ -74,11 +83,70 @@ class DrainPeriod(
     ): DrainResult {
         check(tenants.current() == request.tenant) { "the request tenant is not the bound tenant" }
         val denied = denial(authority, request, ::drainKey, deadline)
-        return if (denied != null) {
-            DrainResult.Forbidden(denied)
-        } else {
-            drain(request)
+        val machine = request.principal.kind == PrincipalKind.MACHINE
+        return when {
+            denied != null -> {
+                if (machine) record(request, REFUSED_ACTION, denied.name)
+                DrainResult.Forbidden(denied)
+            }
+
+            !machine -> {
+                drain(request)
+            }
+
+            else -> {
+                audited(request)
+            }
         }
+    }
+
+    /**
+     * A call by a machine principal: the start entry commits before anything is assigned or despatched, and a failed
+     * call writes one refused entry after the failed work has ended (write-ahead audit, failing closed).
+     */
+    @Suppress("TooGenericExceptionCaught") // any failure of the work is audited, then rethrown unchanged
+    private fun audited(request: DrainRequest): DrainResult {
+        try {
+            record(request, DRAIN_ACTION, "${request.entityRef}/${request.periodRef}")
+        } catch (_: RuntimeException) {
+            return DrainResult.Unavailable(AUDIT_FAILED)
+        }
+        val result =
+            try {
+                drain(request)
+            } catch (failure: RuntimeException) {
+                try {
+                    record(request, REFUSED_ACTION, failure.javaClass.simpleName)
+                } catch (writeFailure: RuntimeException) {
+                    writeFailure.addSuppressed(failure)
+                    throw writeFailure
+                }
+                throw failure
+            }
+        if (result is DrainResult.Unavailable) record(request, REFUSED_ACTION, result.cause)
+        return result
+    }
+
+    private fun record(
+        request: DrainRequest,
+        action: String,
+        reason: String,
+    ) {
+        val key = "${request.entityRef}/${request.periodRef}"
+        val entry =
+            AuditEntry(request.principal.id, action, "entity:${request.entityRef}/period:${request.periodRef}", reason)
+        val context =
+            EventContext(
+                tenant = request.tenant,
+                entity = EntityRef(request.entityRef),
+                docUuid = null,
+                transactionDate = null,
+                aggregateKey = key,
+                aggregateVersion = null,
+                correlation = CorrelationId(UUID.randomUUID().toString()),
+                causation = CausationId("$DRAIN_ACTION:$key"),
+            )
+        transactions.inTransaction { audit.record(entry, context) }
     }
 
     @Suppress("ReturnCount")
@@ -156,6 +224,9 @@ class DrainPeriod(
     }
 
     private companion object {
+        const val DRAIN_ACTION = "drainPeriod"
+        const val REFUSED_ACTION = "drainPeriod.refused"
+        const val AUDIT_FAILED = "the audit entry could not be written"
         const val REFUSED = "a due date, a margin or the backlog is unavailable"
         const val ORDER_FAILED = "the drain order could not be written"
         const val RESIDUAL_UNREADABLE = "the residual items cannot be read"

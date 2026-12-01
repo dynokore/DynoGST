@@ -41,6 +41,7 @@ class Tpl16ServiceCompositionTest {
                     "com.dynokore.gst.platform.JobRunRecorded.v1",
                     "com.dynokore.gst.platform.JobRegistered.v1",
                     "com.dynokore.gst.platform.BreakGlassSessionChanged.v1",
+                    AUDIT_TYPE,
                 )
             val platform =
                 context
@@ -55,6 +56,7 @@ class Tpl16ServiceCompositionTest {
             assertStagedEntry(platform)
             assertActivatedEntry(platform)
             assertOtherPlatformEntries(platform)
+            assertAuditEntry(platform)
         }
     }
 
@@ -69,13 +71,26 @@ class Tpl16ServiceCompositionTest {
         platform.values
             .filter {
                 it.eventType != SubmissionEvents.RULE_PACK_STAGED_TYPE &&
-                    it.eventType != SubmissionEvents.RULE_PACK_ACTIVATED_TYPE
+                    it.eventType != SubmissionEvents.RULE_PACK_ACTIVATED_TYPE &&
+                    it.eventType != AUDIT_TYPE
             }.forEach {
                 it.producers shouldBe setOf("every service")
                 it.contentTopic shouldBe false
                 it.recordTopic shouldBe false
                 it.retainedWhileResolvable shouldBe false
             }
+    }
+
+    private fun assertAuditEntry(platform: Map<String, CatalogueEntry>) {
+        platform.getValue(AUDIT_TYPE) shouldBe
+            CatalogueEntry(
+                AUDIT_TYPE,
+                "gst.platform.audit-entry-recorded.v1",
+                setOf("every service"),
+                contentTopic = false,
+                recordTopic = true,
+                retainedWhileResolvable = false,
+            )
     }
 
     private fun assertActivatedEntry(platform: Map<String, CatalogueEntry>) {
@@ -96,6 +111,10 @@ class Tpl16ServiceCompositionTest {
             environment.getProperty("management.endpoints.web.exposure.include") shouldBe
                 "health,prometheus,diagnostics"
         }
+    }
+
+    private companion object {
+        const val AUDIT_TYPE = "com.dynokore.gst.platform.AuditEntryRecorded.v1"
     }
 
     private fun catalogueTypes(context: ApplicationContext): Set<String> =
