@@ -41,7 +41,12 @@ inv:
     # tenant-free object of the schema that the start-up classification (TableClasses.verify, INV-ADR-3968 item 4a)
     # cannot see as library-declared: the sys-owned claim function of the queue (QueueSchema.CLAIM_DUE, a table-valued
     # function in the generated code). The signed-binding key table is not generated (INV-T-7430), so it is not declared.
-    platform-scoped-tables: reconciliation.claim_due
+    # The two sys-owned functions of config-resolver (ConfigSchema.PURGE_TENANT, ConfigSchema.WRITE_INSTALLATION_SETTING)
+    # are table-valued functions in the generated code, tenant-free like the claim function (INV-T-30314).
+    platform-scoped-tables: >-
+      reconciliation.claim_due,
+      reconciliation.config_purge_tenant,
+      reconciliation.write_installation_setting
 reconciliation:
   # The longest replica lag at which the relaxed controls of the work-paper export are listed; a replica further
   # behind fails the export closed. INV-REQ-1201 holds a replica to "at most one second" (ReplicaLag.isWithin).
