@@ -156,34 +156,39 @@ class OrphanAlertVersionDbTest {
                     }
                 }
             assertThat(granted).isEqualTo(listOf("SELECT", "INSERT", "UPDATE"))
-            listOf(
-                "'E1', 'ACC-002', 1",
-                "'E1', 'ACC-001', 0",
-                "'', 'ACC-001', 1",
-                "'   ', 'ACC-001', 1",
-                "E'\\t', 'ACC-001', 1",
-            ).forEach { values ->
-                assertThatThrownBy {
-                    BoundaryFixture.asSuperuser { c ->
-                        c.createStatement().use {
-                            it.execute("$INSERT_SQL values (gen_random_uuid(), $values)")
-                        }
-                    }
-                }.isInstanceOfSatisfying(SQLException::class.java) {
-                    assertThat(it.sqlState).isEqualTo(CHECK_VIOLATION)
-                }
-            }
-            val columns =
-                BoundaryFixture.asSuperuser { c ->
-                    c.createStatement().use { s ->
-                        s.executeQuery(COLUMNS_SQL).use { rows ->
-                            generateSequence { if (rows.next()) rows.getString(1) else null }.toSet()
-                        }
-                    }
-                }
-            assertThat(columns).isEqualTo(setOf("tenant_id", "entity_ref", "acc_code", "state_version"))
+            assertRefusedRows()
+            assertThat(columnSet()).isEqualTo(setOf("tenant_id", "entity_ref", "acc_code", "state_version"))
         }
     }
+
+    private fun assertRefusedRows() {
+        listOf(
+            "'E1', 'ACC-002', 1",
+            "'E1', 'ACC-001', 0",
+            "'', 'ACC-001', 1",
+            "'   ', 'ACC-001', 1",
+            "E'\\t', 'ACC-001', 1",
+        ).forEach { values ->
+            assertThatThrownBy {
+                BoundaryFixture.asSuperuser { c ->
+                    c.createStatement().use {
+                        it.execute("$INSERT_SQL values (gen_random_uuid(), $values)")
+                    }
+                }
+            }.isInstanceOfSatisfying(SQLException::class.java) {
+                assertThat(it.sqlState).isEqualTo(CHECK_VIOLATION)
+            }
+        }
+    }
+
+    private fun columnSet(): Set<String> =
+        BoundaryFixture.asSuperuser { c ->
+            c.createStatement().use { s ->
+                s.executeQuery(COLUMNS_SQL).use { rows ->
+                    generateSequence { if (rows.next()) rows.getString(1) else null }.toSet()
+                }
+            }
+        }
 
     @Test
     fun `INV-AC-29240 both events of the real ACC-001 check roll back or commit with its state and version`() {

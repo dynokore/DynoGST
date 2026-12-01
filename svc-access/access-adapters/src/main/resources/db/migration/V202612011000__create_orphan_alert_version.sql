@@ -1,4 +1,4 @@
--- V202611211000__create_orphan_alert_version.sql (INV-T-26786; INV-REQ-895 ACC-001; CS-19)
+-- V202612011000__create_orphan_alert_version.sql (INV-T-26786; INV-REQ-895 ACC-001; CS-19)
 -- Run only by the service's migration Job as access_migrate (never at start-up).
 -- The stateVersion counter of AccessAlertStateSettled per entity and ACC code. It survives a close, which is why it is
 -- not access.orphan_alert_state (that row is deleted when the condition ends); the runtime role cannot delete it.
