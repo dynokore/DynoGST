@@ -4,6 +4,7 @@ import com.dynokore.platform.configresolver.ConfigSchema.EventMode
 import com.dynokore.platform.tenancykernel.BindingKeyMigration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 
@@ -44,6 +45,13 @@ class ConfigSchemaBindingDdlTest {
         val text =
             ConfigSchema.ddl("svc", "config_app", "config_sys", mode) +
                 "\n(select s.bound_tenant())\nSET search_path = pg_catalog, s, pg_temp"
+        assertEquals(emptyList<Regex>(), matches(text))
+    }
+
+    @Test
+    fun `INV-AC-30360 the replay tenant function generator output matches no forbidden pattern`() {
+        val text = ConfigSchema.settingTenantsDdl("svc", "config_app", "config_sys")
+        assertTrue(text.contains(ConfigSchema.SETTING_TENANTS), "the generator output names the function")
         assertEquals(emptyList<Regex>(), matches(text))
     }
 

@@ -12,6 +12,24 @@ Precedence-ordered configuration resolution with effective dates and resolved-va
 
 Released on its own version with its own changelog. Services consume it only as a published artefact (FR-L.6).
 
+## What 6.3.0 offers (INV-T-30361, INV-AC-30360)
+
+- `PolicyReplayStateSource`: the `ReplayStateSource` of the stored policy settings (`eventType` is the `PolicyChanged`
+  type, INV-REQ-1241 behaviour 7). Every row of `config_setting` (per tenant, in `seq` order, superseded versions
+  included) and of `config_installation_setting` (under the platform tenant) is one state, built by the same
+  `PolicyPayloads` code as the live event. Scopes: TENANT all rows; ENTITY the rows whose `entity_id` equals the
+  entity (none for the installation); PERIOD `recorded_at` at or after `from` and before `to`. The cursor is the last
+  `seq` returned. A setting stored while a sync runs may or may not be in a page; its live `PolicyChanged` delivers it.
+- `tenants()` lists the tenants of the new function `config_setting_tenants()` (`ConfigSchema.SETTING_TENANTS`) and
+  the platform tenant exactly when `config_installation_setting` has a row. It runs through the port `PlatformRead`
+  (a read in a transaction bound to the platform tenant; the source binds no tenant itself) and catches no database
+  error: without the function the listing throws.
+- `ConfigSchema.settingTenantsDdl(schema, runtimeRole, sysRole)` renders that function: owned by the sys role,
+  SECURITY DEFINER with the fixed search path, execute revoked from public and granted to the runtime login only,
+  refused with SQLSTATE 42501 unless the bound tenant is the platform tenant. It adds no table grant and no policy.
+  **`ConfigSchema.ddl` does not include it and its output is unchanged**: a service must migrate the function (a Flyway
+  migration of its own, as `<svc>_migrate`) before it registers the source with its replay responder.
+
 ## What 5.0.0 changes (INV-T-5362, BREAKING)
 
 - `write_installation_setting`, `config_purge_subject`, `config_purge_tenant` and `config_option_value_maximum` read

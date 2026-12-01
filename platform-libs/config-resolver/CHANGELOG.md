@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [6.3.0] - 2026-12-01
+### Added
+- INV-T-30361 (INV-AC-30360, INV-REQ-1241 behaviour 7): `PolicyReplayStateSource`, the replay state source that re-emits every stored policy setting (and installation value) as the state the live `PolicyChanged` carries, with the port `PlatformRead`; and `ConfigSchema.settingTenantsDdl` / `ConfigSchema.SETTING_TENANTS`, the platform-bound SECURITY DEFINER function that lists the tenants holding a setting. `ConfigSchema.ddl` does not include the function and its output is unchanged; a service migrates the function before it registers the source.
+
 ## [6.2.1] - 2026-11-30
 ### Fixed
 - INV-T-30794 (INV-AC-30793, INV-REQ-2588): the audit entry of `acknowledgeControlRelaxation` always has a reason. Where no reason text is given (absent or white space only), it is the causation value of the command. The stored acknowledgement row and the response are unchanged.

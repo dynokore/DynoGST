@@ -58,6 +58,13 @@ object ConfigSchema {
      */
     const val OPTION_VALUE_MAXIMUM = "config_option_value_maximum"
 
+    /**
+     * `config_setting_tenants()`: the distinct tenants holding a row of `config_setting`, for the replay state source
+     * ([PolicyReplayStateSource.tenants]); refuses unless the bound tenant is the platform tenant. Created by
+     * [settingTenantsDdl], which [ddl] does not call: a service migrates it before it registers the source.
+     */
+    const val SETTING_TENANTS = "config_setting_tenants"
+
     /** `config_installation_mode()`: the [EventMode] [ddl] fixed, read by [WRITE_INSTALLATION_SETTING]. */
     const val INSTALLATION_MODE = "config_installation_mode"
 
@@ -167,6 +174,23 @@ object ConfigSchema {
             ConfigPurgeSql.tenant(schema, runtimeRole, sysRole),
             optionValueMaximum(schema, runtimeRole, sysRole),
         ).joinToString("\n")
+    }
+
+    /**
+     * [SETTING_TENANTS] for a schema already created by [ddl]. Run as `<svc>_migrate`, a member of [sysRole], in a
+     * Flyway migration of its own. It adds no table grant and no policy: the sys role's existing `tenant_id` select
+     * grant and `config_setting_sys_select` policy serve it. The same preconditions as [ddl] hold for
+     * `<schema>.bound_tenant()`.
+     */
+    fun settingTenantsDdl(
+        schema: String,
+        runtimeRole: String,
+        sysRole: String,
+    ): String {
+        require(SqlIdentifier.require(runtimeRole, "runtime role") != SqlIdentifier.require(sysRole, "sys role")) {
+            "the runtime login and the sys role must differ, both were '$runtimeRole'"
+        }
+        return ConfigReplaySql.settingTenants(schema, runtimeRole, sysRole)
     }
 
     /**

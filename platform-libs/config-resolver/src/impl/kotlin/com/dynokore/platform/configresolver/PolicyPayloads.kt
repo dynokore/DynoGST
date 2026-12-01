@@ -4,6 +4,7 @@ import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.CorrelationId
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.outboxandqueue.EventContext
+import com.dynokore.platform.outboxandqueue.ReplayedState
 import com.dynokore.platform.tenancykernel.TenantId
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ArrayNode
@@ -19,26 +20,44 @@ internal class PolicyPayloads(
         target: SettingTarget,
         correlation: CorrelationId,
         causation: CausationId,
-    ): EventContext {
-        val tenant = target.tenant
-        val entityId = target.entity
-        val (eventTenant, entity) =
-            when {
-                tenant == null -> TenantId.PLATFORM to EntityRef.PLATFORM
-                entityId != null -> tenant to EntityRef(entityId)
-                else -> tenant to EntityRef.TENANT_WIDE
-            }
-        return EventContext(
-            tenant = eventTenant,
-            entity = entity,
+    ): EventContext =
+        EventContext(
+            tenant = target.tenant ?: TenantId.PLATFORM,
+            entity = entityOf(target),
             docUuid = null,
             transactionDate = null,
-            aggregateKey = "config:$key:${target.scopeText}",
+            aggregateKey = aggregateKeyOf(key, target),
             aggregateVersion = null,
             correlation = correlation,
             causation = causation,
         )
-    }
+
+    private fun entityOf(target: SettingTarget): EntityRef =
+        when {
+            target.tenant == null -> EntityRef.PLATFORM
+            else -> target.entity?.let { EntityRef(it) } ?: EntityRef.TENANT_WIDE
+        }
+
+    private fun aggregateKeyOf(
+        key: VariationPointKey,
+        target: SettingTarget,
+    ) = "config:$key:${target.scopeText}"
+
+    /**
+     * The state a replay re-emits for one stored [version]: the type, aggregate key, entity and data of the live
+     * `PolicyChanged` ([policyChanged], [contextOf]'s entity and key), no document fields, no test mode.
+     */
+    fun replayed(version: SettingVersion): ReplayedState =
+        ReplayedState(
+            type = ConfigSchema.POLICY_CHANGED,
+            dataJson = policyChanged(version),
+            entity = entityOf(version.target),
+            aggregateKey = aggregateKeyOf(version.key, version.target),
+            docSequence = null,
+            docUuid = null,
+            transactionDate = null,
+            testMode = false,
+        )
 
     private fun valueNode(selected: List<SelectedOption>): ArrayNode =
         mapper.createArrayNode().apply {
