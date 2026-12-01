@@ -28,7 +28,8 @@ import java.time.Clock
 
 /**
  * The unreviewed pack activations (INV-REQ-952): the store, which is also the source the readiness run reads, the
- * period end reader, the handler of `UnreviewedActivationRecorded`, the [UnreviewedActivationLookup] over the source and one inbox consumer.
+ * period end reader, the handler of `UnreviewedActivationRecorded`, the [UnreviewedActivationLookup] over the source
+ * and one inbox consumer.
  * The consumer refuses to be built when the catalogue does not list the event type on exactly its topic (fail closed).
  * The replay delivery is not wired for this topic.
  */

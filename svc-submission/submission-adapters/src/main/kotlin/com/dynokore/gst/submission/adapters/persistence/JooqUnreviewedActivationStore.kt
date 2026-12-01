@@ -14,8 +14,8 @@ import com.dynokore.gst.submission.adapters.persistence.jooq.tables.UnreviewedAc
 /**
  * [UnreviewedActivationStore] and [UnreviewedActivationSource] over `submission.unreviewed_activation`
  * (INV-REQ-952). The write is `insert ... on conflict do nothing` (the first row of a pack type and version wins) and
- * returns whether a row was inserted. Forced row level security and the explicit tenant predicate both apply; the runtime role has no
- * update or delete grant on the activation table.
+ * returns whether a row was inserted. Forced row level security and the explicit tenant predicate both apply; the
+ * runtime role has no update or delete grant on the activation table.
  */
 class JooqUnreviewedActivationStore(
     private val dsl: DSLContext,
