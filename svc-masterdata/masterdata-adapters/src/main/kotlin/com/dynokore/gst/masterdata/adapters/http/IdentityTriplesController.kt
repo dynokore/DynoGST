@@ -4,11 +4,20 @@ import com.dynokore.gst.masterdata.application.identity.ConcurrentProposalConfli
 import com.dynokore.gst.masterdata.application.identity.ConfirmCommand
 import com.dynokore.gst.masterdata.application.identity.ConfirmIdentityTripleChange
 import com.dynokore.gst.masterdata.application.identity.ConfirmOutcome
+import com.dynokore.gst.masterdata.application.identity.DiffSide
+import com.dynokore.gst.masterdata.application.identity.IdentityTripleBundleDiff
+import com.dynokore.gst.masterdata.application.identity.IdentityTripleBundleDiffResult
 import com.dynokore.gst.masterdata.application.identity.ProposeCommand
 import com.dynokore.gst.masterdata.application.identity.ProposeIdentityTripleChange
+import com.dynokore.gst.masterdata.application.identity.ReadActiveIdentityTriples
+import com.dynokore.gst.masterdata.application.permission.TenantPermission
 import com.dynokore.gst.masterdata.contract.api.IdentityTriplesApi
 import com.dynokore.gst.masterdata.contract.model.ConfigureIdentityTripleRequest
 import com.dynokore.gst.masterdata.contract.model.IdentityTriple
+import com.dynokore.gst.masterdata.contract.model.IdentityTripleBundleEntry
+import com.dynokore.gst.masterdata.contract.model.IdentityTripleBundlePart
+import com.dynokore.gst.masterdata.contract.model.IdentityTripleChange
+import com.dynokore.gst.masterdata.contract.model.IdentityTripleDiff
 import com.dynokore.gst.masterdata.contract.model.PendingIdentityTripleChange
 import com.dynokore.gst.masterdata.domain.identity.Constitution
 import com.dynokore.gst.masterdata.domain.identity.EntityRef
@@ -20,6 +29,7 @@ import com.dynokore.platform.tenancykernel.TenantContext
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
+import com.dynokore.gst.masterdata.application.identity.IdentityTripleChange as DomainChange
 
 /**
  * TPL-08. `configureIdentityTriple` proposes and `confirmIdentityTripleChange` confirms (rulings INV-Q-7884 A and
@@ -33,7 +43,33 @@ open class IdentityTriplesController(
     private val proposeChange: ProposeIdentityTripleChange,
     private val confirmChange: ConfirmIdentityTripleChange,
     private val tenants: TenantContext,
+    private val permission: TenantPermission,
+    private val readActive: ReadActiveIdentityTriples,
 ) : IdentityTriplesApi {
+    override fun exportIdentityTriples(bundleId: String): ResponseEntity<IdentityTripleBundlePart> {
+        requireEntityConfigManage(tenants, permission)
+        return ResponseEntity.ok(IdentityTripleBundlePart(bundleId, activeTriples(readActive).map { entryOf(it) }))
+    }
+
+    override fun diffIdentityTripleBundle(
+        identityTripleBundlePart: IdentityTripleBundlePart,
+    ): ResponseEntity<IdentityTripleDiff> {
+        requireEntityConfigManage(tenants, permission)
+        val active = activeTriples(readActive)
+        val part = identityTripleBundlePart.triples.map { versionOf(it) }
+        return when (val result = IdentityTripleBundleDiff.diff(part, active)) {
+            is IdentityTripleBundleDiffResult.Diff -> {
+                ResponseEntity.ok(IdentityTripleDiff(result.changes.map { changeOf(it) }))
+            }
+
+            // The read yields one active triple per (entity, constitution), so only the part can be ambiguous.
+            is IdentityTripleBundleDiffResult.AmbiguousTriples -> {
+                check(result.side == DiffSide.PART) { "the active triples are ambiguous" }
+                invalid("the part holds two triples of one entity and constitution")
+            }
+        }
+    }
+
     @Suppress("DEPRECATION") // the property is deprecated and refused: reading it is how the refusal is made
     override fun configureIdentityTriple(
         entityRef: String,
@@ -142,7 +178,60 @@ open class IdentityTriplesController(
 
     private fun invalid(message: String): Nothing = throw ApiRefusal(ClosedErrorCode.CONTRACT_VIOLATION, message)
 
-    private companion object {
+    companion object {
+        /** `x-operation.permission` of `exportIdentityTriples` and `diffIdentityTripleBundle`. */
+        const val ENTITY_CONFIG_MANAGE = "entity-config.manage"
+
+        /** `maxItems` of `IdentityTripleBundlePart.triples` in the published contract. */
+        const val MAX_TRIPLES = 1000
+
         const val CONCURRENT_PROPOSAL_DETAIL = "another proposal of this change was stored at the same time"
     }
+}
+
+private fun versionOf(entry: IdentityTripleBundleEntry) =
+    runCatching {
+        TripleVersion(
+            EntityRef(entry.entityRef),
+            Constitution(entry.constitution),
+            com.dynokore.gst.masterdata.domain.identity
+                .IdentityTriple(entry.senderId, entry.supplierId, entry.supplierGstn),
+            entry.effectiveFrom,
+        )
+    }.getOrElse { throw ApiRefusal(ClosedErrorCode.CONTRACT_VIOLATION, "a triple of the part is invalid") }
+
+private fun entryOf(version: TripleVersion) =
+    IdentityTripleBundleEntry(
+        entityRef = version.entity.value,
+        constitution = version.constitution.code,
+        senderId = version.triple.senderId,
+        supplierId = version.triple.supplierId,
+        supplierGstn = version.triple.supplierGstn,
+        effectiveFrom = version.effectiveFrom,
+    )
+
+private fun changeOf(change: DomainChange) =
+    IdentityTripleChange(
+        path = change.path,
+        change = IdentityTripleChange.Change.valueOf(change.kind.name),
+        current = change.currentValue,
+        proposed = change.proposedValue,
+    )
+
+/** The first statement of both operations: decided per request, fail closed (INV-Q-10027). */
+private fun requireEntityConfigManage(
+    tenants: TenantContext,
+    permission: TenantPermission,
+) {
+    val actor = tenants.currentActor()
+    if (actor == null || !permission.holds(actor, IdentityTriplesController.ENTITY_CONFIG_MANAGE)) {
+        throw ApiRefusal(ClosedErrorCode.ACCESS_DENIED)
+    }
+}
+
+/** More than the contract bound of active triples is refused whole, never cut (ruling 3, OWASP ASVS V7). */
+private fun activeTriples(readActive: ReadActiveIdentityTriples): List<TripleVersion> {
+    val active = readActive.handle()
+    if (active.size > IdentityTriplesController.MAX_TRIPLES) throw ApiRefusal(ClosedErrorCode.INTERNAL_ERROR)
+    return active
 }

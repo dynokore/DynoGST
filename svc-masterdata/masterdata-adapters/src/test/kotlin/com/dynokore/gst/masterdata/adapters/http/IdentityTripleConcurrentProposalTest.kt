@@ -7,6 +7,7 @@ import com.dynokore.gst.masterdata.application.identity.ConfirmerAuthority
 import com.dynokore.gst.masterdata.application.identity.PendingChangeRepository
 import com.dynokore.gst.masterdata.application.identity.ProposalOutcome
 import com.dynokore.gst.masterdata.application.identity.ProposeIdentityTripleChange
+import com.dynokore.gst.masterdata.application.identity.ReadActiveIdentityTriples
 import com.dynokore.gst.masterdata.application.identity.TripleRepository
 import com.dynokore.gst.masterdata.contract.model.ConfigureIdentityTripleRequest
 import com.dynokore.gst.masterdata.domain.identity.EntityRef
@@ -86,6 +87,8 @@ class IdentityTripleConcurrentProposalTest {
                 BackdatedCorrections(triples, Clock.systemUTC(), { error("not asked") }, { error("not asked") }),
             ),
             tenants,
+            { _, _ -> error("not asked") },
+            ReadActiveIdentityTriples(tx, triples, Clock.systemUTC()),
         )
 
     @Test

@@ -22,6 +22,7 @@ import com.dynokore.gst.masterdata.application.identity.ConfirmerAuthority
 import com.dynokore.gst.masterdata.application.identity.ConfirmerPolicy
 import com.dynokore.gst.masterdata.application.identity.PendingChangeRepository
 import com.dynokore.gst.masterdata.application.identity.ProposeIdentityTripleChange
+import com.dynokore.gst.masterdata.application.identity.ReadActiveIdentityTriples
 import com.dynokore.gst.masterdata.application.identity.ResolveIdentityTriple
 import com.dynokore.gst.masterdata.application.identity.TripleRepository
 import com.dynokore.platform.auditlog.AuditWriter
@@ -54,6 +55,13 @@ class UseCases {
         tx: TransactionRunner,
         triples: TripleRepository,
     ) = ResolveIdentityTriple(tx, triples)
+
+    @Bean
+    fun readActiveIdentityTriples(
+        tx: TransactionRunner,
+        triples: TripleRepository,
+        clock: Clock,
+    ) = ReadActiveIdentityTriples(tx, triples, clock)
 
     @Bean
     fun pendingChangeRepository(

@@ -40,7 +40,7 @@ channel	masterdataIdentityTripleChanged	INV-T-17823	done
 channel	masterdataExampleHappened	PLACEHOLDER	open
 channel	accessSignedLinkOutcomeRecorded	INV-T-17443	done
 operation	correctCounterpartyData	INV-T-27119	done
-operation	exportIdentityTriples	INV-T-26963	open
-operation	diffIdentityTripleBundle	INV-T-26963	open
+operation	exportIdentityTriples	INV-T-26963	done
+operation	diffIdentityTripleBundle	INV-T-26963	done
 operation	dryRunRateImport	INV-T-28563	done
 operation	getRateImportDryRun	INV-T-28563	done
