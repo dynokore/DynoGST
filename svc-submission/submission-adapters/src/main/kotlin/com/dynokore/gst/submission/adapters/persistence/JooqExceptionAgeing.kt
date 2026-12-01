@@ -62,6 +62,7 @@ data class ExceptionAgeingBands(
  * predicate as well as in row level security, no write. Groups are ordered by (code, entityRef, periodRef) bytewise
  * (collation C) and paged by a keyset cursor bound to the two filters.
  */
+@Suppress("TooManyFunctions")
 class JooqExceptionAgeing(
     private val dsl: DSLContext,
     private val runner: TransactionRunner,
@@ -90,8 +91,9 @@ class JooqExceptionAgeing(
                 .filter { criteria.periodRef == null || it.periodRef == criteria.periodRef }
                 .groupBy { Triple(it.code, it.entityRef, it.periodRef) }
                 .toSortedMap(GROUP_ORDER)
-                .filterKeys { key -> after == null || GROUP_ORDER.compare(key, Triple(after[0], after[1], after[2])) > 0 }
-                .entries
+                .filterKeys { key ->
+                    after == null || GROUP_ORDER.compare(key, Triple(after[0], after[1], after[2])) > 0
+                }.entries
                 .take(criteria.limit + 1)
         val page = groups.take(criteria.limit).map { (key, members) -> group(key, members, today) }
         val next =
@@ -173,8 +175,14 @@ class JooqExceptionAgeing(
 
     private fun raisedCodes(t: java.util.UUID): List<Fact> =
         dsl
-            .select(raised.DOC_UUID, raised.VERSION, raised.CODE, raised.ENTITY_REF, raised.PERIOD_REF, raised.RAISED_AT)
-            .from(raised)
+            .select(
+                raised.DOC_UUID,
+                raised.VERSION,
+                raised.CODE,
+                raised.ENTITY_REF,
+                raised.PERIOD_REF,
+                raised.RAISED_AT,
+            ).from(raised)
             .where(raised.TENANT_ID.eq(t))
             .orderBy(raised.SEQ)
             .fetch()
@@ -235,7 +243,13 @@ class JooqExceptionAgeing(
             .where(version.TENANT_ID.eq(t))
             .and(version.STATE.`in`(LifecycleState.REJECTED.name, LifecycleState.DEAD_LETTERED.name))
             .fetch()
-            .map { Triple(checkNotNull(it.get(version.DOC_UUID)), checkNotNull(it.get(version.VERSION)), checkNotNull(it.get(version.STATE))) }
+            .map {
+                Triple(
+                    checkNotNull(it.get(version.DOC_UUID)),
+                    checkNotNull(it.get(version.VERSION)),
+                    checkNotNull(it.get(version.STATE)),
+                )
+            }
 
     /** A REJECTED or DEAD_LETTERED version is open while no later version of its document is acknowledged. */
     private fun failures(
@@ -243,7 +257,13 @@ class JooqExceptionAgeing(
         failed: List<Triple<String, Int, String>>,
         versions: Map<String, Map<Int, VersionRow>>,
     ): List<Fact> {
-        val open = failed.filter { (doc, v, _) -> versions[doc].orEmpty().none { (other, row) -> other > v && row.acknowledged } }
+        val open =
+            failed.filter { (doc, v, _) ->
+                versions[doc].orEmpty().none { (other, row) ->
+                    other > v &&
+                        row.acknowledged
+                }
+            }
         val latest = latestFailures(t, open.map { it.first }.toSet())
         return open.map { (doc, v, state) ->
             val row =
@@ -262,8 +282,15 @@ class JooqExceptionAgeing(
         val out = HashMap<Triple<String, Int, String>, Fact>()
         docs.chunked(CHUNK).forEach { part ->
             dsl
-                .select(failure.DOC_UUID, failure.VERSION, failure.STATE, failure.CODE, failure.ENTITY_REF, failure.PERIOD_REF, failure.RAISED_AT)
-                .from(failure)
+                .select(
+                    failure.DOC_UUID,
+                    failure.VERSION,
+                    failure.STATE,
+                    failure.CODE,
+                    failure.ENTITY_REF,
+                    failure.PERIOD_REF,
+                    failure.RAISED_AT,
+                ).from(failure)
                 .where(failure.TENANT_ID.eq(t))
                 .and(failure.DOC_UUID.`in`(part))
                 .orderBy(failure.SEQ)
@@ -288,8 +315,13 @@ class JooqExceptionAgeing(
 
     private fun provisionals(t: java.util.UUID): List<Fact> =
         dsl
-            .select(provisional.DOC_UUID, provisional.REASON_CODE, provisional.ENTITY_REF, provisional.PERIOD_REF, provisional.HELD_AT)
-            .from(provisional)
+            .select(
+                provisional.DOC_UUID,
+                provisional.REASON_CODE,
+                provisional.ENTITY_REF,
+                provisional.PERIOD_REF,
+                provisional.HELD_AT,
+            ).from(provisional)
             .where(provisional.TENANT_ID.eq(t))
             .and(provisional.REASON_CODE.isNotNull)
             .orderBy(provisional.DOC_UUID)
@@ -319,7 +351,9 @@ class JooqExceptionAgeing(
                 .and(version.DOC_UUID.`in`(part))
                 .fetch()
                 .forEach {
-                    out.getOrPut(checkNotNull(it.get(version.DOC_UUID))) { HashMap() }[checkNotNull(it.get(version.VERSION))] =
+                    out.getOrPut(
+                        checkNotNull(it.get(version.DOC_UUID)),
+                    ) { HashMap() }[checkNotNull(it.get(version.VERSION))] =
                         VersionRow(checkNotNull(it.get(version.STATE)), it.get(version.ACKNOWLEDGEMENT_ID) != null)
                 }
         }
@@ -339,7 +373,10 @@ class JooqExceptionAgeing(
                 .where(provisional.TENANT_ID.eq(t))
                 .and(provisional.DOC_UUID.`in`(part))
                 .fetch()
-                .forEach { out[checkNotNull(it.get(provisional.DOC_UUID))] = checkNotNull(it.get(provisional.PERIOD_REF)) }
+                .forEach {
+                    out[checkNotNull(it.get(provisional.DOC_UUID))] =
+                        checkNotNull(it.get(provisional.PERIOD_REF))
+                }
             dsl
                 .select(entry.DOC_UUID, entry.PERIOD_REF)
                 .from(entry)
@@ -369,7 +406,10 @@ class JooqExceptionAgeing(
             Comparator { a, b ->
                 listOf(a.first to b.first, a.second to b.second, a.third to b.third)
                     .map { (x, y) ->
-                        Arrays.compareUnsigned(x.toByteArray(StandardCharsets.UTF_8), y.toByteArray(StandardCharsets.UTF_8))
+                        Arrays.compareUnsigned(
+                            x.toByteArray(StandardCharsets.UTF_8),
+                            y.toByteArray(StandardCharsets.UTF_8),
+                        )
                     }.firstOrNull { it != 0 } ?: 0
             }
     }

@@ -111,7 +111,7 @@ class JooqExceptionAgeingDbTest {
         doc: String,
         version: Int,
         code: String,
-        when_: Instant = raised,
+        instant: Instant = raised,
         t: UUID = tenant,
     ) = sql(
         t,
@@ -122,15 +122,16 @@ class JooqExceptionAgeingDbTest {
         version,
         "P-$doc",
         code,
-        at(when_),
+        at(instant),
     )
 
+    @Suppress("LongParameterList")
     private fun failure(
         doc: String,
         version: Int,
         state: String,
         code: String,
-        when_: Instant = raised,
+        instant: Instant = raised,
         period: String? = "P-$doc",
     ) = sql(
         tenant,
@@ -142,7 +143,7 @@ class JooqExceptionAgeingDbTest {
         state,
         code,
         period,
-        at(when_),
+        at(instant),
     )
 
     private fun registerEntry(
@@ -181,7 +182,8 @@ class JooqExceptionAgeingDbTest {
         sql(
             tenant,
             "insert into submission.prior_solution_hold (tenant_id, doc_uuid, version, entity_ref, reason, code, " +
-                "raised_at, period_ref) values (?, ?, 1, 'E1', 'NO_PREDECESSOR_ESTABLISHED', 'SUB-017', ?::timestamptz, ?)",
+                "raised_at, period_ref) values (?, ?, 1, 'E1', 'NO_PREDECESSOR_ESTABLISHED', 'SUB-017', " +
+                "?::timestamptz, ?)",
             tenant,
             doc(doc),
             at(raised),
@@ -367,6 +369,7 @@ class JooqExceptionAgeingDbTest {
         // Same UTC date 2026-11-23: 15:00Z is 23:00 in Singapore on 11-23 (age 8), 16:00Z is 00:00 on 11-24 (age 7).
         raisedCode("sg8", 1, "SUB-098", Instant.parse("2026-11-23T15:00:00Z"))
         raisedCode("sg7", 1, "SUB-098", Instant.parse("2026-11-23T16:00:00Z"))
+
         fun counts(period: String) = read(periodRef = period).single().ageBuckets.map { it.label to it.count }
         counts("P-d0") shouldBe listOf("0-7d" to 1, "8-30d" to 0, "31d+" to 0)
         counts("P-d7") shouldBe listOf("0-7d" to 1, "8-30d" to 0, "31d+" to 0)
