@@ -22,6 +22,7 @@ dependencies {
     implementation(libs.springBoot.starterJooq)
     implementation(libs.jooq)
     runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.springBoot.flyway)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platformLauncher)
@@ -42,4 +43,16 @@ dependencies {
 tasks.withType<Test>().configureEach {
     systemProperty("notification.identity-provider.issuer-uri", "https://issuer.invalid/realms/test")
     systemProperty("service-runtime.end-user-identity.audience", "notification-svc")
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(tasks.bootJar)
+    systemProperty(
+        "gst.boot.jar",
+        tasks.bootJar
+            .get()
+            .archiveFile
+            .get()
+            .asFile.path,
+    )
 }
