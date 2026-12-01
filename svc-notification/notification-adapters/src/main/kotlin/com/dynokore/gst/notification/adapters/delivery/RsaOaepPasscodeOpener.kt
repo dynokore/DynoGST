@@ -84,7 +84,7 @@ class RsaOaepPasscodeOpener(
     }
 
     companion object {
-        const val SECRET_REF = "message-delivery-sealing-private-key"
+        const val SECRET_REF = "notification/message-delivery-sealing-private-key"
         const val MIN_BITS = 3072
         private const val KEY_ID_BYTES = 8
         private const val PEM_HEADER = "-----BEGIN PRIVATE KEY-----"
