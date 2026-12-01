@@ -472,8 +472,13 @@ open class MappingPackSupport(
         val added = after.getValue("outbox").toMutableList()
         before.getValue("outbox").forEach { added.remove(it) }
         added.size shouldBe 1
-        added.single() shouldContain "AuditEntryRecorded"
-        added.single() shouldContain action
+        // the row text is "<tenant> (<seq>,...": its type and action are read by that key and compared by equality
+        val seq = added.single().substringAfter('(').substringBefore(',')
+        val row =
+            rows(TENANT_A, "select type, data->>'action' as action from rules.outbox where seq = ${seq.toLong()}")
+                .single()
+        row["type"] shouldBe PlatformEventCatalogue.AUDIT_ENTRY_RECORDED.eventType
+        row["action"] shouldBe action
         after.filterKeys { it != "outbox" } shouldBe before.filterKeys { it != "outbox" }
         after.getValue("outbox") - added.toSet() shouldBe before.getValue("outbox")
     }

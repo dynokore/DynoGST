@@ -6,7 +6,9 @@ import com.dynokore.gst.rules.served.workloadToken
 import com.dynokore.platform.productruntime.PlatformEventCatalogue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.SpringBootTest
@@ -179,6 +181,21 @@ class RulesMappingOperationAuditTest(
                 "from rules.mapping_entry_acceptance where pack_version = '$label' and entry_id = '$entryId'",
         ).single()
 
+    /** The six members of a prior state, each equal to the value of the stored row [row]. */
+    private fun shouldBeThePriorStateOf(
+        priorState: JsonNode?,
+        row: Map<String, Any?>,
+    ) {
+        val prior = checkNotNull(priorState)
+        prior.get("rationale").asString() shouldBe row["rationale"]
+        prior.get("expiresOn").asString() shouldBe row["expires_on"]
+        prior.get("acceptedBy").asString() shouldBe row["accepted_by"]
+        micros(prior.get("acceptedAt").asString()) shouldBe row["at_micros"]
+        prior.get("acceptedIrasCode").asString() shouldBe row["accepted_iras_code"]
+        prior.get("acceptedSourceClass").asString() shouldBe row["accepted_source_class"]
+        prior.size() shouldBe 6
+    }
+
     private fun micros(instant: String): Long =
         Instant.parse(instant).let { it.epochSecond * MICROS + it.nano / NANOS_PER_MICRO }
 
@@ -238,14 +255,7 @@ class RulesMappingOperationAuditTest(
         entry.get("actor").asString() shouldBe "user-b"
         entry.get("scope").asString() shouldBe "$packId:S1"
         entry.get("reason").asString() shouldBe "new rationale"
-        val prior = checkNotNull(priorOf(entry))
-        prior.get("rationale").asString() shouldBe replaced["rationale"]
-        prior.get("expiresOn").asString() shouldBe replaced["expires_on"]
-        prior.get("acceptedBy").asString() shouldBe replaced["accepted_by"]
-        micros(prior.get("acceptedAt").asString()) shouldBe replaced["at_micros"]
-        prior.get("acceptedIrasCode").asString() shouldBe replaced["accepted_iras_code"]
-        prior.get("acceptedSourceClass").asString() shouldBe replaced["accepted_source_class"]
-        prior.size() shouldBe 6
+        shouldBeThePriorStateOf(priorOf(entry), replaced)
         entry.toString() shouldNotContain "tax.approver"
     }
 
@@ -256,6 +266,7 @@ class RulesMappingOperationAuditTest(
         ok(accept(packId, "S1", "first reason"))
         val first = entriesOf(ACCEPT, packId).single()
         first.get("actor").asString() shouldBe "user-b"
+        first.get("scope").asString() shouldBe "$packId:S1"
         first.get("reason").asString() shouldBe "first reason"
         priorOf(first) shouldBe null
         val stored = acceptanceRow(label, "S1")
@@ -264,6 +275,7 @@ class RulesMappingOperationAuditTest(
         acceptanceRow(label, "S1") shouldBe stored
         auditRows().size shouldBe start + 2
         val repeat = entriesOf(ACCEPT, packId).last()
+        repeat.get("actor").asString() shouldBe "user-b"
         repeat.get("reason").asString() shouldBe "second reason"
         repeat.get("scope").asString() shouldBe "$packId:S1"
         priorOf(repeat) shouldBe null
@@ -294,19 +306,28 @@ class RulesMappingOperationAuditTest(
         val (packId, label) = secondaryPack()
         seedExpiredAcceptance(label, "S1")
         val replaced = acceptanceRow(label, "S1")
-        acceptTwiceWhileTheFirstTransactionIsOpen(packId)
+        val blockedStatement = acceptTwiceWhileTheFirstTransactionIsOpen(packId)
         val entries = entriesOf(ACCEPT, packId)
         entries.size shouldBe 2
         val first = entries.single { it.get("reason").asString() == "first writer" }
         val second = entries.single { it.get("reason").asString() == "second writer" }
         // the first call replaced the expired row; the second read the row the first committed and left it
-        checkNotNull(priorOf(first)).get("rationale").asString() shouldBe replaced["rationale"]
+        shouldBeThePriorStateOf(priorOf(first), replaced)
         priorOf(second) shouldBe null
-        acceptanceRow(label, "S1")["rationale"] shouldBe "first writer"
+        val stored = acceptanceRow(label, "S1")["rationale"]
+        stored shouldBe "first writer"
+        stored shouldNotBe "second writer"
+        // the second call waited on the registry row lock: a SELECT waits on a lock only where it locks rows
+        // (pg_stat_activity cuts the statement before its FOR UPDATE clause)
+        blockedStatement shouldStartWith "select rules.pack_registry."
+        blockedStatement shouldContain " from rules.pack_registry "
     }
 
-    /** The first transaction stays open (it holds the pack row, parked at its audit insert) while the second starts. */
-    private fun acceptTwiceWhileTheFirstTransactionIsOpen(packId: String) {
+    /**
+     * The first transaction stays open (parked at its audit insert, after its use case) while the second starts.
+     * Returns the statement on which the second call waits.
+     */
+    private fun acceptTwiceWhileTheFirstTransactionIsOpen(packId: String): String =
         superuser().use { holder ->
             try {
                 superuserExecute(
@@ -328,10 +349,12 @@ class RulesMappingOperationAuditTest(
                             user = USER_A_TOKEN,
                         )
                     }
-                waitFor("the second acceptance never waited for the pack row") { waiting("wait_event <> 'advisory'") }
+                waitFor("the second acceptance never waited for a lock") { waiting("wait_event <> 'advisory'") }
+                val blocked = blockedStatement()
                 holder.createStatement().use { it.execute("select pg_advisory_unlock($HOLD_KEY)") }
                 ok(firstCall.get(ASYNC_SECONDS, TimeUnit.SECONDS))
                 ok(secondCall.get(ASYNC_SECONDS, TimeUnit.SECONDS))
+                blocked
             } finally {
                 holder.createStatement().use { it.execute("select pg_advisory_unlock_all()") }
                 superuserExecute(
@@ -340,7 +363,20 @@ class RulesMappingOperationAuditTest(
                 )
             }
         }
-    }
+
+    private fun blockedStatement(): String =
+        superuser().use { c ->
+            c.createStatement().use { st ->
+                st
+                    .executeQuery(
+                        "select lower(query) from pg_stat_activity where wait_event_type = 'Lock' " +
+                            "and wait_event <> 'advisory'",
+                    ).use { result ->
+                        check(result.next()) { "no statement waits for a lock" }
+                        result.getString(1).replace("\"", "")
+                    }
+            }
+        }
 
     private fun waiting(predicate: String): Boolean =
         (
@@ -395,6 +431,8 @@ class RulesMappingOperationAuditTest(
         ok(activateWith(packId, key))
         auditRows().size shouldBe start + 1
         val repeat = entriesOf(ACTIVATE, packId).last()
+        repeat.get("actor").asString() shouldBe "user-b"
+        repeat.get("scope").asString() shouldBe packId
         repeat.get("reason").asString() shouldBe key.toString()
         priorOf(repeat) shouldBe null
         entriesOf(ACTIVATE, packId).size shouldBe 2
@@ -444,7 +482,11 @@ class RulesMappingOperationAuditTest(
         val again = UUID.randomUUID()
         ok(importWith(hash, again), 201).get("packId").asString() shouldBe packId
         auditRows().size shouldBe start + 2
-        entriesOf(IMPORT, packId).last().get("reason").asString() shouldBe again.toString()
+        val repeat = entriesOf(IMPORT, packId).last()
+        repeat.get("actor").asString() shouldBe "user-a"
+        repeat.get("scope").asString() shouldBe packId
+        repeat.get("reason").asString() shouldBe again.toString()
+        priorOf(repeat) shouldBe null
         // a rejected import commits its record and records no audit entry
         importWith(hash(), UUID.randomUUID(), "ZZ").statusCode() shouldBe 422
         auditRows().size shouldBe start + 2
