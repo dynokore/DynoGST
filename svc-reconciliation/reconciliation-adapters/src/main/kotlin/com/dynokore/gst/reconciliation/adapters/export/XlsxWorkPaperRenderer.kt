@@ -155,7 +155,7 @@ class XlsxWorkPaperRenderer : WorkPaperRenderer {
     ) {
         private var next = 0
 
-        /** The text of a piece; a U+000A at the cut is dropped (the rows joined restore it), so no row ends empty. */
+        /** The text of a piece; a U+000A at the cut is dropped, so the row holds no empty line (rows joined restore it). */
         private fun pieceText(
             lines: List<String>,
             last: Boolean,
@@ -209,8 +209,6 @@ internal object WrapEstimate {
     private const val SPACE = 0x20
     private const val TILDE = 0x7E
     private const val TAMIL_UNITS = 3
-    private const val CAPACITY_NUM = 9
-    private const val CAPACITY_DEN = 10
     private const val WIDE_UNITS = 2
     private val WIDE_ASCII = setOf('m'.code, 'w'.code, '@'.code, '%'.code, '&'.code)
 
@@ -221,7 +219,7 @@ internal object WrapEstimate {
             else -> WIDE_UNITS
         }
 
-    fun capacity(width: Int): Int = (width - 1) * CAPACITY_NUM / CAPACITY_DEN
+    fun capacity(width: Int): Int = (width - 1) * 9 / 10
 
     /**
      * The lines of [text]; their concatenation equals [text] (the U+000A that ends a part stays at the end of the last

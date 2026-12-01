@@ -642,12 +642,6 @@ class PdfWorkPaperRendererTest {
         assertEquals(1, pages(first.bytes).size)
         assertTrue(pages(render(big()).bytes).size > 1)
     }
-}
-
-class PdfWorkPaperRendererPrintTest {
-    private val renderer = PdfWorkPaperRenderer()
-
-    private fun render(export: WorkPaperExport) = renderer.render(export, ExportFormat.PDF)
 
     private class Glyph(
         val page: Int,
@@ -703,7 +697,7 @@ class PdfWorkPaperRendererPrintTest {
     private fun assertNoOverlap(glyphs: List<Glyph>) {
         glyphs.groupBy { it.page }.forEach { (page, onPage) ->
             val sorted = onPage.sortedBy { it.baseline }
-            val cluster = mutableListOf<Glyph>()
+            var cluster = mutableListOf<Glyph>()
 
             fun check() {
                 var maxRight = Float.NEGATIVE_INFINITY
@@ -715,7 +709,7 @@ class PdfWorkPaperRendererPrintTest {
             sorted.forEach {
                 if (cluster.isNotEmpty() && it.baseline - cluster.last().baseline > 0.5f) {
                     check()
-                    cluster.clear()
+                    cluster = mutableListOf()
                 }
                 cluster += it
             }
