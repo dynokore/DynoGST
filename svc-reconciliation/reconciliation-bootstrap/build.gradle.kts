@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.springBoot.starterJooq)
     implementation(libs.jooq)
     runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.springBoot.flyway)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platformLauncher)
@@ -35,4 +36,16 @@ dependencies {
     testImplementation(libs.platform.serviceRuntime.api) {
         capabilities { requireCapability("com.dynokore.platform:service-runtime-test-fixtures") }
     }
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(tasks.bootJar)
+    systemProperty(
+        "gst.boot.jar",
+        tasks.bootJar
+            .get()
+            .archiveFile
+            .get()
+            .asFile.path,
+    )
 }

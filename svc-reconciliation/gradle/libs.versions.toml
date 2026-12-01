@@ -64,6 +64,7 @@ springBoot-starterJdbc = { module = "org.springframework.boot:spring-boot-starte
 springBoot-starterJooq = { module = "org.springframework.boot:spring-boot-starter-jooq" }
 springBoot-starterActuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
 springBoot-starterValidation = { module = "org.springframework.boot:spring-boot-starter-validation" }
+springBoot-flyway = { module = "org.springframework.boot:spring-boot-flyway" }
 swagger-annotations = { module = "io.swagger.core.v3:swagger-annotations-jakarta", version.ref = "swaggerAnnotations" }
 assertj-core = { module = "org.assertj:assertj-core" }
 snakeyaml = { module = "org.yaml:snakeyaml" }
