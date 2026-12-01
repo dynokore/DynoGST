@@ -58,6 +58,7 @@ assertj-core = { module = "org.assertj:assertj-core" }
 snakeyaml = { module = "org.yaml:snakeyaml" }
 springBoot-test = { module = "org.springframework.boot:spring-boot-test" }
 springBoot-autoconfigure = { module = "org.springframework.boot:spring-boot-autoconfigure" }
+springBoot-flyway = { module = "org.springframework.boot:spring-boot-flyway" }
 spring-context = { module = "org.springframework:spring-context" }
 jooq = { module = "org.jooq:jooq", version.ref = "jooq" }
 flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }

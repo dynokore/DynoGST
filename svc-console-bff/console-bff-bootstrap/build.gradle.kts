@@ -26,6 +26,7 @@ dependencies {
     implementation(project(":console-bff-application"))
     implementation(project(":console-bff-domain"))
     runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.springBoot.flyway)
     // the /metrics endpoint of the management server (API-33): the Prometheus scrape format
     runtimeOnly(libs.micrometer.registryPrometheus)
     testImplementation(platform(libs.junit.bom))
@@ -51,4 +52,16 @@ dependencies {
         implementation(libs.tomcat.embedEl)
         implementation(libs.tomcat.embedWebsocket)
     }
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(tasks.bootJar)
+    systemProperty(
+        "gst.boot.jar",
+        tasks.bootJar
+            .get()
+            .archiveFile
+            .get()
+            .asFile.path,
+    )
 }
