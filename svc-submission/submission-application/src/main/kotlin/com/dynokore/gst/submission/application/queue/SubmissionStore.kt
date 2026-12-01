@@ -141,8 +141,8 @@ interface InFlightStore {
     ): List<VersionState>
 
     /**
-     * Up to [limit] Doc UUIDs with a `READY` version that has no prior-solution hold row (INV-REQ-1110) and no version
-     * in one of the four in-flight states.
+     * Up to [limit] Doc UUIDs with a `READY` version that has no prior-solution hold row (INV-REQ-1110), no amendment
+     * hold row (INV-REQ-577) and no version in one of the four in-flight states.
      */
     fun waitingDocUuids(
         tenant: TenantId,
@@ -157,6 +157,8 @@ class VersionState(
     val submissionType: SubmissionKind,
     /** True when the version has a SUB-017 prior-solution hold row, resolved or not (INV-REQ-1110). */
     val priorSolutionHeld: Boolean,
+    /** True when the version has a SUB-015 amendment hold row (INV-REQ-577). */
+    val amendmentHeld: Boolean,
 )
 
 /** The `submission` row as the despatch step reads it. */

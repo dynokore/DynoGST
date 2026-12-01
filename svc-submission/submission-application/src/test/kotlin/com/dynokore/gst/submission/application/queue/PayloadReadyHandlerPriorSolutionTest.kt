@@ -222,8 +222,15 @@ class PayloadReadyHandlerPriorSolutionTest {
             ): List<VersionState> =
                 rows
                     .filterKeys { it.first == tenant && it.second == docUuid }
-                    .map { (key, row) -> VersionState(key.third, row.state, SubmissionKind.TYPE_1B, key in holds) }
-                    .sortedBy { it.version }
+                    .map { (key, row) ->
+                        VersionState(
+                            key.third,
+                            row.state,
+                            SubmissionKind.TYPE_1B,
+                            key in holds,
+                            amendmentHeld = false,
+                        )
+                    }.sortedBy { it.version }
 
             override fun waitingDocUuids(
                 tenant: TenantId,

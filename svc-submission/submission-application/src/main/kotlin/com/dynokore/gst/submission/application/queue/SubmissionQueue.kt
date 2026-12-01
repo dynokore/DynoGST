@@ -41,6 +41,9 @@ sealed interface EnqueueResult {
      * keeps its state and no queue item exists.
      */
     data object PriorSolutionHeld : EnqueueResult
+
+    /** The version has a SUB-015 amendment hold row (INV-REQ-577): nothing was written, no queue item exists. */
+    data object AmendmentHeld : EnqueueResult
 }
 
 /** The result of [SubmissionQueue.releaseNext]. */
@@ -119,7 +122,9 @@ class SubmissionQueue(
             val rows = versions.lockVersions(tenants.current(), doc)
             val next =
                 rows.firstOrNull {
-                    it.state == LifecycleState.READY && isOnScheduledPath(it.submissionType) && !it.priorSolutionHeld
+                    it.state == LifecycleState.READY && isOnScheduledPath(it.submissionType) &&
+                        !it.priorSolutionHeld &&
+                        !it.amendmentHeld
                 }
             if (next == null || rows.any { InFlight.isInFlight(it.state) }) {
                 ReleaseResult.NothingToRelease
@@ -130,6 +135,7 @@ class SubmissionQueue(
                     is EnqueueResult.Waiting,
                     EnqueueResult.NotScheduled,
                     EnqueueResult.PriorSolutionHeld,
+                    EnqueueResult.AmendmentHeld,
                     -> ReleaseResult.NothingToRelease
                 }
             }
@@ -151,6 +157,10 @@ class SubmissionQueue(
 
             row.priorSolutionHeld -> {
                 EnqueueResult.PriorSolutionHeld
+            }
+
+            row.amendmentHeld -> {
+                EnqueueResult.AmendmentHeld
             }
 
             else -> {

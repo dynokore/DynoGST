@@ -70,10 +70,18 @@ class HeldReleaseTest {
                                     LifecycleState.QUEUED,
                                     SubmissionKind.TYPE_1B,
                                     priorSolutionHeld = false,
+                                    amendmentHeld = false,
                                 ),
                             )
                         }.orEmpty()
-                return other + VersionState(1, LifecycleState.READY, SubmissionKind.TYPE_1B, priorSolutionHeld = false)
+                return other +
+                    VersionState(
+                        1,
+                        LifecycleState.READY,
+                        SubmissionKind.TYPE_1B,
+                        priorSolutionHeld = false,
+                        amendmentHeld = false,
+                    )
             }
 
             override fun waitingDocUuids(

@@ -119,7 +119,15 @@ class HeldCreditNoteSweeperTest {
                 tenant: TenantId,
                 docUuid: String,
             ): List<VersionState> =
-                listOf(VersionState(1, LifecycleState.READY, SubmissionKind.TYPE_1B, priorSolutionHeld = false))
+                listOf(
+                    VersionState(
+                        1,
+                        LifecycleState.READY,
+                        SubmissionKind.TYPE_1B,
+                        priorSolutionHeld = false,
+                        amendmentHeld = false,
+                    ),
+                )
 
             override fun waitingDocUuids(
                 tenant: TenantId,

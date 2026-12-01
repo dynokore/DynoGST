@@ -59,7 +59,13 @@ class PriorSolutionCheckTest {
             ): List<VersionState> {
                 asked += "versions $tenant $docUuid"
                 return versionsRead().mapIndexed { index, state ->
-                    VersionState(index + 1, state, SubmissionKind.TYPE_1B, priorSolutionHeld = false)
+                    VersionState(
+                        index + 1,
+                        state,
+                        SubmissionKind.TYPE_1B,
+                        priorSolutionHeld = false,
+                        amendmentHeld = false,
+                    )
                 }
             }
 

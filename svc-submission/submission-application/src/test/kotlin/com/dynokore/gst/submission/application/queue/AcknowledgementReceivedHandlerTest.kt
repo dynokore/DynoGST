@@ -54,7 +54,15 @@ class AcknowledgementReceivedHandlerTest {
                 docUuid: String,
             ): List<VersionState> {
                 calls += "lockVersions"
-                return states.map { VersionState(it.key, it.value, SubmissionKind.TYPE_1B, priorSolutionHeld = false) }
+                return states.map {
+                    VersionState(
+                        it.key,
+                        it.value,
+                        SubmissionKind.TYPE_1B,
+                        priorSolutionHeld = false,
+                        amendmentHeld = false,
+                    )
+                }
             }
 
             override fun waitingDocUuids(
@@ -246,7 +254,16 @@ class AcknowledgementReceivedHandlerTest {
                 override fun lockVersions(
                     tenant: TenantId,
                     docUuid: String,
-                ): List<VersionState> = listOf(VersionState(1, SENT, SubmissionKind.TYPE_1B, priorSolutionHeld = false))
+                ): List<VersionState> =
+                    listOf(
+                        VersionState(
+                            1,
+                            SENT,
+                            SubmissionKind.TYPE_1B,
+                            priorSolutionHeld = false,
+                            amendmentHeld = false,
+                        ),
+                    )
             }
         val skewed =
             AcknowledgementReceivedHandler(

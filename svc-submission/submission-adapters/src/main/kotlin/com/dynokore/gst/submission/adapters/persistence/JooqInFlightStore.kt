@@ -1,5 +1,6 @@
 package com.dynokore.gst.submission.adapters.persistence
 
+import com.dynokore.gst.submission.adapters.persistence.jooq.tables.AmendmentHold
 import com.dynokore.gst.submission.adapters.persistence.jooq.tables.PriorSolutionHold
 import com.dynokore.gst.submission.adapters.persistence.jooq.tables.Submission
 import com.dynokore.gst.submission.application.queue.InFlightStore
@@ -22,8 +23,13 @@ class JooqInFlightStore(
     ): List<VersionState> {
         val s = Submission.SUBMISSION_
         return dsl
-            .select(s.VERSION, s.STATE, s.SUBMISSION_TYPE, DSL.field(priorSolutionHoldExists()))
-            .from(s)
+            .select(
+                s.VERSION,
+                s.STATE,
+                s.SUBMISSION_TYPE,
+                DSL.field(priorSolutionHoldExists()),
+                DSL.field(amendmentHoldExists()),
+            ).from(s)
             .where(s.TENANT_ID.eq(tenant.value))
             .and(s.DOC_UUID.eq(docUuid))
             .orderBy(s.VERSION)
@@ -35,6 +41,7 @@ class JooqInFlightStore(
                     LifecycleState.valueOf(checkNotNull(it.value2())),
                     SubmissionKind.valueOf(checkNotNull(it.value3())),
                     checkNotNull(it.value4()),
+                    checkNotNull(it.value5()),
                 )
             }
     }
@@ -51,6 +58,7 @@ class JooqInFlightStore(
             .and(s.STATE.eq(LifecycleState.READY.name))
             .and(s.SUBMISSION_TYPE.ne(SubmissionKind.TYPE_1A.name))
             .andNot(priorSolutionHoldExists())
+            .andNot(amendmentHoldExists())
             .and(
                 s.DOC_UUID.notIn(
                     dsl
@@ -75,6 +83,23 @@ class JooqInFlightStore(
 internal fun priorSolutionHoldExists(): Condition {
     val s = Submission.SUBMISSION_
     val h = PriorSolutionHold.PRIOR_SOLUTION_HOLD
+    return DSL.exists(
+        DSL
+            .selectOne()
+            .from(h)
+            .where(h.TENANT_ID.eq(s.TENANT_ID))
+            .and(h.DOC_UUID.eq(s.DOC_UUID))
+            .and(h.VERSION.eq(s.VERSION)),
+    )
+}
+
+/**
+ * True when the `submission` row of the enclosing statement has a SUB-015 amendment hold row (INV-REQ-577). No
+ * resolution is read. An EXISTS subquery for the same reason as [priorSolutionHoldExists].
+ */
+internal fun amendmentHoldExists(): Condition {
+    val s = Submission.SUBMISSION_
+    val h = AmendmentHold.AMENDMENT_HOLD
     return DSL.exists(
         DSL
             .selectOne()
