@@ -37,7 +37,55 @@ class WithdrawalDecisionTest {
         versions: List<LifecycleState>,
         permitted: Boolean = true,
         reason: String? = this.reason,
+    ) = WithdrawalDecision.decide(WithdrawalInput(permitted, reason, versions.map { WithdrawalVersion(it, false) }))
+
+    private fun decideWith(
+        versions: List<WithdrawalVersion>,
+        permitted: Boolean = true,
+        reason: String? = this.reason,
     ) = WithdrawalDecision.decide(WithdrawalInput(permitted, reason, versions))
+
+    @Test
+    fun `INV-AC-30868 a single QUEUED version with an attempt is refused with SUB_021`() {
+        decideWith(listOf(WithdrawalVersion(QUEUED, true))) shouldBe Refused(RefusalCode.SUB_021)
+    }
+
+    @ParameterizedTest(name = "INV-AC-30868 {0} with an attempt alone is refused")
+    @EnumSource(
+        value = LifecycleState::class,
+        names = ["QUEUED", "READY", "HELD", "BLOCKED", "INGESTED", "AWAITING_PRECEDING"],
+    )
+    fun `INV-AC-30868 each withdrawable state with an attempt as the single version is refused`(state: LifecycleState) {
+        decideWith(listOf(WithdrawalVersion(state, true))) shouldBe Refused(RefusalCode.SUB_021)
+    }
+
+    @Test
+    fun `INV-AC-30868 a CANCELLED version with an attempt before a QUEUED one without is refused`() {
+        decideWith(
+            listOf(WithdrawalVersion(CANCELLED, true), WithdrawalVersion(QUEUED, false)),
+        ) shouldBe Refused(RefusalCode.SUB_021)
+    }
+
+    @Test
+    fun `INV-AC-30868 a CANCELLED version without an attempt before a QUEUED one without gives Withdraw`() {
+        decideWith(
+            listOf(WithdrawalVersion(CANCELLED, false), WithdrawalVersion(QUEUED, false)),
+        ) shouldBe Withdraw
+    }
+
+    @Test
+    fun `INV-AC-30868 a current WITHDRAWN version after a version with an attempt is AlreadyWithdrawn`() {
+        decideWith(
+            listOf(WithdrawalVersion(CANCELLED, true), WithdrawalVersion(WITHDRAWN, false)),
+        ) shouldBe AlreadyWithdrawn
+    }
+
+    @Test
+    fun `INV-AC-30868 SRT_004 and SRT_001 win also when a version has an attempt`() {
+        val attempt = listOf(WithdrawalVersion(QUEUED, true))
+        decideWith(attempt, permitted = false) shouldBe Refused(RefusalCode.SRT_004)
+        decideWith(attempt, reason = null) shouldBe Refused(RefusalCode.SRT_001)
+    }
 
     private val withdrawable = setOf(INGESTED, HELD, BLOCKED, READY, AWAITING_PRECEDING, QUEUED)
 

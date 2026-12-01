@@ -33,7 +33,16 @@ enum class RefusalCode(
 data class WithdrawalInput(
     val callerHoldsPermission: Boolean,
     val reason: String?,
-    val versions: List<LifecycleState>,
+    val versions: List<WithdrawalVersion>,
+)
+
+/**
+ * One version of the document: its [state] and whether it has a submission attempt (INV-Q-30867 A: a version with an
+ * attempt counts as sent). No default value, so a caller cannot leave the fact out.
+ */
+data class WithdrawalVersion(
+    val state: LifecycleState,
+    val hasSubmissionAttempt: Boolean,
 )
 
 sealed interface WithdrawalDecision {
@@ -50,7 +59,8 @@ sealed interface WithdrawalDecision {
     companion object {
         /**
          * Pure: no state, no clock; equal input gives equal output. The first rule that applies wins (INV-Q-6942 A):
-         * no document, no permission, bad reason, already withdrawn, sent to the Access Point, last version not open.
+         * no document, no permission, bad reason, already withdrawn, sent to the Access Point or with a submission
+         * attempt, last version not open.
          */
         fun decide(input: WithdrawalInput): WithdrawalDecision {
             val versions = input.versions
@@ -58,9 +68,9 @@ sealed interface WithdrawalDecision {
                 versions.isEmpty() -> Refused(RefusalCode.SRT_005)
                 !input.callerHoldsPermission -> Refused(RefusalCode.SRT_004)
                 !validReason(input.reason) -> Refused(RefusalCode.SRT_001)
-                versions.last() == LifecycleState.WITHDRAWN -> AlreadyWithdrawn
-                versions.any(::wasSentToAccessPoint) -> Refused(RefusalCode.SUB_021)
-                withdrawable(versions.last()) -> Withdraw
+                versions.last().state == LifecycleState.WITHDRAWN -> AlreadyWithdrawn
+                versions.any(::sent) -> Refused(RefusalCode.SUB_021)
+                withdrawable(versions.last().state) -> Withdraw
                 else -> Refused(RefusalCode.SUB_021)
             }
         }
@@ -68,6 +78,9 @@ sealed interface WithdrawalDecision {
         /** A REJECTED version reached the Access Point; [isTransmitted] itself keeps its eight states. */
         fun wasSentToAccessPoint(state: LifecycleState): Boolean =
             isTransmitted(state) || state == LifecycleState.REJECTED
+
+        private fun sent(version: WithdrawalVersion): Boolean =
+            version.hasSubmissionAttempt || wasSentToAccessPoint(version.state)
 
         private fun validReason(reason: String?): Boolean =
             reason != null && reason.isNotBlank() && reason.codePointCount(0, reason.length) <= MAX_REASON_CODE_POINTS
