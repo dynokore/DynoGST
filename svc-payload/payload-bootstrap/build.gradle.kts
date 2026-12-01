@@ -23,6 +23,7 @@ dependencies {
     implementation(libs.springBoot.starterJooq)
     implementation(libs.jooq)
     runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.springBoot.flyway)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platformLauncher)
@@ -43,4 +44,17 @@ tasks.withType<Test>().configureEach {
             "contracts-repo/platform-contracts/payload/${libs.versions.platformContractsBundle.get()}",
         )
     systemProperty("gst.contract.dir", contractDir.get().asFile.path)
+}
+
+// MigrationRunnerPackagingTest opens the boot jar that the image is built from.
+tasks.withType<Test>().configureEach {
+    dependsOn(tasks.bootJar)
+    systemProperty(
+        "gst.boot.jar",
+        tasks.bootJar
+            .get()
+            .archiveFile
+            .get()
+            .asFile.path,
+    )
 }
