@@ -1,6 +1,7 @@
 package com.dynokore.platform.serviceruntime.identity
 
 import com.dynokore.platform.serviceruntime.client.InternalRestClientAutoConfiguration
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TenantContextImpl
 import io.kotest.matchers.shouldBe
@@ -23,6 +24,7 @@ class FlowContextWiringTest {
             ).withBean(FlowContextKeys::class.java, { FlowContextTestSupport.keys() })
             .withBean(TenantContext::class.java, { TenantContextImpl() })
             .withBean(Clock::class.java, { FlowContextTestSupport.CLOCK })
+            .withBean(SystemFlowRefusalMetrics::class.java, { SystemFlowRefusalMetrics { _, _, _ -> } })
 
     @Test
     fun `INV-AC-8251 the flow-context filter follows the calling-service filter and the interceptor is a bean`() {

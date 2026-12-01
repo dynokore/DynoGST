@@ -1,6 +1,7 @@
 package com.dynokore.platform.serviceruntime.identity
 
 import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.serviceruntime.replica.BreakGlassSessionView
 import com.dynokore.platform.serviceruntime.resilience.ResilienceAutoConfiguration
 import com.dynokore.platform.tenancykernel.TenantContextImpl
@@ -117,6 +118,9 @@ internal class ErConfig {
 
 @Configuration(proxyBeanMethods = false)
 internal class ErOrderStubs {
+    @Bean
+    fun noopSystemFlowRefusalMetrics(): SystemFlowRefusalMetrics = SystemFlowRefusalMetrics { _, _, _ -> }
+
     @Bean fun breakGlassSessionView(): BreakGlassSessionView = BreakGlassSessionView { _, _, _ -> null }
 
     @Bean fun clock(): java.time.Clock = java.time.Clock.systemUTC()

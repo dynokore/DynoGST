@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.http.StoredResponse
 import com.dynokore.platform.serviceruntime.logging.CorrelationContext
@@ -45,6 +46,7 @@ sealed interface EdgeCallers {
  */
 class SyncEdgeCallerFilter private constructor(
     parsed: List<OperationLine<EdgeCallers>>,
+    private val refusals: SystemFlowRefusalMetrics,
 ) : Filter {
     private val lines = OperationLines.of(parsed, RESOURCE, "callers") { a, b -> same(a, b) }
 
@@ -70,6 +72,13 @@ class SyncEdgeCallerFilter private constructor(
         }
         val expected = serving?.let { describe(it.payload) } ?: "no line"
         log.warn("sync-edge caller refused: {} {} expects {}", http.method, path, expected)
+        refusals.refused(
+            caller,
+            serving?.let {
+                "${it.method} ${it.template}"
+            },
+            SystemFlowRefusalMetrics.Reason.NOT_DECLARED_CALLER,
+        )
         val correlation = CorrelationContext.currentCorrelationId()?.value ?: "http:${UUID.randomUUID()}"
         refuse(response as HttpServletResponse, Problems.accessDenied(correlation))
     }
@@ -113,17 +122,24 @@ class SyncEdgeCallerFilter private constructor(
         ): Boolean =
             if (a is EdgeCallers.Named && b is EdgeCallers.Named) a.services.toSet() == b.services.toSet() else a == b
 
-        fun from(loader: ClassLoader): SyncEdgeCallerFilter =
+        fun from(
+            loader: ClassLoader,
+            refusals: SystemFlowRefusalMetrics,
+        ): SyncEdgeCallerFilter =
             SyncEdgeCallerFilter(
                 loader.getResources(RESOURCE).toList().flatMap { url ->
                     url.readText().removeSuffix("\n").takeIf { it.isNotEmpty() }?.split('\n').orEmpty().map {
                         parse("$RESOURCE $url", it)
                     }
                 },
+                refusals,
             )
 
         /** [lines] are the raw text lines of one resource, for tests. */
-        fun of(lines: List<String>): SyncEdgeCallerFilter = SyncEdgeCallerFilter(lines.map { parse(RESOURCE, it) })
+        fun of(
+            lines: List<String>,
+            refusals: SystemFlowRefusalMetrics,
+        ): SyncEdgeCallerFilter = SyncEdgeCallerFilter(lines.map { parse(RESOURCE, it) }, refusals)
 
         private fun parse(
             origin: String,

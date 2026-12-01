@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.http.StoredResponse
@@ -42,6 +43,7 @@ class FlowContextFilter internal constructor(
     private val clock: ObjectProvider<Clock>,
     private val tenants: ObjectProvider<TenantContext>,
     private val resolvers: ObjectProvider<EndUserPrincipalResolver>,
+    private val refusals: SystemFlowRefusalMetrics,
 ) : Filter {
     private val log = LoggerFactory.getLogger(FlowContextFilter::class.java)
 
@@ -75,9 +77,11 @@ class FlowContextFilter internal constructor(
         } catch (e: Refused) {
             context = e.context
             result = e.result
+            refusals.refused(caller, operation, reasonOf(e.result))
             refuse(out, e.status ?: Problems.accessDenied(correlation))
         } catch (e: FlowContextRefusedException) {
             result = "REFUSED_${e.reason.uppercase()}"
+            refusals.refused(caller, operation, SystemFlowRefusalMetrics.Reason.ENTITY_OUTSIDE)
             refuse(out, Problems.accessDenied(correlation))
         } catch (e: Exception) {
             val refusal = refusalIn(e)
@@ -86,11 +90,20 @@ class FlowContextFilter internal constructor(
                 throw e
             }
             result = "REFUSED_${refusal.reason.uppercase()}"
+            refusals.refused(caller, operation, SystemFlowRefusalMetrics.Reason.ENTITY_OUTSIDE)
             refuse(out, Problems.accessDenied(correlation))
         } finally {
             log.info(line(caller, context, operation, result))
         }
     }
+
+    private fun reasonOf(result: String): SystemFlowRefusalMetrics.Reason =
+        when (result) {
+            "REFUSED_NO_CONTEXT" -> CONTEXT_MISSING
+            "REFUSED_PRINCIPAL" -> SystemFlowRefusalMetrics.Reason.UNAUTHENTICATED
+            "REFUSED_ISSUER_UNAVAILABLE" -> SystemFlowRefusalMetrics.Reason.ISSUER_UNAVAILABLE
+            else -> CONTEXT_INVALID
+        }
 
     private class Verified(
         val context: FlowContext,
@@ -221,6 +234,8 @@ class FlowContextFilter internal constructor(
         }
 
     companion object {
+        private val CONTEXT_MISSING = SystemFlowRefusalMetrics.Reason.CONTEXT_MISSING
+        private val CONTEXT_INVALID = SystemFlowRefusalMetrics.Reason.CONTEXT_INVALID
         const val RESULT_ACCEPTED = "ACCEPTED"
         private const val RESULT_FAILED = "FAILED"
         private const val MAX_CAUSES = 16

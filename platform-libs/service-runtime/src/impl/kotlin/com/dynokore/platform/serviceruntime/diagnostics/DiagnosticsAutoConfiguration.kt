@@ -35,6 +35,11 @@ class DiagnosticsAutoConfiguration {
     ): ErrorCodeMetrics = MicrometerErrorCodeMetrics(meterRegistry, recorder)
 
     @Bean
+    @ConditionalOnMissingBean(SystemFlowRefusalMetrics::class)
+    fun systemFlowRefusalMetrics(meterRegistry: MeterRegistry): SystemFlowRefusalMetrics =
+        MicrometerSystemFlowRefusalMetrics(meterRegistry)
+
+    @Bean
     @ConditionalOnMissingBean
     @Suppress("LongParameterList") // a Spring @Bean factory; INV-Q-4629 (CS-50)
     fun diagnosticsEndpoint(

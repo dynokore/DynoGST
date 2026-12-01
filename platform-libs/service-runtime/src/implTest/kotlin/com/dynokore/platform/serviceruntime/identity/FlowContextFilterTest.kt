@@ -5,6 +5,7 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TenantContextImpl
 import com.dynokore.platform.tenancykernel.TenantId
@@ -77,6 +78,7 @@ class FlowContextFilterTest {
         provider(Clock::class.java, clock),
         provider(TenantContext::class.java, tenants),
         provider(EndUserPrincipalResolver::class.java, resolver),
+        SystemFlowRefusalMetrics { _, _, _ -> },
     )
 
     private val chain =

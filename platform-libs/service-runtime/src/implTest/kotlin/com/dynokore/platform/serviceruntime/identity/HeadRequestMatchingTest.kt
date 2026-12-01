@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.serviceruntime.replica.AuthorityVerdict
 import com.dynokore.platform.serviceruntime.replica.AuthorizationRequest
@@ -264,6 +265,7 @@ class HeadRequestMatchingTest {
                 provider(Clock::class.java, FlowContextTestSupport.CLOCK),
                 provider(TenantContext::class.java, TenantContextImpl()),
                 provider(EndUserPrincipalResolver::class.java, null),
+                SystemFlowRefusalMetrics { _, _, _ -> },
             )
         for (method in listOf("GET", "HEAD")) {
             val request =
@@ -352,7 +354,16 @@ class HeadRequestMatchingTest {
 
     @Test
     fun `INV-AC-29830 the sync-edge filter still refuses a HEAD on an internal GET line`() {
-        val filter = SyncEdgeCallerFilter.of(listOf("GET\t/internal/v1/a\tcontrol-plane-svc"))
+        val filter =
+            SyncEdgeCallerFilter.of(
+                listOf("GET\t/internal/v1/a\tcontrol-plane-svc"),
+                SystemFlowRefusalMetrics {
+                    _,
+                    _,
+                    _,
+                    ->
+                },
+            )
 
         fun call(method: String) =
             outcome(

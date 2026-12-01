@@ -1,6 +1,7 @@
 package com.dynokore.platform.serviceruntime.identity
 
 import com.dynokore.platform.serviceruntime.client.PeersProperties
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.tenancykernel.TenantContext
 import org.springframework.beans.factory.ObjectProvider
@@ -91,10 +92,14 @@ class IdentityAutoConfiguration {
 
     /** Refuses a verified caller the contract's `x-sync-edge` of the operation does not name (INV-AC-8455). */
     @Bean
-    fun syncEdgeCallerFilter(resources: ResourceLoader): FilterRegistrationBean<SyncEdgeCallerFilter> =
+    fun syncEdgeCallerFilter(
+        resources: ResourceLoader,
+        refusals: SystemFlowRefusalMetrics,
+    ): FilterRegistrationBean<SyncEdgeCallerFilter> =
         FilterRegistrationBean(
             SyncEdgeCallerFilter.from(
                 checkNotNull(resources.classLoader) { "no class loader to read the contract resources" },
+                refusals,
             ),
         ).apply {
             order = ORDER_SYNC_EDGE_CALLER
@@ -164,8 +169,9 @@ class IdentityAutoConfiguration {
         clock: ObjectProvider<Clock>,
         tenants: ObjectProvider<TenantContext>,
         resolvers: ObjectProvider<EndUserPrincipalResolver>,
+        refusals: SystemFlowRefusalMetrics,
     ): FilterRegistrationBean<FlowContextFilter> =
-        FilterRegistrationBean(FlowContextFilter(operations, keys, clock, tenants, resolvers)).apply {
+        FilterRegistrationBean(FlowContextFilter(operations, keys, clock, tenants, resolvers, refusals)).apply {
             order = ORDER_FLOW_CONTEXT
             urlPatterns = listOf("/*")
         }

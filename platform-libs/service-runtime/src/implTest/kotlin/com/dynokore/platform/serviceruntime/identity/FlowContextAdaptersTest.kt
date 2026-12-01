@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.serviceruntime.replica.OperationRoleMap
 import com.dynokore.platform.serviceruntime.replica.OperatorSessionKey
@@ -412,6 +413,7 @@ class FlowContextAdaptersTest {
                 provider(Clock::class.java, clock),
                 provider(TenantContext::class.java, tenants),
                 DefaultListableBeanFactory().getBeanProvider(EndUserPrincipalResolver::class.java),
+                SystemFlowRefusalMetrics { _, _, _ -> },
             )
         val request = MockHttpServletRequest("POST", "/v1/closeTenant")
         request.addHeader(FlowContext.HEADER_NAME, header)
@@ -438,6 +440,7 @@ class FlowContextAdaptersTest {
                     "service-runtime.workload-identity.audience=canonical-svc",
                     "service-runtime.workload-identity.jwk-set-uri=http://localhost:1/jwks",
                 ).withBean(TenantContext::class.java, { TenantContextImpl() })
+                .withBean(SystemFlowRefusalMetrics::class.java, { SystemFlowRefusalMetrics { _, _, _ -> } })
                 .withBean(Clock::class.java, { clock })
         runner.withBean(AuthorityReplica::class.java, { replica }).run {
             (it.getBean(FlowContextKeys::class.java) is AccessKeysFlowContextKeys) shouldBe true

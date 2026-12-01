@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.serviceruntime.resilience.ResilienceAutoConfiguration
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainExactly
@@ -91,6 +92,9 @@ internal object EdgeProbe {
 @Configuration(proxyBeanMethods = false)
 @Import(TomcatServletWebServerAutoConfiguration::class, IdentityAutoConfiguration::class)
 internal class EdgeConfig {
+    @Bean
+    fun noopSystemFlowRefusalMetrics(): SystemFlowRefusalMetrics = SystemFlowRefusalMetrics { _, _, _ -> }
+
     @Bean @Primary
     fun edgeTestVerifier(): WorkloadTokenVerifier =
         WorkloadTokenVerifier { token ->
@@ -449,7 +453,19 @@ class SyncEdgeCallerFilterTest {
                 listOf("GET\t/internal/v1/m/{a}/x\tany", "GET\t/internal/v1/m/y/{b}\tany"),
                 listOf("GET\t/internal/v1/m/y/{b}\tany", "GET\t/internal/v1/m/{a}/x\tany"),
             )
-        for (lines in conflicting) shouldThrow<IllegalStateException> { SyncEdgeCallerFilter.of(lines) }
+        for (lines in conflicting) {
+            shouldThrow<IllegalStateException> {
+                SyncEdgeCallerFilter.of(
+                    lines,
+                    SystemFlowRefusalMetrics {
+                        _,
+                        _,
+                        _,
+                        ->
+                    },
+                )
+            }
+        }
         SyncEdgeCallerFilter.of(
             listOf(
                 "GET\t/internal/v1/n/{a}/{b}\tany",
@@ -459,6 +475,7 @@ class SyncEdgeCallerFilterTest {
                 "GET\t/internal/v1/h/{a}\tpayload-svc,canonical-svc",
                 "GET\t/internal/v1/h/{b}\tcanonical-svc,payload-svc",
             ),
+            SystemFlowRefusalMetrics { _, _, _ -> },
         )
     }
 
@@ -468,12 +485,22 @@ class SyncEdgeCallerFilterTest {
         Files.createDirectories(two.resolve("META-INF/gst"))
         Files.writeString(two.resolve(SyncEdgeCallerFilter.RESOURCE), "GET\t/internal/v1/a\tcontrol-plane-svc\n")
         val loader = URLClassLoader(arrayOf(two.toUri().toURL(), two.toUri().toURL()), null)
-        loader.use { SyncEdgeCallerFilter.from(it) }
+        loader.use { SyncEdgeCallerFilter.from(it, SystemFlowRefusalMetrics { _, _, _ -> }) }
         val other = Files.createTempDirectory(dir, "other")
         Files.createDirectories(other.resolve("META-INF/gst"))
         Files.writeString(other.resolve(SyncEdgeCallerFilter.RESOURCE), "GET\t/internal/v1/a\tpayload-svc\n")
         URLClassLoader(arrayOf(two.toUri().toURL(), other.toUri().toURL()), null).use {
-            shouldThrow<IllegalStateException> { SyncEdgeCallerFilter.from(it) }
+            shouldThrow<IllegalStateException> {
+                SyncEdgeCallerFilter.from(
+                    it,
+                    SystemFlowRefusalMetrics {
+                        _,
+                        _,
+                        _,
+                        ->
+                    },
+                )
+            }
         }
     }
 
@@ -501,9 +528,19 @@ class SyncEdgeCallerFilterTest {
                 "GET\t/internal/v1/a\tx-svc\n\nGET\t/internal/v1/b\tx-svc",
             )
         for (text in malformed) {
-            shouldThrow<IllegalStateException> { SyncEdgeCallerFilter.of(text.split('\n')) }
+            shouldThrow<IllegalStateException> {
+                SyncEdgeCallerFilter.of(
+                    text.split('\n'),
+                    SystemFlowRefusalMetrics {
+                        _,
+                        _,
+                        _,
+                        ->
+                    },
+                )
+            }
         }
         shouldThrow<Exception> { start(malformed[1] + "\n") }
-        SyncEdgeCallerFilter.of(FIXTURE.removeSuffix("\n").split('\n'))
+        SyncEdgeCallerFilter.of(FIXTURE.removeSuffix("\n").split('\n'), SystemFlowRefusalMetrics { _, _, _ -> })
     }
 }

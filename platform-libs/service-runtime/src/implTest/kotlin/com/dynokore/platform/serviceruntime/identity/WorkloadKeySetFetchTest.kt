@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.RSASSASigner
@@ -371,6 +372,7 @@ class WorkloadKeySetFetchTest {
     private fun runner(vararg settings: Pair<String, String>): ApplicationContextRunner =
         ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(IdentityAutoConfiguration::class.java))
+            .withBean(SystemFlowRefusalMetrics::class.java, { SystemFlowRefusalMetrics { _, _, _ -> } })
             .withPropertyValues(
                 "service-runtime.workload-identity.audience=$audience",
                 *settings.map { (k, v) -> "service-runtime.workload-identity.$k=$v" }.toTypedArray(),

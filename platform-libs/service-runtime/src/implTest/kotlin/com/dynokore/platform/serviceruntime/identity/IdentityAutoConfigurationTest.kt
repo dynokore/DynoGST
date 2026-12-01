@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -14,9 +15,10 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner
  */
 class IdentityAutoConfigurationTest {
     private val contextRunner =
-        ApplicationContextRunner().withConfiguration(
-            AutoConfigurations.of(IdentityAutoConfiguration::class.java),
-        )
+        ApplicationContextRunner()
+            .withConfiguration(
+                AutoConfigurations.of(IdentityAutoConfiguration::class.java),
+            ).withBean(SystemFlowRefusalMetrics::class.java, { SystemFlowRefusalMetrics { _, _, _ -> } })
 
     @Test
     fun `the application context refuses to start with no audience configured`() {

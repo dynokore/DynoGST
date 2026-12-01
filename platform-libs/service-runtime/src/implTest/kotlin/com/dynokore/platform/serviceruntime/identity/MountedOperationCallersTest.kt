@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -62,6 +63,9 @@ internal object MountedHandler {
 @Configuration(proxyBeanMethods = false)
 @Import(TomcatServletWebServerAutoConfiguration::class, IdentityAutoConfiguration::class)
 internal class MountedConfig {
+    @Bean
+    fun noopSystemFlowRefusalMetrics(): SystemFlowRefusalMetrics = SystemFlowRefusalMetrics { _, _, _ -> }
+
     @Bean @Primary
     fun mountedVerifier(): WorkloadTokenVerifier =
         WorkloadTokenVerifier { token ->

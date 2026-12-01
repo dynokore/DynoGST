@@ -1,5 +1,6 @@
 package com.dynokore.platform.serviceruntime.identity
 
+import com.dynokore.platform.serviceruntime.diagnostics.SystemFlowRefusalMetrics
 import com.dynokore.platform.serviceruntime.replica.BreakGlassSessionView
 import com.dynokore.platform.serviceruntime.resilience.ResilienceAutoConfiguration
 import com.dynokore.platform.tenancykernel.PlatformTenantBinding
@@ -72,6 +73,9 @@ internal class ProbeConfig {
 /** For the order test: the four filters of the identity and resilience configurations, listed before them. */
 @Configuration(proxyBeanMethods = false)
 internal class OrderStubs {
+    @Bean
+    fun noopSystemFlowRefusalMetrics(): SystemFlowRefusalMetrics = SystemFlowRefusalMetrics { _, _, _ -> }
+
     @Bean fun breakGlassSessionView(): BreakGlassSessionView = BreakGlassSessionView { _, _, _ -> null }
 
     @Bean fun clock(): java.time.Clock = java.time.Clock.systemUTC()
