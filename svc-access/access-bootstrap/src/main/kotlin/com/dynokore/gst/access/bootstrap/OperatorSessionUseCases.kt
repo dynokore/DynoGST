@@ -44,6 +44,7 @@ class OperatorSessionUseCases {
     ) = OperatorSessionKeysChangedOutbox(outbox, mapper)
 
     @Bean
+    @Suppress("LongParameterList") // one collaborator per port
     fun operatorKeyPublication(
         dsl: DSLContext,
         tenants: PlatformTenantBinding,

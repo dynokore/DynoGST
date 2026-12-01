@@ -39,13 +39,9 @@ class SigningKeySlots(
             } catch (_: SecretNotFound) {
                 return null
             } catch (_: Exception) {
-                return unreadable(slot)
+                null
             }
-        return try {
-            slot.parse(text)
-        } catch (_: Exception) {
-            unreadable(slot)
-        }
+        return text?.let { runCatching { slot.parse(it) }.getOrNull() } ?: unreadable(slot)
     }
 
     private fun unreadable(slot: Slot): SlotKey? {

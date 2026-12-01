@@ -25,6 +25,7 @@ import com.dynokore.gst.access.application.link.LinkSessionSigner as LinkSession
 class LinkSessionUseCases {
     /** The key rows and the key-feed record are written in one platform-bound transaction (INV-Q-16473 A). */
     @Bean
+    @Suppress("LongParameterList") // one collaborator per port
     fun linkSessionKeyPublication(
         dsl: DSLContext,
         tenants: PlatformTenantBinding,

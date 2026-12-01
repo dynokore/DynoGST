@@ -29,6 +29,7 @@ import java.time.ZoneOffset
  * [OperatorSessionKeysChangedOutbox.MAX_KEYS] of them, in the order of behaviour 24 (b) of INV-REQ-1101.
  * The first candidate is the key being signed with.
  */
+@Suppress("LongParameterList") // one collaborator per port of the publication transaction
 class JooqOperatorKeyPublication(
     private val dsl: DSLContext,
     private val tenants: PlatformTenantBinding,
@@ -64,7 +65,8 @@ class JooqOperatorKeyPublication(
     private fun publishItems(candidates: List<PublishedKey>): List<PublishedKey> =
         tenants.bindPlatform(actor) {
             tx.inTransaction {
-                dsl.select(DSL.function(DSL.name("pg_advisory_xact_lock"), SQLDataType.OTHER, DSL.inline(LOCK_KEY))).fetch()
+                val lock = DSL.function(DSL.name("pg_advisory_xact_lock"), SQLDataType.OTHER, DSL.inline(LOCK_KEY))
+                dsl.select(lock).fetch()
                 val rows = storedKeys()
                 refuseSharedKid(rows)
                 refuseOtherUse(candidates, rows)
@@ -78,12 +80,15 @@ class JooqOperatorKeyPublication(
                 val ordered = SigningKeyOrder.of(valid, facts, slots.read(), signing.kid)
                 val selected = ordered.take(OperatorSessionKeysChangedOutbox.MAX_KEYS)
                 ordered.drop(selected.size).forEach {
-                    log.error("key {} of use {} is left out of the key feed: more than six keys are valid", it.kid, it.use)
+                    log.error("key {} of use {} is left out of the key feed: over six valid keys", it.kid, it.use)
                 }
                 val selectedKids = selected.map { it.kid }.toSet()
                 val inserted =
                     candidates.filter { it.kid !in storedKids && it.kid in selectedKids }.sumOf { insert(it) }
-                if (inserted > 0 || !lastPublishedCarries(selected)) outbox.publishAll(selected)
+                // the record carries the values as stored (the database keeps microseconds), as the rows read back
+                val stored = if (inserted > 0) storedKeys().associateBy { it.kid } else emptyMap()
+                val feed = selected.map { key -> stored[key.kid]?.let { facts.effective(it) } ?: key }
+                if (inserted > 0 || !lastPublishedCarries(feed)) outbox.publishAll(feed)
                 candidates
                     .filter { it.kid in storedKids || it.kid in selectedKids }
                     .map { c -> rows.firstOrNull { it.kid == c.kid } ?: c }
@@ -95,7 +100,7 @@ class JooqOperatorKeyPublication(
         rows: List<PublishedKey>,
     ) = candidates.forEach { candidate ->
         if (rows.any { it.kid == candidate.kid && it.use != candidate.use }) {
-            log.error("key publication refused: kid {} is stored under another use", candidate.kid)
+            log.error("key publication refused: kid {} is stored under two uses", candidate.kid)
             throw SigningKeyUnavailable("the key ${candidate.kid} is stored under another use")
         }
     }
@@ -223,47 +228,57 @@ class SigningKeyFacts(
             val kid = DSL.field(DSL.name("kid"), SQLDataType.CLOB)
             val rows = dsl.select(kid, fact, at).from(DSL.table(DSL.name("access", "signing_key_fact"))).fetch()
 
-            fun of(name: String) = rows.filter { it.get(fact) == name }.associate { it.get(kid)!! to it.get(at)!!.toInstant() }
+            fun of(name: String) =
+                rows.filter { it.get(fact) == name }.associate { it.get(kid)!! to it.get(at)!!.toInstant() }
             return SigningKeyFacts(of(FIRST_CURRENT), of(RETIRED))
         }
     }
 }
 
+/** The groups of the order of behaviour 24 (b), items (1) to (6), in rank order. */
+private enum class KeyRank { SIGNING, CURRENT_SLOT, FIRST_CURRENT, RETIRED, NEXT_SLOT, OTHER }
+
 /** The order of behaviour 24 (b); the first six are the key feed. Equal times are ordered by kid. */
 object SigningKeyOrder {
-    @Suppress("CyclomaticComplexMethod")
     fun of(
         keys: List<PublishedKey>,
         facts: SigningKeyFacts,
         slots: List<SlotKey>,
         signingKid: String?,
     ): List<PublishedKey> {
-        fun group(key: PublishedKey) =
-            when {
-                key.kid == signingKid -> 1
-                slots.any { !it.next && it.kid == key.kid } -> 2
-                key.kid in facts.firstCurrent && key.kid !in facts.retired -> 3
-                key.kid in facts.firstCurrent && key.kid in facts.retired -> 4
-                slots.any { it.next && it.kid == key.kid } -> 5
-                else -> 6
-            }
+        fun rank(key: PublishedKey) = rankOf(key, facts, slots, signingKid)
 
         fun useIndex(key: PublishedKey) = SigningKeySlots.USE_ORDER.indexOf(key.use)
 
         fun time(key: PublishedKey): Instant =
-            when (group(key)) {
-                3 -> facts.firstCurrent.getValue(key.kid)
-                4 -> facts.retired.getValue(key.kid)
+            when (rank(key)) {
+                KeyRank.FIRST_CURRENT -> facts.firstCurrent.getValue(key.kid)
+                KeyRank.RETIRED -> facts.retired.getValue(key.kid)
                 else -> key.validFrom
             }
         val inGroup =
             Comparator<PublishedKey> { a, b ->
-                when (group(a)) {
-                    2, 5 -> useIndex(a).compareTo(useIndex(b))
-                    3, 4, 6 -> time(b).compareTo(time(a))
-                    else -> 0
+                when (rank(a)) {
+                    KeyRank.CURRENT_SLOT, KeyRank.NEXT_SLOT -> useIndex(a).compareTo(useIndex(b))
+                    KeyRank.SIGNING -> 0
+                    else -> time(b).compareTo(time(a))
                 }
             }
-        return keys.sortedWith(compareBy<PublishedKey> { group(it) }.then(inGroup).thenBy { it.kid })
+        return keys.sortedWith(compareBy<PublishedKey> { rank(it) }.then(inGroup).thenBy { it.kid })
     }
+
+    private fun rankOf(
+        key: PublishedKey,
+        facts: SigningKeyFacts,
+        slots: List<SlotKey>,
+        signingKid: String?,
+    ): KeyRank =
+        when {
+            key.kid == signingKid -> KeyRank.SIGNING
+            slots.any { !it.next && it.kid == key.kid } -> KeyRank.CURRENT_SLOT
+            key.kid in facts.firstCurrent && key.kid !in facts.retired -> KeyRank.FIRST_CURRENT
+            key.kid in facts.firstCurrent -> KeyRank.RETIRED
+            slots.any { it.next && it.kid == key.kid } -> KeyRank.NEXT_SLOT
+            else -> KeyRank.OTHER
+        }
 }

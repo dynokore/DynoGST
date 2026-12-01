@@ -115,11 +115,9 @@ class SigningKeySelectionTest {
             fact(kid, SigningKeyFacts.RETIRED, retired)
         }
 
-        fun store(): JooqVerificationKeyStore =
-            store(Clock.fixed(t0, ZoneOffset.UTC))
+        fun store(): JooqVerificationKeyStore = store(Clock.fixed(t0, ZoneOffset.UTC))
 
-        fun store(clock: Clock) =
-            JooqVerificationKeyStore(dsl, PlatformReads(tenants, tx, actor), slots, clock)
+        fun store(clock: Clock) = JooqVerificationKeyStore(dsl, PlatformReads(tenants, tx, actor), slots, clock)
 
         /** Publishes [keys] as one call; the first is the key being signed with. */
         fun publish(vararg keys: PublishedKey): List<PublishedKey> {
@@ -130,7 +128,7 @@ class SigningKeySelectionTest {
                 pub
                     .publish(
                         keys.map {
-                            VerificationKey(it.kid, it.alg, it.publicKey, it.validFrom, it.validUntil, KeyUse.valueOf(it.use))
+                            toVerification(it)
                         },
                     ).map { PublishedKey.of(it) }
             }
@@ -147,7 +145,13 @@ class SigningKeySelectionTest {
         at: Instant,
         until: Instant = at.plus(Duration.ofHours(2)),
     ): PublishedKey {
-        val kid = "f" + UUID.randomUUID().toString().replace("-", "").take(15)
+        val kid =
+            "f" +
+                UUID
+                    .randomUUID()
+                    .toString()
+                    .replace("-", "")
+                    .take(15)
         return PublishedKey(kid, use, if (use == link) "RS256" else "ES256", "MFkw-$kid", at, until)
     }
 
@@ -213,7 +217,12 @@ class SigningKeySelectionTest {
 
     private fun count(sql: String): Int =
         BoundaryFixture.asSuperuser { c ->
-            c.createStatement().use { st -> st.executeQuery(sql).use { it.next(); it.getInt(1) } }
+            c.createStatement().use { st ->
+                st.executeQuery(sql).use {
+                    it.next()
+                    it.getInt(1)
+                }
+            }
         }
 
     private fun errors(
@@ -232,7 +241,7 @@ class SigningKeySelectionTest {
     }
 
     @Test
-    fun `INV-AC-31019 a retirement fact ends the validity of a stored key at the earlier of its end and retirement plus 30 minutes`() =
+    fun `INV-AC-31019 a retirement fact ends a key at the earlier of its end and retirement plus 30 minutes`() =
         withEnv { env ->
             val retiredAt = t0.plus(Duration.ofMinutes(20))
             val old = fake(machine, t0)
@@ -248,8 +257,8 @@ class SigningKeySelectionTest {
                 .isEqualTo(retiredAt.plus(SigningKeyRetirement.OVERLAP).toString())
             assertThat(item(first, short.kid)!!["validUntil"].asString()).isEqualTo(short.validUntil.toString())
             val shown = env.store(Clock.fixed(during, ZoneOffset.UTC)).all().associateBy { it.kid }
-            assertThat(shown[old.kid]!!.validUntil).isEqualTo(retiredAt.plus(SigningKeyRetirement.OVERLAP))
-            assertThat(shown[short.kid]!!.validUntil).isEqualTo(short.validUntil)
+            assertThat(shown.getValue(old.kid).validUntil).isEqualTo(retiredAt.plus(SigningKeyRetirement.OVERLAP))
+            assertThat(shown.getValue(short.kid).validUntil).isEqualTo(short.validUntil)
             val after = retiredAt.plus(Duration.ofMinutes(31))
             env.publish(fake(machine, after))
             assertThat(kids(lastRecord())).doesNotContain(old.kid)
@@ -257,7 +266,7 @@ class SigningKeySelectionTest {
         }
 
     @Test
-    fun `INV-AC-31019 a retired key signs less than 15 minutes after retirement and is refused from 15 minutes and no row changes`() =
+    fun `INV-AC-31019 a retired key signs before 15 minutes after retirement, is refused from then, no row changes`() =
         withEnv { env ->
             val retiredAt = t0.plus(Duration.ofMinutes(20))
             val old = fake(machine, t0)
@@ -275,16 +284,20 @@ class SigningKeySelectionTest {
                 }
             assertThat(failure).isInstanceOf(SigningKeyUnavailable::class.java)
             assertThat(storedUntil(old.kid)).isEqualTo(untilBefore)
-            assertThat(count("select count(*) from access.verification_key where kid = '${old.kid}'")).isEqualTo(rowBefore)
+            assertThat(count("select count(*) from access.verification_key where kid = '${old.kid}'"))
+                .isEqualTo(rowBefore)
         }
 
     private fun storedUntil(kid: String): String =
         BoundaryFixture.asSuperuser { c ->
             c.createStatement().use { st ->
-                st.executeQuery("select valid_from::text || valid_until::text from access.verification_key where kid = '$kid'").use {
-                    it.next()
-                    it.getString(1)
-                }
+                st
+                    .executeQuery(
+                        "select valid_from::text || valid_until::text from access.verification_key where kid = '$kid'",
+                    ).use {
+                        it.next()
+                        it.getString(1)
+                    }
             }
         }
 
@@ -329,25 +342,34 @@ class SigningKeySelectionTest {
             assertThat(kids(lastRecord())).contains(first.kid, second.kid)
         }
 
+    private fun kidsOf(
+        s: Map<String, SlotKey>,
+        vararg names: String,
+    ): Set<String> = names.map { s.getValue(it).kid }.toSet()
+
     private fun toVerification(k: PublishedKey) =
         VerificationKey(k.kid, k.alg, k.publicKey, k.validFrom, k.validUntil, KeyUse.valueOf(k.use))
 
     /** Stores the current and the next key of the three uses, each current key recorded as first current. */
     private fun sixStored(env: Env): Map<String, SlotKey> {
         val s = env.slots.read().associateBy { it.use + if (it.next) "-next" else "" }
-        env.publish(key(s["$machine"]!!, t0), key(s["$machine-next"]!!, t0))
-        env.publish(key(s["$operator"]!!, t0), key(s["$operator-next"]!!, t0))
-        env.publish(key(s["$link"]!!, t0), key(s["$link-next"]!!, t0))
-        listOf(machine, operator, link).forEach { env.fact(s[it]!!.kid, SigningKeyFacts.FIRST_CURRENT, t0) }
+        env.publish(key(s.getValue("$machine"), t0), key(s.getValue("$machine-next"), t0))
+        env.publish(key(s.getValue("$operator"), t0), key(s.getValue("$operator-next"), t0))
+        env.publish(key(s.getValue("$link"), t0), key(s.getValue("$link-next"), t0))
+        listOf(machine, operator, link).forEach { env.fact(s.getValue(it).kid, SigningKeyFacts.FIRST_CURRENT, t0) }
         return s
     }
 
     /** Stores only the current key of the three uses, each recorded as first current. */
     private fun currentsStored(env: Env): Map<String, SlotKey> {
-        val s = env.slots.read().filter { !it.next }.associateBy { it.use }
+        val s =
+            env.slots
+                .read()
+                .filter { !it.next }
+                .associateBy { it.use }
         listOf(machine, operator, link).forEach {
-            env.publish(key(s[it]!!, t0))
-            env.fact(s[it]!!.kid, SigningKeyFacts.FIRST_CURRENT, t0)
+            env.publish(key(s.getValue(it), t0))
+            env.fact(s.getValue(it).kid, SigningKeyFacts.FIRST_CURRENT, t0)
         }
         return s
     }
@@ -369,19 +391,19 @@ class SigningKeySelectionTest {
     }
 
     @Test
-    fun `INV-AC-31019 case six with the machine next entry removed holds the new key the other current keys the replaced key and the other next keys`() =
+    fun `INV-AC-31019 case six with the machine next entry removed holds the new, replaced and other next keys`() =
         caseSix(keepMachineNext = false) { s, new ->
-            setOf(new.kid, s[operator]!!.kid, s[link]!!.kid, s[machine]!!.kid, s["$operator-next"]!!.kid, s["$link-next"]!!.kid)
+            setOf(new.kid) + kidsOf(s, operator, link, machine, "$operator-next", "$link-next")
         }
 
     @Test
     fun `INV-AC-31019 case six with the machine next entry kept leaves out the link-session next key`() =
         caseSix(keepMachineNext = true) { s, new ->
-            setOf(new.kid, s[operator]!!.kid, s[link]!!.kid, s[machine]!!.kid, s["$machine-next"]!!.kid, s["$operator-next"]!!.kid)
+            setOf(new.kid) + kidsOf(s, operator, link, machine, "$machine-next", "$operator-next")
         }
 
     @Test
-    fun `INV-AC-31019 with seven valid keys of which four are retired only the earliest retired key is left out and logged`() =
+    fun `INV-AC-31019 with seven valid keys and four retired, only the earliest retired key is left out and logged`() =
         withEnv { env ->
             val s = currentsStored(env)
             val retiredKeys = (1..4).map { fake(machine, t0) }
@@ -392,20 +414,20 @@ class SigningKeySelectionTest {
             val at = t0.plus(Duration.ofMinutes(20))
             val logged =
                 errors(JooqOperatorKeyPublication::class.java) {
-                    env.publish(key(s[machine]!!, at))
+                    env.publish(key(s.getValue(machine), at))
                 }
             val record = lastRecord()
             assertThat(record["keys"].size()).isEqualTo(6)
             assertThat(kids(record)).doesNotContain(retiredKeys[0].kid)
-            assertThat(kids(record)).contains(s[machine]!!.kid, s[operator]!!.kid, s[link]!!.kid)
+            assertThat(kids(record)).contains(s.getValue(machine).kid, s.getValue(operator).kid, s.getValue(link).kid)
             assertThat(kids(record)).containsAll(retiredKeys.drop(1).map { it.kid })
             assertThat(logged).anyMatch { retiredKeys[0].kid in it }
-            assertThat(env.publish(key(s[operator]!!, at)).single().kid).isEqualTo(s[operator]!!.kid)
-            assertThat(env.publish(key(s[link]!!, at)).single().kid).isEqualTo(s[link]!!.kid)
+            assertThat(env.publish(key(s.getValue(operator), at)).single().kid).isEqualTo(s.getValue(operator).kid)
+            assertThat(env.publish(key(s.getValue(link), at)).single().kid).isEqualTo(s.getValue(link).kid)
         }
 
     @Test
-    fun `INV-AC-31019 six items taken by three current and three retired keys keep a newly filled next key out of storage`() =
+    fun `INV-AC-31019 six items of three current and three retired keys keep a newly filled next key unstored`() =
         withEnv { env ->
             val s = currentsStored(env)
             val retiredKeys = (1..3).map { fake(machine, t0) }
@@ -417,16 +439,17 @@ class SigningKeySelectionTest {
             val logged =
                 errors(JooqOperatorKeyPublication::class.java) {
                     val next = env.slot(operator, true)
-                    val stored = env.publish(key(s[operator]!!, at), key(next, at))
-                    assertThat(stored.map { it.kid }).containsExactly(s[operator]!!.kid)
+                    val stored = env.publish(key(s.getValue(operator), at), key(next, at))
+                    assertThat(stored.map { it.kid }).containsExactly(s.getValue(operator).kid)
                 }
-            assertThat(count("select count(*) from access.verification_key where kid = '${env.slot(operator, true).kid}'")).isZero()
+            val nextKid = env.slot(operator, true).kid
+            assertThat(count("select count(*) from access.verification_key where kid = '$nextKid'")).isZero()
             assertThat(logged).anyMatch { env.slot(operator, true).kid in it }
             assertThat(kids(lastRecord()))
                 .containsExactlyInAnyOrder(
-                    s[machine]!!.kid,
-                    s[operator]!!.kid,
-                    s[link]!!.kid,
+                    s.getValue(machine).kid,
+                    s.getValue(operator).kid,
+                    s.getValue(link).kid,
                     *retiredKeys.map { it.kid }.toTypedArray(),
                 )
         }
@@ -477,7 +500,8 @@ class SigningKeySelectionTest {
         assertThat(SigningKeyRetirement.OVERLAP).isEqualTo(Duration.ofMinutes(30))
         assertThat(SigningKeyRetirement.SIGNING_REFUSAL).isEqualTo(Duration.ofMinutes(15))
         val longest = maxOf(Duration.ofSeconds(TokenSettings.DEFAULT_LIFETIME_SECONDS), LinkSessionIssuer.MAX_LIFETIME)
-        assertThat(SigningKeyRetirement.OVERLAP).isGreaterThanOrEqualTo(SigningKeyRetirement.SIGNING_REFUSAL.plus(longest))
+        val needed = SigningKeyRetirement.SIGNING_REFUSAL.plus(longest)
+        assertThat(SigningKeyRetirement.OVERLAP).isGreaterThanOrEqualTo(needed)
     }
 
     @Test
@@ -485,13 +509,16 @@ class SigningKeySelectionTest {
         withEnv { env ->
             BoundaryFixture.asSuperuser { c ->
                 c.createStatement().use { st ->
-                    st.executeQuery(
-                        "select relrowsecurity, relforcerowsecurity from pg_class where oid = 'access.signing_key_fact'::regclass",
-                    ).use {
-                        it.next()
-                        assertThat(it.getBoolean(1)).isTrue()
-                        assertThat(it.getBoolean(2)).isTrue()
-                    }
+                    st
+                        .executeQuery(
+                            "select relrowsecurity, relforcerowsecurity from pg_class " +
+                                "where oid = 'access.signing_key_fact'::regclass",
+                        ).use {
+                            it.next()
+                            assertThat(it.getBoolean(1)).isTrue()
+                            assertThat(it.getBoolean(2)).isTrue()
+                        }
+
                     fun priv(
                         table: String,
                         p: String,
