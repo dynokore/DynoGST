@@ -166,6 +166,8 @@ class CallerChecks(
                 "GET /internal/v1/evidence/entities/{entityRef}/periods/{periodRef}/audit-packs/{packId}" to FORBIDDEN,
                 // INV-T-27618: the same token holds no rendition-evidence.view key, so the handler refuses it
                 "GET /internal/v1/evidence/entities/{entityRef}/rendition-sample-checks" to FORBIDDEN,
+                // INV-T-28466: the same token holds no migration-cutover.record key, so the handler refuses it
+                "POST /internal/v1/evidence/entities/{entityRef}/prior-evidence" to FORBIDDEN,
             )
         private const val FORBIDDEN = 403
         private const val NOT_FOUND = 404
