@@ -51,3 +51,4 @@ reconciliation	viewIntraTenantPairs	reconciliation.view
 submission	resolveAmendmentHold	amendment-hold.resolve
 reconciliation	uploadGstReturnByPerson	filed-return.upload
 canonical	confirmPeriodReassignment	period-reassignment.confirm
+submission	getComplianceMetrics	compliance-metrics.view

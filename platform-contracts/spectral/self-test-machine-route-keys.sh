@@ -81,8 +81,8 @@ probe person-also-not-held "get /v1/exceptions: (d) permission_also 'machine.cer
 probe person-also-missing "get /v1/exceptions: (d) permission_also '-' differs from the pinned 'machine.status.read'" $K "t = t.replace('exception.view\tmachine.status.read', 'exception.view\t-', 1)"
 probe person-also-other-held "get /v1/exceptions: (d) permission_also 'machine.reconciliation.read' differs from the pinned" $K "t = t.replace('exception.view\tmachine.status.read', 'exception.view\tmachine.reconciliation.read', 1)"
 probe exceptions-as-machine "get /v1/exceptions: (d) a person route must have decided_by person" $K "t = t.replace('exception.view\tmachine.status.read\tperson', 'machine.status.read\t-\tmachine', 1)"
-probe machine-row-person-key "get /v1/compliance-metrics: (c) machine row permission 'exception.view' does not start" $K "t = t.replace('get\t/v1/compliance-metrics\tmachine.status.read', 'get\t/v1/compliance-metrics\texception.view', 1)"
-probe compliance-metrics-as-person "get /v1/compliance-metrics: (d) person row, but the route is not in the person-route allowlist" $K "t = t.replace('get\t/v1/compliance-metrics\tmachine.status.read\t-\tmachine', 'get\t/v1/compliance-metrics\texception.view\t-\tperson', 1)"
+probe machine-row-person-key "get /v1/entities/{entityRef}/periods/{periodRef}/readiness: (c) machine row permission 'exception.view' does not start" $K "t = t.replace('get\t/v1/entities/{entityRef}/periods/{periodRef}/readiness\tmachine.readiness.view', 'get\t/v1/entities/{entityRef}/periods/{periodRef}/readiness\texception.view', 1)"
+probe readiness-as-person "get /v1/entities/{entityRef}/periods/{periodRef}/readiness: (d) person row, but the route is not in the person-route allowlist" $K "t = t.replace('get\t/v1/entities/{entityRef}/periods/{periodRef}/readiness\tmachine.readiness.view\t-\tmachine', 'get\t/v1/entities/{entityRef}/periods/{periodRef}/readiness\texception.view\t-\tperson', 1)"
 # portfolio: any permission_also fails
 for also in machine.status.read machine.certification.ingest; do
   fresh "portfolio-also-$also"

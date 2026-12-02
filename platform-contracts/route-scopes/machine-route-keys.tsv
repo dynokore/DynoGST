@@ -3,7 +3,6 @@ post	/v1/aggregates	machine.ingestion.channels.write	machine.certification.inges
 post	/v1/batches	machine.ingestion.channels.write	machine.certification.ingest	machine
 get	/v1/batches/{batchId}	machine.ingestion.channels.write	machine.certification.ingest	machine
 post	/v1/certification-reports	machine.certification.report.record	-	machine
-get	/v1/compliance-metrics	machine.status.read	-	machine
 put	/v1/entities/{entityRef}/periods/{periodRef}/control-totals	machine.control-totals.write	machine.certification.ingest	machine
 post	/v1/entities/{entityRef}/periods/{periodRef}/drain	machine.drain.run	-	machine
 post	/v1/entities/{entityRef}/periods/{periodRef}/filing	machine.filing.confirm	-	machine

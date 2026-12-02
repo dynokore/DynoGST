@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: submission API
-  version: 1.27.0
+  version: 1.28.0
   description: >-
     Contract-first source of truth for submission (API-01, STK-44). The
     `submission-contract` module generates its server interfaces and DTOs
@@ -65,6 +65,12 @@ info:
     1.25.1 says in the description of ExceptionAgeingEntry.owner that a code
     with no error-code catalogue entry has the owner Unassigned (INV-REQ-980,
     INV-T-29875); it is a description change only.
+    1.28.0 moves getComplianceMetrics from `/v1/compliance-metrics` to
+    `/internal/v1/compliance-metrics` as an end-user sync-edge operation
+    (console-bff->submission-svc, principal `filing-workflow`, permission key
+    `compliance-metrics.view`, timeout 2000 ms) with no machine route row
+    (INV-REQ-1069, INV-Q-12767 A, INV-T-31872); the path removal is a
+    recorded exception.
   contact:
     name: submission (see CODEOWNERS)
 servers:
@@ -852,7 +858,7 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
-  /v1/compliance-metrics:
+  /internal/v1/compliance-metrics:
     get:
       operationId: getComplianceMetrics
       summary: Read the compliance metrics per entity and prescribed period
@@ -876,19 +882,21 @@ paths:
         not a fault of the System (INV-REQ-1070).
 
 
-        Timeout class (INV-REQ-1204 b7, INV-Q-3476): `API gateway -> any
-        other service's public /v1 operation`, 3 s (x-timeout 3000).
-        When the gateway's circuit breaker for this service is open, or
-        the call times out, the gateway answers `503` with the API-20
-        envelope; the `503` is retryable, and the client retries by a
-        re-read (a safe GET; INV-REQ-1204 b7, INV-Q-3571).
+        Called by console-bff on behalf of an end user (the pattern of
+        withdrawSubmission; INV-T-31872). Timeout class (INV-REQ-1204 b7,
+        INV-Q-3476): the synchronous console-bff -> submission-svc edge,
+        2 s (x-timeout 2000). When the call times out, console-bff answers
+        `503` with the API-20 envelope; the `503` is retryable, and the
+        client retries by a re-read (a safe GET; INV-REQ-1204 b7,
+        INV-Q-3571).
       tags: [metrics]
-      x-principal: reporting
+      x-principal: filing-workflow
       x-operation:
         kind: PERMISSION
-        permission: machine.status.read
+        permission: compliance-metrics.view
       x-caller-auth: end-user
-      x-timeout: 3000
+      x-sync-edge: console-bff->submission-svc
+      x-timeout: 2000
       x-error-codes: [SRT-001, SRT-004, SRT-005]
       x-requirements: [INV-REQ-1069, INV-REQ-1070]
       parameters:
