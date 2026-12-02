@@ -1,4 +1,5 @@
-# Vendored, read-only copy of invoice-docs' model/architecture/error-codes.yaml, pinned at commit 6a719970904a275043e8fcc1514c7f486d6be82d (2026-11-27), an invoice-docs main commit after the merge ce1362fba399dc33144c0e235b9c413d6c523568 of invoice-docs INV-T-26325, whose willTransmit and residualRisk texts of MDM-003, PAY-006, PAY-011, PER-001, RUL-007 and SUB-015 getOverridePreview names as supplied by this catalogue (re-vendor INV-T-26327, INV-REQ-943, coordinator ruling (delegated) HIGH option A of breakdown tooling/ansq1121b-gap.md); the code rows are unchanged from the previous pin;
+# Vendored, read-only copy of invoice-docs' model/architecture/error-codes.yaml, pinned at commit f525eabc0867ff4258ad4c55ba19bf7a9bc0cd08 (2026-12-01), the merge of invoice-docs INV-T-31439 adding ING-029, invoice note too long, HOLD released automatically by a new version whose note fits (re-vendor INV-T-31440, INV-REQ-695, coordinator ruling (delegated) owner 2026-10-14, breakdown tooling/oa1201d1-gap.md);
+# previously pinned at 6a719970904a275043e8fcc1514c7f486d6be82d (2026-11-27), an invoice-docs main commit after the merge ce1362fba399dc33144c0e235b9c413d6c523568 of invoice-docs INV-T-26325, whose willTransmit and residualRisk texts of MDM-003, PAY-006, PAY-011, PER-001, RUL-007 and SUB-015 getOverridePreview names as supplied by this catalogue (re-vendor INV-T-26327, INV-REQ-943, coordinator ruling (delegated) HIGH option A of breakdown tooling/ansq1121b-gap.md); the code rows are unchanged from the previous pin;
 # previously pinned at 4dd5af56cd1ffccad6f3276812728ab2b489297e (2026-11-27), the merge of invoice-docs INV-T-29328 adding EVD-010, chain lookup refused, reproduction version with no recorded source, HTTP 409 (re-vendor INV-T-29330, INV-AC-29329, coordinator ruling (delegated) HIGH, breakdown tooling/qfu1127-gap.md); this re-vendor also brings MDM-019 (invoice-docs INV-T-28599) and the reworded ING-021 condition (invoice-docs INV-T-29017);
 # previously pinned at 08b2ed6ed3b97f930dba308c00af1c738de3d4af (2026-11-23), the merge of invoice-docs INV-T-28038 adding ING-028, record line without a tax code, HTTP 400 (re-vendor INV-T-28039, INV-REQ-479, owner ruling of 2026-11-23 option C, breakdown tooling/gap21416-gap.md);
 # previously pinned at b298418105fb5b9133a1e0066f1e46a1fa8acddd (2026-11-23), the merge of invoice-docs INV-T-27728 adding ING-027, aggregation window not closed (re-vendor INV-T-27729, INV-REQ-413, coordinator ruling (delegated) HIGH option A of the owner ruling of 2026-11-22, breakdown tooling/oa1122-gap.md);
@@ -1438,6 +1439,12 @@ error_codes:
   disposition: TERMINAL
   owner: Integration
   headline: Line is missing its tax code
+- code: ING-029
+  condition: "Invoice note too long: the invoice note built from the scheme remarks and the request note is longer than 1024 characters; the document waits in HELD and nothing is submitted until a new canonical version of the document builds a note of at most 1024 characters (INV-REQ-695 behavior 4)"
+  severity: HOLD
+  disposition: AUTO_RELEASE on a new canonical version of the document whose invoice note is at most 1024 characters
+  owner: Integration
+  headline: Invoice note too long
 - code: CPL-008
   condition: "The first administrator invitation cannot be reissued: the provisioning request does not read CREATED, or access-svc refused the reissue because the tenant's tenant.admin grant is not a PENDING one whose invitation has expired; nothing is sent (HTTP 409; INV-REQ-906, INV-Q-8232, INV-Q-16202)"
   severity: BLOCK

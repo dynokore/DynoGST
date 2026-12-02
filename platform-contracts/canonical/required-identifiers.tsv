@@ -137,6 +137,8 @@ recordDocument.PER-009	operation_error_code	openapi.yaml	INV-REQ-68
 recordDocument.ING-024	operation_error_code	openapi.yaml	INV-REQ-1315
 # INV-T-28039. Row for the owner ruling of 2026-11-23 option C: recordDocument declares ING-028 (record line without a tax code, INV-REQ-479).
 recordDocument.ING-028	operation_error_code	openapi.yaml	INV-REQ-957
+# INV-T-31440. Row for recordDocument declaring ING-029 (invoice note too long, INV-REQ-695).
+recordDocument.ING-029	operation_error_code	openapi.yaml	INV-REQ-957
 recordDocument.SUB-007	operation_error_code	openapi.yaml	INV-REQ-547
 recordDocument.409	operation_response	openapi.yaml	INV-REQ-547
 # INV-T-28039. Row for the response 400 of recordDocument that ING-028 requires (error-code-status-check; INV-REQ-479).
