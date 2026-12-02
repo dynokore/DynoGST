@@ -6,6 +6,7 @@ import com.dynokore.gst.payload.adapters.build.BuildJobFailed
 import com.dynokore.gst.payload.adapters.build.BuildPayloadJobHandler
 import com.dynokore.gst.payload.adapters.build.SchematronLayerOneCheck
 import com.dynokore.gst.payload.adapters.packs.JooqRulePackReplica
+import com.dynokore.gst.payload.adapters.packs.RulePackEventsHandler
 import com.dynokore.gst.payload.adapters.persistence.JooqBuildJobs
 import com.dynokore.gst.payload.adapters.persistence.JooqCanonicalInputStore
 import com.dynokore.gst.payload.adapters.persistence.JooqTypeDecisionStore
@@ -142,7 +143,7 @@ class BuiltPayloadRecordDbTest {
                                         "release",
                                         "mdeId",
                                         "mdeVersion",
-                                        "schematron",
+                                        "schematronVersion",
                                         "sha",
                                         "version",
                                     ).withIndex().associate { (i, k) -> k to r.getString(i + 1) },
@@ -237,8 +238,8 @@ class BuiltPayloadRecordDbTest {
             }
         row["mdeVersion"] shouldBe packs["MDE"]
         row["mdeId"] shouldBe "mde-core"
-        row["schematron"] shouldBe schematron
-        packs["schematron"] shouldBe schematron
+        row["schematronVersion"] shouldBe schematron
+        packs[RulePackEventsHandler.SCHEMATRON_PACK_TYPE] shouldBe schematron
     }
 
     @Test
