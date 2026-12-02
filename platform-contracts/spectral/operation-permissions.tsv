@@ -45,3 +45,4 @@ reconciliation	getWorkPaper	work-paper.view
 reconciliation	listRuns	reconciliation.view
 reconciliation	getRun	reconciliation.view
 reconciliation	viewIntraTenantPairs	reconciliation.view
+submission	resolveAmendmentHold	amendment-hold.resolve

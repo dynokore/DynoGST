@@ -1593,3 +1593,9 @@ permissions:
     cells:
       - {role: platform.engineer, form: SAAS, allowance: PERMITTED}
       - {role: deployment.operator, form: PRIVATE, allowance: PERMITTED}
+  - key: amendment-hold.resolve
+    kind: WRITE
+    row: "Resolve an amendment hold"
+    cells:
+      - {role: tax.approver, form: SAAS, allowance: PERMITTED}
+      - {role: tax.approver, form: PRIVATE, allowance: PERMITTED}

@@ -45,7 +45,7 @@ class RolePermissionsCheckerTest {
             real.permissions.map { it.row }.toSet(),
         )
         assertEquals(34, RolePermissionsChecker.publishedRows.toSet().size)
-        assertEquals(66, RolePermissionsChecker.addedRows.toSet().size)
+        assertEquals(67, RolePermissionsChecker.addedRows.toSet().size)
         assertTrue(RolePermissionsChecker.addedRows.none { it in RolePermissionsChecker.publishedRows })
     }
 
@@ -613,7 +613,7 @@ class RolePermissionsCheckerTest {
     fun `the six operation keys carry their labels and addedRows holds its labels`() {
         opLabels.forEach { (k, label) -> assertEquals(label, permission(real, k).row, k) }
         assertEquals(
-            setOf("Set a variation point", "Acknowledge a control relaxation", "Run the authority incarnation command", "Author a regulatory pack", "Approve a regulatory pack") + opLabels.values + lookupLabels + "Purge audit entries" + sampleCopyLabels + "View coverage, deadline and correction metrics per entity and period" + "Approve a backfill reconciliation before transmission" + "Defer a document or group in the exception queue" + "Request elevation" + "Invite operator diagnostics, time-boxed" + "Reseal a break-glass session" + "Open a tenant-scoped operator session" + "Release a document held for manual review" + "Request an implementation consultant grant" + "View the exception queue" + "Record an IRAS-granted filing extension" + RolePermissionsChecker.gapReportPairs.values + RolePermissionsChecker.sandboxCertificationPairs.values + RolePermissionsChecker.accreditationReadPairs.values + RolePermissionsChecker.invitationReissuePairs.values + RolePermissionsChecker.commercialReadPairs.values + RolePermissionsChecker.questionnairePairs.values + RolePermissionsChecker.calendarPackDeltaPairs.values + RolePermissionsChecker.acknowledgePackDeltaPairs.values + RolePermissionsChecker.packDryRunPairs.values + RolePermissionsChecker.connectionPairs.values + "Send counterparty self-service requests for the group" + RolePermissionsChecker.clientSignatoryPairs.values + RolePermissionsChecker.reconciliationExportPairs.values + RolePermissionsChecker.packRemedyPairs.values + RolePermissionsChecker.privacyCasePairs.values + RolePermissionsChecker.operationalReportPairs.values + RolePermissionsChecker.alertPairs.values + RolePermissionsChecker.renditionEvidencePairs.values + RolePermissionsChecker.operatingProfilePairs.values + RolePermissionsChecker.workspacePairs.values + RolePermissionsChecker.workPaperViewPairs.values + RolePermissionsChecker.reconciliationViewPairs.values + RolePermissionsChecker.evidenceContentPairs.values + RolePermissionsChecker.consumerRebuildPairs.values,
+            setOf("Set a variation point", "Acknowledge a control relaxation", "Run the authority incarnation command", "Author a regulatory pack", "Approve a regulatory pack") + opLabels.values + lookupLabels + "Purge audit entries" + sampleCopyLabels + "View coverage, deadline and correction metrics per entity and period" + "Approve a backfill reconciliation before transmission" + "Defer a document or group in the exception queue" + "Request elevation" + "Invite operator diagnostics, time-boxed" + "Reseal a break-glass session" + "Open a tenant-scoped operator session" + "Release a document held for manual review" + "Request an implementation consultant grant" + "View the exception queue" + "Record an IRAS-granted filing extension" + RolePermissionsChecker.gapReportPairs.values + RolePermissionsChecker.sandboxCertificationPairs.values + RolePermissionsChecker.accreditationReadPairs.values + RolePermissionsChecker.invitationReissuePairs.values + RolePermissionsChecker.commercialReadPairs.values + RolePermissionsChecker.questionnairePairs.values + RolePermissionsChecker.calendarPackDeltaPairs.values + RolePermissionsChecker.acknowledgePackDeltaPairs.values + RolePermissionsChecker.packDryRunPairs.values + RolePermissionsChecker.connectionPairs.values + "Send counterparty self-service requests for the group" + RolePermissionsChecker.clientSignatoryPairs.values + RolePermissionsChecker.reconciliationExportPairs.values + RolePermissionsChecker.packRemedyPairs.values + RolePermissionsChecker.privacyCasePairs.values + RolePermissionsChecker.operationalReportPairs.values + RolePermissionsChecker.alertPairs.values + RolePermissionsChecker.renditionEvidencePairs.values + RolePermissionsChecker.operatingProfilePairs.values + RolePermissionsChecker.workspacePairs.values + RolePermissionsChecker.workPaperViewPairs.values + RolePermissionsChecker.reconciliationViewPairs.values + RolePermissionsChecker.evidenceContentPairs.values + RolePermissionsChecker.consumerRebuildPairs.values + RolePermissionsChecker.amendmentHoldPairs.values,
             RolePermissionsChecker.addedRows.toSet(),
         )
     }
@@ -715,7 +715,7 @@ class RolePermissionsCheckerTest {
                 bumpLabel,
                 "Author a regulatory pack",
                 "Approve a regulatory pack",
-            ) + lookupLabels + "Purge audit entries" + sampleCopyLabels + "View coverage, deadline and correction metrics per entity and period" + "Approve a backfill reconciliation before transmission" + "Defer a document or group in the exception queue" + "Request elevation" + "Invite operator diagnostics, time-boxed" + "Reseal a break-glass session" + "Open a tenant-scoped operator session" + "Release a document held for manual review" + "Request an implementation consultant grant" + "View the exception queue" + "Record an IRAS-granted filing extension" + RolePermissionsChecker.gapReportPairs.values + RolePermissionsChecker.sandboxCertificationPairs.values + RolePermissionsChecker.accreditationReadPairs.values + RolePermissionsChecker.invitationReissuePairs.values + RolePermissionsChecker.commercialReadPairs.values + RolePermissionsChecker.questionnairePairs.values + RolePermissionsChecker.calendarPackDeltaPairs.values + RolePermissionsChecker.acknowledgePackDeltaPairs.values + RolePermissionsChecker.packDryRunPairs.values + RolePermissionsChecker.connectionPairs.values + "Send counterparty self-service requests for the group" + RolePermissionsChecker.clientSignatoryPairs.values + RolePermissionsChecker.reconciliationExportPairs.values + RolePermissionsChecker.packRemedyPairs.values + RolePermissionsChecker.privacyCasePairs.values + RolePermissionsChecker.operationalReportPairs.values + RolePermissionsChecker.alertPairs.values + RolePermissionsChecker.renditionEvidencePairs.values + RolePermissionsChecker.operatingProfilePairs.values + RolePermissionsChecker.workspacePairs.values + RolePermissionsChecker.workPaperViewPairs.values + RolePermissionsChecker.reconciliationViewPairs.values + RolePermissionsChecker.evidenceContentPairs.values + RolePermissionsChecker.consumerRebuildPairs.values,
+            ) + lookupLabels + "Purge audit entries" + sampleCopyLabels + "View coverage, deadline and correction metrics per entity and period" + "Approve a backfill reconciliation before transmission" + "Defer a document or group in the exception queue" + "Request elevation" + "Invite operator diagnostics, time-boxed" + "Reseal a break-glass session" + "Open a tenant-scoped operator session" + "Release a document held for manual review" + "Request an implementation consultant grant" + "View the exception queue" + "Record an IRAS-granted filing extension" + RolePermissionsChecker.gapReportPairs.values + RolePermissionsChecker.sandboxCertificationPairs.values + RolePermissionsChecker.accreditationReadPairs.values + RolePermissionsChecker.invitationReissuePairs.values + RolePermissionsChecker.commercialReadPairs.values + RolePermissionsChecker.questionnairePairs.values + RolePermissionsChecker.calendarPackDeltaPairs.values + RolePermissionsChecker.acknowledgePackDeltaPairs.values + RolePermissionsChecker.packDryRunPairs.values + RolePermissionsChecker.connectionPairs.values + "Send counterparty self-service requests for the group" + RolePermissionsChecker.clientSignatoryPairs.values + RolePermissionsChecker.reconciliationExportPairs.values + RolePermissionsChecker.packRemedyPairs.values + RolePermissionsChecker.privacyCasePairs.values + RolePermissionsChecker.operationalReportPairs.values + RolePermissionsChecker.alertPairs.values + RolePermissionsChecker.renditionEvidencePairs.values + RolePermissionsChecker.operatingProfilePairs.values + RolePermissionsChecker.workspacePairs.values + RolePermissionsChecker.workPaperViewPairs.values + RolePermissionsChecker.reconciliationViewPairs.values + RolePermissionsChecker.evidenceContentPairs.values + RolePermissionsChecker.consumerRebuildPairs.values + RolePermissionsChecker.amendmentHoldPairs.values,
             RolePermissionsChecker.addedRows.toSet(),
         )
         assertEquals(34, RolePermissionsChecker.publishedRows.toSet().size)
@@ -3725,5 +3725,73 @@ class RolePermissionsCheckerTest {
     fun `INV-AC-29167 the label removed from addedRows while its key stays fails naming the key`() {
         val v = RolePermissionsChecker.check(real, added = RolePermissionsChecker.addedRows - crbRow)
         assertTrue(v.any { "key $crb" in it && "row '$crbRow'" in it }, "$v")
+    }
+
+    private val ahr = "amendment-hold.resolve"
+    private val ahrRow = "Resolve an amendment hold"
+
+    @Test
+    fun `INV-AC-30627 the amendment hold key is WRITE with its row and exactly the two tax approver cells`() {
+        assertEquals(mapOf(ahr to ahrRow), RolePermissionsChecker.amendmentHoldPairs)
+        assertEquals(1, RolePermissionsChecker.addedRows.count { it == ahrRow })
+        assertEquals(PermissionKind.WRITE, permission(real, ahr).kind)
+        assertEquals(ahrRow, permission(real, ahr).row)
+        assertEquals(
+            setOf(
+                CellRow("tax.approver", saasF, RoleAllowance.PERMITTED),
+                CellRow("tax.approver", privF, RoleAllowance.PERMITTED),
+            ),
+            permission(real, ahr).cells.toSet(),
+        )
+        assertEquals(2, permission(real, ahr).cells.size)
+        assertEquals(emptyList<String>(), RolePermissionsChecker.check(real))
+    }
+
+    @Test
+    fun `INV-AC-30627 probe an extra cell for tax operator or agent operator is reported`() {
+        listOf("tax.operator", "agent.operator").forEach { r ->
+            assertReported(cellAdd(ahr, r, saasF), "role $r key $ahr form SAAS", "extra")
+            assertReported(cellAdd(ahr, r, privF), "role $r key $ahr form PRIVATE", "extra")
+        }
+    }
+
+    @Test
+    fun `INV-AC-30627 probe the tax approver PRIVATE cell removed is reported`() {
+        assertReported(cellRemove(ahr, "tax.approver", privF), "role tax.approver key $ahr form PRIVATE", "missing")
+        assertReported(cellRemove(ahr, "tax.approver", saasF), "role tax.approver key $ahr form SAAS", "missing")
+    }
+
+    @Test
+    fun `INV-AC-30627 probe the kind changed to READ is reported`() {
+        assertReported(withKind(ahr, PermissionKind.READ), "key $ahr")
+    }
+
+    @Test
+    fun `INV-AC-30627 probe a renamed or re-cased amendment hold key is reported`() {
+        listOf("amendment-hold.resolves", "amendment-holds.resolve", "Amendment-hold.resolve", "$ahr ").forEach { k ->
+            assertReported(withPermission(ahr) { it.copy(key = k) }, "key $ahr: missing")
+            assertReported(withPermission(ahr) { it.copy(key = k) }, "key $k")
+        }
+    }
+
+    @Test
+    fun `INV-AC-30627 probe the amendment hold key removed is reported`() {
+        assertReported(real.copy(permissions = real.permissions.filter { it.key != ahr }), "key $ahr: missing")
+    }
+
+    @Test
+    fun `INV-AC-30627 probe a second key on the row or under the prefix is reported`() {
+        val release = permission(real, ahr).copy(key = "amendment-hold.release")
+        assertReported(real.copy(permissions = real.permissions + release), "key amendment-hold.release: not one of the keys $ahr")
+        val sibling = permission(real, "work-paper.view").copy(key = "amendment-hold.view", row = ahrRow)
+        assertReported(real.copy(permissions = real.permissions + sibling), "key amendment-hold.view: not one of the keys $ahr")
+        val sameRow = permission(real, ahr).copy(key = "hold.resolve")
+        assertReported(real.copy(permissions = real.permissions + sameRow), "key hold.resolve: not one of the keys $ahr")
+    }
+
+    @Test
+    fun `INV-AC-30627 the label removed from addedRows while its key stays fails naming the key`() {
+        val v = RolePermissionsChecker.check(real, added = RolePermissionsChecker.addedRows - ahrRow)
+        assertTrue(v.any { "key $ahr" in it && "row '$ahrRow'" in it }, "$v")
     }
 }

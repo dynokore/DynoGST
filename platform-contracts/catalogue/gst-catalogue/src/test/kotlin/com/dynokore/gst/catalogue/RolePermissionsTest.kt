@@ -1029,3 +1029,20 @@ class ConsumerRebuildKeyTest {
         }
     }
 }
+
+class AmendmentHoldResolveKeyTest {
+    @Test
+    fun `INV-AC-30627 amendment hold resolve is WRITE held only by tax approver in both forms`() {
+        val key = "amendment-hold.resolve"
+        assertEquals(PermissionKind.WRITE, RolePermissions.kind(key))
+        DeploymentForm.values().forEach { form ->
+            val held =
+                RolePermissions
+                    .cells(form)
+                    .filter { (_, perms) -> perms[key] != null }
+                    .mapValues { (_, perms) -> perms.getValue(key) }
+            assertEquals(mapOf("tax.approver" to RoleAllowance.PERMITTED), held, "$key $form")
+        }
+        assertNull(RolePermissions.kind("amendment-hold.resolves"))
+    }
+}
