@@ -1607,3 +1607,9 @@ permissions:
     cells:
       - {role: client.signatory, form: SAAS, allowance: WITHIN_SCOPE}
       - {role: client.signatory, form: PRIVATE, allowance: WITHIN_SCOPE}
+  - key: period-reassignment.confirm
+    kind: WRITE
+    row: "Confirm a prepared period reassignment"
+    cells:
+      - {role: tax.approver, form: SAAS, allowance: PERMITTED}
+      - {role: tax.approver, form: PRIVATE, allowance: PERMITTED}

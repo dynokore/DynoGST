@@ -86,7 +86,7 @@ object RolePermissionsChecker {
 
     /**
      * Labels added to the matrix by INV-NOTE-10136 (INV-Q-10127 A), compared by equality; INV-T-10134 appends six, INV-T-10149 the last two,
-     * INV-T-9864 appends two (INV-Q-9779 A), INV-T-11439 appends one (INV-Q-11433 A), INV-T-11910 appends two (INV-Q-11901 A), INV-T-12840 appends one (INV-Q-12767 A), INV-T-13356 appends one (INV-Q-13348), INV-T-13835 appends one (INV-Q-13818), INV-T-16106 appends one (INV-Q-10127 A), INV-T-16683 appends one (INV-Q-16671 A), INV-T-17222 appends three (INV-Q-17215 A), INV-T-17503 appends one (INV-Q-16389), INV-T-15460 appends three (INV-Q-15430 A), INV-T-16220 appends one (INV-Q-16217 A), INV-T-16273 appends two (INV-Q-16272 A), INV-T-22584 appends one (counterparty-request.send), INV-T-17459 appends one (INV-Q-17446 A, client-signatory.record), INV-T-24484 appends one (reconciliation.export), INV-T-24736 appends two (regulatory-pack.rollback and regulatory-pack.reprocess), INV-T-24823 appends one (privacy-case.read), INV-T-26859 appends two (exception-ageing.view and pack-activation-history.view), INV-T-24910 appends two (alert-policy.set and alert.snooze), INV-T-27608 appends one (rendition-evidence.view), INV-T-27579 appends one (operating-profile.apply), INV-T-24912 appends two (workspace.create, workspace.archive), INV-T-28539 appends one (work-paper.view), INV-T-28615 appends one (reconciliation.view), INV-T-24918 appends one (evidence.view.content), INV-T-29169 appends one (consumer.rebuild), INV-T-30629 appends one (amendment-hold.resolve), INV-T-30599 appends one (filing.confirm-by-signed-link).
+     * INV-T-9864 appends two (INV-Q-9779 A), INV-T-11439 appends one (INV-Q-11433 A), INV-T-11910 appends two (INV-Q-11901 A), INV-T-12840 appends one (INV-Q-12767 A), INV-T-13356 appends one (INV-Q-13348), INV-T-13835 appends one (INV-Q-13818), INV-T-16106 appends one (INV-Q-10127 A), INV-T-16683 appends one (INV-Q-16671 A), INV-T-17222 appends three (INV-Q-17215 A), INV-T-17503 appends one (INV-Q-16389), INV-T-15460 appends three (INV-Q-15430 A), INV-T-16220 appends one (INV-Q-16217 A), INV-T-16273 appends two (INV-Q-16272 A), INV-T-22584 appends one (counterparty-request.send), INV-T-17459 appends one (INV-Q-17446 A, client-signatory.record), INV-T-24484 appends one (reconciliation.export), INV-T-24736 appends two (regulatory-pack.rollback and regulatory-pack.reprocess), INV-T-24823 appends one (privacy-case.read), INV-T-26859 appends two (exception-ageing.view and pack-activation-history.view), INV-T-24910 appends two (alert-policy.set and alert.snooze), INV-T-27608 appends one (rendition-evidence.view), INV-T-27579 appends one (operating-profile.apply), INV-T-24912 appends two (workspace.create, workspace.archive), INV-T-28539 appends one (work-paper.view), INV-T-28615 appends one (reconciliation.view), INV-T-24918 appends one (evidence.view.content), INV-T-29169 appends one (consumer.rebuild), INV-T-30629 appends one (amendment-hold.resolve), INV-T-30599 appends one (filing.confirm-by-signed-link), INV-T-31033 appends one (period-reassignment.confirm).
      */
     val addedRows: List<String> =
         listOf(
@@ -158,6 +158,7 @@ object RolePermissionsChecker {
             "Rebuild an event consumer",
             "Resolve an amendment hold",
             "Record a filing through the signed link",
+            "Confirm a prepared period reassignment",
         )
 
     /** The (key, row) pairs of the two enquiry lookups and the rendition sample check (INV-T-10492), compared by equality. */
@@ -329,6 +330,10 @@ object RolePermissionsChecker {
     /** The (key, row) pair of the signed-link filing key (INV-T-30599, INV-REQ-915, owner ruling of 2026-11-30), compared by equality. */
     val signedLinkFilingPairs: Map<String, String> =
         mapOf("filing.confirm-by-signed-link" to "Record a filing through the signed link")
+
+    /** The (key, row) pair of the period reassignment confirm key (INV-T-31033, coordinator ruling (delegated) HIGH of 2026-11-30, INV-Q-6045 A), compared by equality. */
+    val periodReassignmentPairs: Map<String, String> =
+        mapOf("period-reassignment.confirm" to "Confirm a prepared period reassignment")
 
     /** The (key, row) pair of the rendition evidence read key (INV-T-27608, owner ruling of 2026-11-22 option A), compared by equality. */
     val renditionEvidencePairs: Map<String, String> =
@@ -608,6 +613,7 @@ object RolePermissionsChecker {
                 Required(PermissionKind.WRITE, cells(permitted, saasForm, "platform.engineer") + cells(permitted, privateForm, "deployment.operator")),
             "amendment-hold.resolve" to Required(PermissionKind.WRITE, cells(permitted, both, "tax.approver")),
             "filing.confirm-by-signed-link" to Required(PermissionKind.WRITE, cells(withinScope, both, "client.signatory")),
+            "period-reassignment.confirm" to Required(PermissionKind.WRITE, cells(permitted, both, "tax.approver")),
             "operating-profile.apply" to
                 Required(PermissionKind.WRITE, cells(permitted, both, "tenant.admin") + cells(withinScope, both, "entity.admin")),
             "workspace.create" to Required(PermissionKind.WRITE, cells(permitted, both, "tenant.admin")),
@@ -979,6 +985,13 @@ object RolePermissionsChecker {
         }
         table.permissions.filter { it.key !in amendmentHoldPairs && (it.row in amendmentHoldPairs.values || it.key.lowercase().replace('-', '.').startsWith("amendment.hold")) }.forEach { p ->
             v += "key ${p.key}: not one of the keys ${amendmentHoldPairs.keys.joinToString()}, which alone carry the amendment hold resolve row (INV-T-30629)."
+        }
+        periodReassignmentPairs.forEach { (key, row) ->
+            val p = table.permissions.firstOrNull { it.key == key }
+            if (p != null && p.row != row) v += "key $key: row '${p.row}' differs from '$row' (keys ${periodReassignmentPairs.keys.joinToString()}, INV-T-31033)."
+        }
+        table.permissions.filter { it.key !in periodReassignmentPairs && (it.row in periodReassignmentPairs.values || it.key.startsWith("period-reassignment")) }.forEach { p ->
+            v += "key ${p.key}: not one of the keys ${periodReassignmentPairs.keys.joinToString()}, which alone carry the period reassignment confirm row (INV-T-31033)."
         }
         signedLinkFilingPairs.forEach { (key, row) ->
             val p = table.permissions.firstOrNull { it.key == key }

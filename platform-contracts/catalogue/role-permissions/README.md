@@ -77,6 +77,8 @@ The key `consumer.rebuild` (row "Rebuild an event consumer", WRITE) is held by `
 
 The key `amendment-hold.resolve` (row "Resolve an amendment hold", WRITE) is held by `tax.approver` PERMITTED in SAAS and PRIVATE, the holder of INV-NOTE-7 row SCR-04.6, every other role DENIED, so access is neither widened nor narrowed; it is the scoped permission of the operation `resolveAmendmentHold` of submission, decided per request by `AuthorityReplica.decide`, never by a role name; `addedRows` now holds 67 labels (INV-T-30629, coordinator ruling (delegated) HIGH of 2026-11-30; least privilege NIST SP 800-53 AC-6, deny by default OWASP ASVS V4.1).
 
+The key `period-reassignment.confirm` (row "Confirm a prepared period reassignment", WRITE) is held by `tax.approver` alone, PERMITTED in both SAAS and PRIVATE; every other role is DENIED in both forms; it is the scoped permission of the confirmation of a prepared period reassignment (behaviour 3 of INV-REQ-706, owner ruling INV-Q-6045 option A), decided per request by `AuthorityReplica.decide`, never by a role name; `addedRows` now holds 69 labels (INV-T-31033, coordinator ruling (delegated) HIGH of 2026-11-30; least privilege NIST SP 800-53 AC-6, deny by default OWASP ASVS V4.1).
+
 ## What the build checks (`checkRolePermissions`, wired into `check`; also run by `generateRolePermissionCatalogue`)
 
 `RolePermissionsChecker` reports: a role set that differs from the 19 names; a role whose forms differ; a key that

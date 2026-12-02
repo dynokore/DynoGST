@@ -1069,3 +1069,20 @@ class SignedLinkFilingKeyTest {
         assertNull(RolePermissions.kind("filing.confirm-by-signed-link.full"))
     }
 }
+
+class PeriodReassignmentConfirmKeyTest {
+    @Test
+    fun `INV-AC-31032 period-reassignment confirm is WRITE held by tax approver alone in both forms`() {
+        val key = "period-reassignment.confirm"
+        assertEquals(PermissionKind.WRITE, RolePermissions.kind(key))
+        DeploymentForm.values().forEach { form ->
+            val held =
+                RolePermissions
+                    .cells(form)
+                    .filter { (_, perms) -> perms[key] != null }
+                    .mapValues { (_, perms) -> perms.getValue(key) }
+            assertEquals(mapOf("tax.approver" to RoleAllowance.PERMITTED), held, "$key $form")
+        }
+        assertNull(RolePermissions.kind("period-reassignment.confirms"))
+    }
+}
