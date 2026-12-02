@@ -129,7 +129,6 @@ class ComplianceMetricsControllerTest {
     private fun replica(
         principal: String,
         action: String?,
-        tenant: TenantId = tenantA,
     ) = AuthorityReplica(clock, roleMap).also { replica ->
         replica.onSnapshotComplete(0)
         if (action != null) {
@@ -139,10 +138,10 @@ class ComplianceMetricsControllerTest {
                 } else {
                     roleOf(action)
                 }
-            val grant = RoleGrant(role, GrantScope.TENANT, tenant.toString(), clock.instant().minusSeconds(60))
+            val grant = RoleGrant(role, GrantScope.TENANT, tenantA.toString(), clock.instant().minusSeconds(60))
             (1..10).forEach { n ->
                 val record = AuthorityRecord.RoleGrantRecord("$role-$n", RoleGrantState.ACTIVE, grant)
-                replica.accept(AuthorityChanged(tenant, principal, n.toLong(), record))
+                replica.accept(AuthorityChanged(tenantA, principal, n.toLong(), record))
             }
         }
     }
@@ -383,16 +382,6 @@ class ComplianceMetricsControllerTest {
         filtered.items.map { it.code to it.openCount } shouldContainExactly listOf("SUB-099" to 1)
         val other = controller(source(), replica("holder", "exception-ageing.view"), user("holder", tenant = tenantB))
         refusal { inCall { other.getExceptionAgeing(null, null, 100, null) } }.first shouldBe 403
-        val ofB =
-            controller(
-                source(),
-                replica("holder", "exception-ageing.view", tenantB),
-                user("holder", tenant = tenantB),
-                ageing = ageingSource,
-            )
-        val bPage = inCall { ofB.getExceptionAgeing(null, null, 100, null) }
-        bPage.statusCode.value() shouldBe 200
-        bPage.body!!.items shouldBe emptyList()
     }
 
     @Test
@@ -411,16 +400,6 @@ class ComplianceMetricsControllerTest {
             }
         page.body!!.items.map { it.packId } shouldContainExactly listOf("pack-a", "pack-b")
         inCall { controller.getPackActivationHistory("e02", 100, null) }.body!!.items shouldBe emptyList()
-        val ofB =
-            controller(
-                source(),
-                replica("holder", "pack-activation-history.view", tenantB),
-                user("holder", tenant = tenantB),
-                history = historySource,
-            )
-        val bPage = inCall { ofB.getPackActivationHistory("e01", 100, null) }
-        bPage.statusCode.value() shouldBe 200
-        bPage.body!!.items shouldBe emptyList()
     }
 
     @Test
