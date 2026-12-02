@@ -8,6 +8,7 @@ import org.yaml.snakeyaml.Yaml
 import java.io.File
 
 /** INV-AC-20321: the read-permission table covers every GET operation of the pinned contract (OWASP ASVS V4.1.1). */
+@Suppress("LargeClass") // CS-03: INV-T-27717 keeps its case in the one declared test file
 class ReadPermissionContractTest {
     private data class Op(
         val operationId: String,
@@ -400,6 +401,33 @@ class ReadPermissionContractTest {
             "unmapped: $EXPECTED_UNMAPPED"
         }
         check(real().isEmpty()) { "${real()}" }
+    }
+
+    @Test
+    fun `INV-AC-27713 the period override preview entry is in the table with the contract path and key`() {
+        val template = "/bff/exceptions/{id}/period-override-preview"
+        val expected = CatalogueReadPermissions.Entry("GET", template, "getPeriodOverridePreview", "exception.view")
+        val e = CatalogueReadPermissions.ENTRIES.singleOrNull { it.operationId == "getPeriodOverridePreview" }
+        check(e == expected) { "entry: $e" }
+        check("getPeriodOverridePreview" !in EXPECTED_UNMAPPED) { "unmapped: $EXPECTED_UNMAPPED" }
+        val contract = getOperations(openapi).single { it.operationId == "getPeriodOverridePreview" }
+        check(contract.path == template) { "contract path: ${contract.path}" }
+        check(permissionFindings(openapi, listOf(e)).isEmpty()) { "key differs from x-operation.permission" }
+        check(real().isEmpty()) { "${real()}" }
+        // fail-closed: a missing entry, a moved path and a changed key each fail
+        val without = CatalogueReadPermissions.ENTRIES.filter { it.operationId != "getPeriodOverridePreview" }
+        check(findings(getOperations(openapi), without, DOMAINS, EXPECTED_UNMAPPED, allKeys()).isNotEmpty()) {
+            "a missing entry passed"
+        }
+        val moved = listOf(e.copy(pathTemplate = "$template-s"), e.copy(pathTemplate = "/bff/exceptions/{id}/x"))
+        for (m in moved) {
+            val offences =
+                findings(getOperations(openapi), without + m, DOMAINS, EXPECTED_UNMAPPED, allKeys())
+            check(offences.any { "contract has GET $template" in it }) { "moved path passed: $offences" }
+        }
+        for (key in listOf("exception.views", "validation.override", "Exception.view", "")) {
+            check(permissionFindings(openapi, listOf(e.copy(permissionKey = key))).size == 1) { "key '$key' passed" }
+        }
     }
 
     @Test

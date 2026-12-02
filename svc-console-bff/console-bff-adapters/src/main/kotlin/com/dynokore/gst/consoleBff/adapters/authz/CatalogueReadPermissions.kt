@@ -192,6 +192,13 @@ class CatalogueReadPermissions(
                 ),
                 // the entity-scope decision of validation.override stays in the use case, so a caller needs both
                 Entry("GET", "/bff/exceptions/{id}/override-preview", "getOverridePreview", "exception.view"),
+                // the period-level preview (INV-REQ-943): no entity parameter, the entity scope stays in the use case
+                Entry(
+                    "GET",
+                    "/bff/exceptions/{id}/period-override-preview",
+                    "getPeriodOverridePreview",
+                    "exception.view",
+                ),
             )
     }
 }

@@ -38,6 +38,48 @@ class CatalogueReadPermissionsTest {
     }
 
     @Test
+    fun `INV-AC-27713 a concrete period override preview path maps to exception view and names no entity`() {
+        table.keyFor("GET", PERIOD_PATH) shouldBe "exception.view"
+        table.keyFor("GET", PERIOD_PATH) { null } shouldBe "exception.view"
+        table.entityParameterFor("GET", PERIOD_PATH) shouldBe null
+        table.entityPathVariableFor("GET", PERIOD_PATH) shouldBe null
+        table.entityRefFor("GET", PERIOD_PATH) shouldBe null
+        table.admitsAnyEntityFor("GET", PERIOD_PATH) shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-27713 the period override preview look-alike paths are unmapped`() {
+        for (path in listOf(
+            "/bff/exceptions//period-override-preview",
+            "/bff/exceptions/a/b/period-override-preview",
+            "/bff/exceptions/period-override-preview",
+            "/bff/exceptions/x/period-override-preview/",
+            "/bff/exceptions/x/Period-Override-Preview",
+            "/bff/exceptions/x/period-override",
+            "/v1/exceptions/x/period-override-preview",
+        )) {
+            table.keyFor("GET", path) shouldBe null
+            table.keyFor("GET", path) { null } shouldBe null
+            table.entityParameterFor("GET", path) shouldBe null
+        }
+    }
+
+    @Test
+    fun `INV-AC-27713 the sibling path still maps to the entry of getOverridePreview, told apart by operation id`() {
+        table.keyFor("GET", "/bff/exceptions/x/override-preview") shouldBe "exception.view"
+        val entries = CatalogueReadPermissions.ENTRIES
+        entries.single { it.operationId == "getOverridePreview" }.pathTemplate shouldBe
+            "/bff/exceptions/{id}/override-preview"
+        entries.single { it.operationId == "getPeriodOverridePreview" } shouldBe
+            CatalogueReadPermissions.Entry(
+                "GET",
+                "/bff/exceptions/{id}/period-override-preview",
+                "getPeriodOverridePreview",
+                "exception.view",
+            )
+    }
+
+    @Test
     fun `INV-AC-26979 a request that two entries match is ambiguous and unmapped in every lookup`() {
         val first =
             CatalogueReadPermissions.Entry("GET", "/x/{id}/y", "first", "key.a", entityParameter = "entity")
@@ -89,6 +131,7 @@ class CatalogueReadPermissionsTest {
     }
 
     private companion object {
+        const val PERIOD_PATH = "/bff/exceptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/period-override-preview"
         const val PATH = "/bff/exceptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/override-preview"
     }
 }

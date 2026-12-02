@@ -19,3 +19,4 @@ operation	applyOperatingProfile	UNASSIGNED
 operation	resolveGroup	UNASSIGNED
 operation	getEntityRenditionEvidence	INV-T-27623
 operation	getRenditionSampleContent	INV-T-27777
+operation	getPeriodOverridePreview	UNASSIGNED

@@ -67,7 +67,7 @@ class OperationsGateTest {
 
     @Test
     fun `INV-AC-14437 the real table covers the real contract`() {
-        OperationsGate.contractOperations(openapi).size shouldBe 19
+        OperationsGate.contractOperations(openapi).size shouldBe 20
         OperationsGate.contractChannels(asyncapi).size shouldBe 1
         run(done = doneText).shouldBeEmpty()
         doneLines() shouldBe
@@ -84,21 +84,13 @@ class OperationsGateTest {
     }
 
     @Test
-    fun `INV-AC-21120 nineteen operations, five added rows UNASSIGNED, stubs equal the contract`() {
+    fun `INV-AC-21120 twenty operations, six added rows UNASSIGNED, stubs equal the contract`() {
         val ids = OperationsGate.contractOperations(openapi)
-        ids.size shouldBe 19
+        ids.size shouldBe 20
         OperationsGate.contractChannels(asyncapi).size shouldBe 1
         val rows = tsv.lines().filter { it.isNotBlank() }.map { it.split('\t') }
         rows.filter { it[0] == "operation" }.map { it[1] }.toSet() shouldBe ids
-        val added =
-            listOf(
-                "getExceptionDecisionTrace",
-                "promoteConfiguration",
-                "compareDocumentVersions",
-                "previewConfigurationPromotion",
-                "applyOperatingProfile",
-            )
-        for (id in added) {
+        for (id in ADDED_UNASSIGNED) {
             val own = rows.filter { it[0] == "operation" && it[1] == id }
             own.size shouldBe 1
             own.single()[2] shouldBe "UNASSIGNED"
@@ -109,7 +101,7 @@ class OperationsGateTest {
         rows.single { it[0] == "operation" && it[1] == "searchDocuments" }[2] shouldBe "INV-T-26817"
         rows.single { it[0] == "operation" && it[1] == "getRenditionSampleContent" }[2] shouldBe "INV-T-27777"
         rows.single { it[0] == "operation" && it[1] == "getOverridePreview" }[2] shouldBe "INV-T-26983"
-        stubs.size shouldBe 9
+        stubs.size shouldBe 10
         stubs shouldBe ids - implemented
         run(done = doneText).shouldBeEmpty()
         doneLines() shouldBe
@@ -260,5 +252,17 @@ class OperationsGateTest {
     fun `INV-AC-14437 a listed key whose operation is implemented passes`() {
         val table = tsv.replaceFirst("getExceptionDecisionTrace\tUNASSIGNED", "getExceptionDecisionTrace\tINV-T-14438")
         run(table = table, done = "INV-T-14438\n", stubSet = stubs - "getExceptionDecisionTrace").shouldBeEmpty()
+    }
+
+    private companion object {
+        val ADDED_UNASSIGNED =
+            listOf(
+                "getExceptionDecisionTrace",
+                "promoteConfiguration",
+                "compareDocumentVersions",
+                "previewConfigurationPromotion",
+                "applyOperatingProfile",
+                "getPeriodOverridePreview",
+            )
     }
 }
