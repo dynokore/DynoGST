@@ -253,15 +253,7 @@ class ResolveGroupControllerTest {
 
     @Test
     fun `INV-AC-21324 a docUuids member that is not a UUID gives 400 SRT-001 and no port is called`() {
-        for (bad in listOf(
-            "not-a-uuid",
-            "1-1-1-1-1",
-            "",
-            doc.dropLast(1),
-            doc + "0",
-            "AAAAAAAAAAAAAAAAAAAAAA==",
-            "AAAAAAAAAAAAAAAAAAAAAAAA",
-        )) {
+        for (bad in listOf("not-a-uuid", "1-1-1-1-1", "", doc.dropLast(1), doc + "0", "AAAAAAAAAAAAAAAAAAAAAA==", "AAAAAAAAAAAAAAAAAAAAAAAA")) {
             val fakes = Fakes()
             problem(call(mvc(fakes), content = payload("\"$bad\"")), 400, "SRT-001")
             fakes.authorityCalls shouldBe 0
