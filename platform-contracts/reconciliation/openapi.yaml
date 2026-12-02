@@ -174,6 +174,121 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /internal/v1/reconciliation/entities/{entityRef}/periods/{periodRef}/gst-return:
+    put:
+      operationId: uploadGstReturnByPerson
+      summary: Upload a filed GST return as a person, creating a new version
+      description: >-
+        The person form of `uploadGstReturn` (INV-REQ-653, INV-REQ-914,
+        INV-NOTE-7 §7 SCR-09.1), reached through console-bff and decided with
+        `filed-return.upload` at entity and period scope. Same request, same
+        records, same versioning and the same repeatKey as `uploadGstReturn`;
+        every uploaded version stays stored.
+
+
+        The filing acknowledgement and `filedAt` are required from every
+        caller; an upload without them is refused with `422` and PER-014 and
+        nothing is recorded. When the permission is not held the answer is
+        `403` with SRT-004 and nothing is recorded; `mayPerform` appears only
+        when an agent consent lacks `FILE_GST_RETURN`. The console operation
+        is audited under the name `uploadGstReturn` (INV-REQ-2588).
+      tags: [returns]
+      x-principal: filing-workflow
+      x-caller-auth: end-user
+      x-sync-edge: console-bff->reconciliation-svc
+      x-timeout: 2000
+      x-error-codes: [PER-014]
+      x-requirements: [INV-REQ-653, INV-REQ-914, INV-REQ-2588]
+      x-operation:
+        kind: PERMISSION
+        permission: filed-return.upload
+        scope: entity+period
+        precondition: >-
+          The uploaded version is not lower than any version already
+          recorded for this (entityRef, periodRef); checked against recorded
+          state, never against screen context.
+        reversibility: COMPENSABLE
+        compensationCost: "Compensated by uploading a higher version, which supersedes this one for reconciliation; every uploaded version stays stored (INV-REQ-653)."
+        repeatKey: "(entityRef, periodRef, version) — a repeat of the same version returns the original result, unchanged."
+      parameters:
+        - $ref: '#/components/parameters/EntityRef'
+        - $ref: '#/components/parameters/PeriodRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadGstReturnRequest'
+            examples:
+              default:
+                value:
+                  version: 1
+                  formType: "F5"
+                  filedAt: "2026-04-28T09:00:00Z"
+                  filingAcknowledgement: "IRAS-ACK-2026-0001"
+                  preparer: "Jane Tan"
+                  boxes:
+                    - box: "1"
+                      description: "Total value of standard-rated supplies"
+                      amount: "500000.00"
+                    - box: "6"
+                      description: "Output tax due"
+                      amount: "45000.00"
+      responses:
+        '201':
+          description: The filed return was recorded as a new version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GstReturnRecord'
+              examples:
+                default:
+                  value:
+                    entityRef: "E-001"
+                    periodRef: "2026-Q1"
+                    version: 1
+                    form: "F5"
+                    formType: "F5"
+                    filedAt: "2026-04-28T09:00:00Z"
+                    filingReference: "IRAS-REF-0001"
+                    preparer: "Jane Tan"
+                    recordedAt: "2026-04-28T09:05:00Z"
+        '200':
+          description: Idempotent replay of the same version — the original result, unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GstReturnRecord'
+              examples:
+                default:
+                  value:
+                    entityRef: "E-001"
+                    periodRef: "2026-Q1"
+                    version: 1
+                    form: "F5"
+                    formType: "F5"
+                    filedAt: "2026-04-28T09:00:00Z"
+                    filingReference: "IRAS-REF-0001"
+                    preparer: "Jane Tan"
+                    recordedAt: "2026-04-28T09:05:00Z"
+        '403':
+          description: >-
+            The caller does not hold `filed-return.upload` for the entity and
+            period (SRT-004); nothing is recorded. The error envelope carries
+            the optional `mayPerform` member only when an agent consent lacks
+            `FILE_GST_RETURN`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../service-runtime/schemas/error-envelope.schema.json'
+        '422':
+          description: The upload carries no filing acknowledgement (PER-014); nothing is recorded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../service-runtime/schemas/error-envelope.schema.json'
+        default:
+          $ref: '#/components/responses/Error'
   /v1/entities/{entityRef}/periods/{periodRef}/reconciliation:
     get:
       operationId: getReconciliation

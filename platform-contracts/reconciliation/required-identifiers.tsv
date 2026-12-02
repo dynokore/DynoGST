@@ -71,3 +71,10 @@ lineNumber	property	openapi.yaml	INV-REQ-740
 viewIntraTenantPairs	operation	openapi.yaml	INV-REQ-740
 viewIntraTenantPairs.200	operation_response	openapi.yaml	INV-REQ-740
 viewIntraTenantPairs.default	operation_response	openapi.yaml	INV-REQ-740
+uploadGstReturnByPerson	operation	openapi.yaml	INV-REQ-653
+uploadGstReturnByPerson.PER-014	operation_error_code	openapi.yaml	INV-REQ-653
+uploadGstReturnByPerson.200	operation_response	openapi.yaml	INV-REQ-653
+uploadGstReturnByPerson.201	operation_response	openapi.yaml	INV-REQ-653
+uploadGstReturnByPerson.403	operation_response	openapi.yaml	INV-REQ-653
+uploadGstReturnByPerson.422	operation_response	openapi.yaml	INV-REQ-653
+uploadGstReturnByPerson.default	operation_response	openapi.yaml	INV-REQ-653

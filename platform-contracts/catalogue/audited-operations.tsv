@@ -55,6 +55,7 @@ runSampleCheck	runSampleCheck	payload	-
 annotateVariance	annotateVariance	reconciliation	-
 attestWorkPaper	attestWorkPaper	reconciliation	-
 uploadGstReturn	uploadGstReturn	reconciliation	-
+uploadGstReturn	uploadGstReturnByPerson	reconciliation	-
 acceptSourceClassEntry	acceptSourceClassEntry	rules	-
 withdrawSourceClassAcceptance	withdrawSourceClassAcceptance	rules	-
 acknowledgePackDelta	acknowledgePackDelta	rules	-
