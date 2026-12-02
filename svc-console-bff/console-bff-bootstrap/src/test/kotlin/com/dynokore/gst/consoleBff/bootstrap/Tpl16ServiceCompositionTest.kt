@@ -92,7 +92,7 @@ class Tpl16ServiceCompositionTest {
     }
 
     @Test
-    fun `INV-AC-14435 the slice registers only the controllers of INV-T-21108, 21165, 26286, 26817, 27145 and 27623`(
+    fun `INV-AC-14435 the slice registers only the seven controllers of its implemented tasks`(
         @TempDir dir: Path,
     ) {
         ConsoleContext.online(dir).run { context ->
@@ -102,6 +102,7 @@ class Tpl16ServiceCompositionTest {
                 .keys
                 .sorted() shouldBe
                 listOf(
+                    "configurationController",
                     "deferralsController",
                     "documentSearchController",
                     "exceptionsController",
@@ -114,6 +115,7 @@ class Tpl16ServiceCompositionTest {
                 .keys
                 .sorted() shouldBe
                 listOf(
+                    "configurationController",
                     "deferralsController",
                     "documentSearchController",
                     "exceptionsController",

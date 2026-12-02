@@ -14,7 +14,7 @@ operation	deferDocument	INV-T-21165
 operation	undeferDocument	INV-T-21165
 operation	searchDocuments	INV-T-26817
 operation	compareDocumentVersions	UNASSIGNED
-operation	previewConfigurationPromotion	UNASSIGNED
+operation	previewConfigurationPromotion	INV-T-26964
 operation	applyOperatingProfile	UNASSIGNED
 operation	resolveGroup	INV-T-21325
 operation	getEntityRenditionEvidence	INV-T-27623

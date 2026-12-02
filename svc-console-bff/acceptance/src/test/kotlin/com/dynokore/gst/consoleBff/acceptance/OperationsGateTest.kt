@@ -1,5 +1,6 @@
 package com.dynokore.gst.consoleBff.acceptance
 
+import com.dynokore.gst.consoleBff.bootstrap.ConfigurationController
 import com.dynokore.gst.consoleBff.bootstrap.DeferralsController
 import com.dynokore.gst.consoleBff.bootstrap.DocumentSearchController
 import com.dynokore.gst.consoleBff.bootstrap.ExceptionsController
@@ -28,7 +29,7 @@ class OperationsGateTest {
     /** Operations answering 501 (OperationsStubs): what each generated server interface method does. */
     private val stubSources: List<Class<*>> =
         listOf(
-            ConfigurationApi::class.java,
+            ConfigurationController::class.java,
             DeferralsController::class.java,
             DocumentSearchController::class.java,
             ExceptionsController::class.java,
@@ -55,6 +56,7 @@ class OperationsGateTest {
             "searchDocuments",
             "getRenditionSampleContent",
             "resolveGroup",
+            "previewConfigurationPromotion",
         )
 
     private val expectedDone =
@@ -68,6 +70,7 @@ class OperationsGateTest {
             "INV-T-27145",
             "INV-T-27623",
             "INV-T-27777",
+            "INV-T-26964",
         )
 
     private fun doneLines() = doneText.orEmpty().lines().filter { it.isNotBlank() }
@@ -88,7 +91,7 @@ class OperationsGateTest {
     }
 
     @Test
-    fun `INV-AC-21120 twenty operations, six added rows UNASSIGNED, stubs equal the contract`() {
+    fun `INV-AC-21120 twenty operations, five added rows UNASSIGNED, stubs equal the contract`() {
         val ids = OperationsGate.contractOperations(openapi)
         ids.size shouldBe 20
         OperationsGate.contractChannels(asyncapi).size shouldBe 1
@@ -105,7 +108,8 @@ class OperationsGateTest {
         rows.single { it[0] == "operation" && it[1] == "searchDocuments" }[2] shouldBe "INV-T-26817"
         rows.single { it[0] == "operation" && it[1] == "getRenditionSampleContent" }[2] shouldBe "INV-T-27777"
         rows.single { it[0] == "operation" && it[1] == "getOverridePreview" }[2] shouldBe "INV-T-26983"
-        stubs.size shouldBe 9
+        rows.single { it[0] == "operation" && it[1] == "previewConfigurationPromotion" }[2] shouldBe "INV-T-26964"
+        stubs.size shouldBe 8
         stubs shouldBe ids - implemented
         run(done = doneText).shouldBeEmpty()
         doneLines() shouldBe expectedDone
@@ -117,7 +121,7 @@ class OperationsGateTest {
         tsv.lines().filter { it.split('\t').getOrNull(1) == "getRenditionSampleContent" } shouldBe listOf(row)
         ("getRenditionSampleContent" in OperationsGate.contractOperations(openapi)) shouldBe true
         ("getRenditionSampleContent" in stubs) shouldBe false
-        doneLines().size shouldBe 9
+        doneLines().size shouldBe 10
         run(done = doneText).shouldBeEmpty()
         run(table = tsv.lines().filterNot { it == row }.joinToString("\n"), done = doneText) shouldBe
             listOf(
@@ -158,6 +162,20 @@ class OperationsGateTest {
         (DeferralsApi::class.java in stubSources) shouldBe false
         OperationsStubs.stubs(listOf(DeferralsApi::class.java)) shouldBe setOf("deferDocument", "undeferDocument")
         OperationsStubs.stubs(listOf(DeferralsController::class.java)).shouldBeEmpty()
+    }
+
+    @Test
+    fun `INV-AC-14239 the stub source list names ConfigurationController, leaving promoteConfiguration a stub`() {
+        (ConfigurationController::class.java in stubSources) shouldBe true
+        (ConfigurationApi::class.java in stubSources) shouldBe false
+        OperationsStubs.stubs(listOf(ConfigurationApi::class.java)) shouldBe
+            setOf("previewConfigurationPromotion", "promoteConfiguration")
+        OperationsStubs.stubs(listOf(ConfigurationController::class.java)) shouldBe setOf("promoteConfiguration")
+        ("previewConfigurationPromotion" in stubs) shouldBe false
+        ("promoteConfiguration" in stubs) shouldBe true
+        tsv.lines().filter { it.split('\t').getOrNull(1) == "previewConfigurationPromotion" } shouldBe
+            listOf("operation\tpreviewConfigurationPromotion\tINV-T-26964")
+        doneLines() shouldContain "INV-T-26964"
     }
 
     @Test
@@ -244,7 +262,6 @@ class OperationsGateTest {
                 "getExceptionDecisionTrace",
                 "promoteConfiguration",
                 "compareDocumentVersions",
-                "previewConfigurationPromotion",
                 "applyOperatingProfile",
                 "getPeriodOverridePreview",
             )
