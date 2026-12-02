@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.springBoot.starterJooq)
     implementation(libs.jooq)
     runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.springBoot.flyway)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platformLauncher)
@@ -56,3 +57,15 @@ val stageContractSchemas =
     }
 sourceSets.test { resources.srcDir(contractSchemas) }
 tasks.named("processTestResources") { dependsOn(stageContractSchemas) }
+
+tasks.withType<Test>().configureEach {
+    dependsOn(tasks.bootJar)
+    systemProperty(
+        "gst.boot.jar",
+        tasks.bootJar
+            .get()
+            .archiveFile
+            .get()
+            .asFile.path,
+    )
+}
