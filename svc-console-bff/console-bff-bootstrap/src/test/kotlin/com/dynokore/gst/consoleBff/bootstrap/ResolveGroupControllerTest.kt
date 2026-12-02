@@ -21,6 +21,8 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
+import org.springframework.http.converter.StringHttpMessageConverter
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter
 import org.springframework.objenesis.ObjenesisStd
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MvcResult
@@ -33,6 +35,7 @@ import java.util.UUID
 /** INV-AC-21324: ExceptionsController.resolveGroup over the real use case with fake ports. */
 class ResolveGroupControllerTest {
     private val json = JsonMapper.builder().build()
+    private val strictMapper = JsonMapper.builder().addModule(ResolveGroupJacksonModule()).build()
     private val key = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
     private val doc = UUID(7, 7).toString()
     private val owner =
@@ -85,6 +88,7 @@ class ResolveGroupControllerTest {
                     ResolveGroupProblemMapper(),
                 ),
             ).setControllerAdvice(ExceptionsProblemAdvice())
+            .setMessageConverters(StringHttpMessageConverter(), JacksonJsonHttpMessageConverter(strictMapper))
             .build()
     }
 
@@ -249,13 +253,44 @@ class ResolveGroupControllerTest {
 
     @Test
     fun `INV-AC-21324 a docUuids member that is not a UUID gives 400 SRT-001 and no port is called`() {
-        for (bad in listOf("not-a-uuid", "1-1-1-1-1", "", doc.dropLast(1), doc + "0")) {
+        for (bad in listOf(
+            "not-a-uuid",
+            "1-1-1-1-1",
+            "",
+            doc.dropLast(1),
+            doc + "0",
+            "AAAAAAAAAAAAAAAAAAAAAA==",
+            "AAAAAAAAAAAAAAAAAAAAAAAA",
+        )) {
             val fakes = Fakes()
             problem(call(mvc(fakes), content = payload("\"$bad\"")), 400, "SRT-001")
             fakes.authorityCalls shouldBe 0
             fakes.boundaryCalls shouldBe 0
             fakes.bulkCalls shouldBe 0
         }
+    }
+
+    @Test
+    fun `INV-AC-21324 a docUuids member that is a number, null, object or nested list gives 400 SRT-001`() {
+        for (bad in listOf("5", "null", "{}", "[\"$doc\"]", "true")) {
+            val fakes = Fakes()
+            problem(call(mvc(fakes), content = payload(bad)), 400, "SRT-001")
+            fakes.authorityCalls shouldBe 0
+        }
+    }
+
+    @Test
+    fun `INV-AC-21324 canonical UUID text in either case is accepted and the module is scoped to this request type`() {
+        val fakes = Fakes()
+        call(mvc(fakes), content = payload("\"${doc.uppercase()}\"")).response.status shouldBe 200
+        // Other types keep the default UUID reading: the mix-in is on ResolveGroupRequest alone.
+        val other = strictMapper.readValue("\"AAAAAAAAAAAAAAAAAAAAAA==\"", UUID::class.java)
+        other.toString().length shouldBe 36
+    }
+
+    @Test
+    fun `INV-AC-21324 the configuration publishes the strict module`() {
+        ResolveGroupConfiguration().resolveGroupJacksonModule().moduleName shouldBe "resolveGroupStrictDocUuids"
     }
 
     @Test
