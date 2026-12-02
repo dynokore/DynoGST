@@ -23,6 +23,23 @@ object PackTypes {
     val BREACH_TERMS = PackType("breach-terms")
     val ACCEPTANCE_CALENDAR = PackType("acceptance-calendar")
 
+    /** The set of all pack types: exactly the twelve constants above (INV-AC-30827). */
+    val ALL: Set<PackType> =
+        setOf(
+            SCOPE,
+            CODE_CATALOGUE,
+            MDE,
+            SCHEMATRON,
+            SEVERITY_OVERRIDE,
+            SCENARIO,
+            CALENDAR,
+            MAPPING,
+            RETURN_MAPPING,
+            ENDPOINT_ACCEPTANCE,
+            BREACH_TERMS,
+            ACCEPTANCE_CALENDAR,
+        )
+
     /**
      * INV-REQ-770 behaviour 3 (INV-AC-1782): the rate and the code catalogue resolve at the preceding document's date
      * for a linked credit note. A rate is part of the code catalogue's contents (packs.yaml), so this is one pack type.

@@ -71,4 +71,34 @@ class PackTypesTest {
             "acceptance-calendar ",
         ).forEach { spelling -> members.forEach { it shouldNotBe PackType(spelling) } }
     }
+
+    @Test
+    fun `INV-AC-30827 ALL equals the listed wire values`() {
+        PackTypes.ALL shouldBe
+            listOf("SCOPE", "CODE_CATALOGUE", "MDE", "SCHEMATRON", "SEVERITY_OVERRIDE")
+                .plus(listOf("SCENARIO", "CALENDAR", "MAPPING", "RETURN_MAPPING"))
+                .plus(listOf("ENDPOINT_ACCEPTANCE", "breach-terms", "acceptance-calendar"))
+                .map { PackType(it) }
+                .toSet()
+    }
+
+    @Test
+    fun `INV-AC-30827 ALL equals the values of the single pack type constants`() {
+        PackTypes.ALL shouldBe
+            setOf(
+                PackTypes.SCOPE,
+                PackTypes.CODE_CATALOGUE,
+                PackTypes.MDE,
+                PackTypes.SCHEMATRON,
+                PackTypes.SEVERITY_OVERRIDE,
+                PackTypes.SCENARIO,
+                PackTypes.CALENDAR,
+                PackTypes.MAPPING,
+                PackTypes.RETURN_MAPPING,
+                PackTypes.ENDPOINT_ACCEPTANCE,
+                PackTypes.BREACH_TERMS,
+                PackTypes.ACCEPTANCE_CALENDAR,
+            )
+        PackTypes.ALL.size shouldBe 12
+    }
 }
