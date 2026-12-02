@@ -80,5 +80,13 @@ object PayloadEvents {
                 recordTopic = false,
                 retainedWhileResolvable = false,
             ),
+            CatalogueEntry(
+                AccessPointRouteChangedConsumerConfiguration.TYPE,
+                AccessPointRouteChangedConsumerConfiguration.TOPIC,
+                setOf("transport-svc"),
+                contentTopic = false,
+                recordTopic = false,
+                retainedWhileResolvable = false,
+            ),
         )
 }

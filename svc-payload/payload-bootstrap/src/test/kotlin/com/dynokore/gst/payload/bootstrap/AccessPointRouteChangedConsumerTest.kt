@@ -210,6 +210,16 @@ class AccessPointRouteChangedConsumerTest {
     }
 
     @Test
+    fun `INV-AC-31574 the event catalogue lists the route type on the route topic`(
+        @TempDir dir: Path,
+    ) = run(dir) { _ ->
+        val entry = catalogue.find(AccessPointRouteChangedConsumerConfiguration.TYPE)
+        (entry != null) shouldBe true
+        entry!!.topic shouldBe AccessPointRouteChangedConsumerConfiguration.TOPIC
+        entry.producers shouldBe setOf("transport-svc")
+    }
+
+    @Test
     fun `INV-AC-31574 the event stores its list into the replica`(
         @TempDir dir: Path,
     ) = run(dir) { t1 ->
