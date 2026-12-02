@@ -34,6 +34,37 @@ data class SessionRow(
     val operator: OperatorSession? = null,
 )
 
+/**
+ * An end-user token of a console session with the tenant and subject it was issued for and its expiry (INV-AC-31674).
+ * [token] is a bearer credential: it is never logged and [toString] redacts it.
+ */
+class StoredEndUserToken(
+    val tenantId: String,
+    val subject: String,
+    val token: String,
+    val expiresAt: Instant,
+) {
+    override fun toString(): String = "StoredEndUserToken(redacted)"
+}
+
+/** A sealing key: its id and 32 key bytes (AES-256). [toString] prints neither the bytes nor anything derived. */
+class KeyRef(
+    val id: String,
+    val bytes: ByteArray,
+) {
+    override fun toString(): String = "KeyRef(id=$id, bytes=<redacted>)"
+}
+
+/**
+ * The key source of the sealed end-user tokens. [current] seals new tokens; [byId] returns the key a stored row names,
+ * or null when that key is no longer offered (the row then reads as absent).
+ */
+interface EndUserTokenKeys {
+    fun current(): KeyRef
+
+    fun byId(id: String): ByteArray?
+}
+
 interface SessionStore {
     fun find(hash: String): SessionRow?
 
@@ -52,6 +83,25 @@ interface SessionStore {
         hash: String,
         operator: OperatorSession,
     ): Boolean
+
+    /**
+     * Stores [token] sealed in the row of the console session [sessionHash], replacing an earlier one. Returns false
+     * when no such console session exists. A token whose sealed form exceeds the configured cap is refused with an
+     * exception that does not carry the token, and nothing is stored.
+     */
+    fun putEndUserToken(
+        sessionHash: String,
+        token: StoredEndUserToken,
+    ): Boolean
+
+    /**
+     * The stored end-user token of [sessionHash], only while `expiresAt` is after [now] and the sealed value, its key
+     * id, its row and its tenant and subject are intact; otherwise null (fail closed).
+     */
+    fun endUserTokenOf(
+        sessionHash: String,
+        now: Instant,
+    ): StoredEndUserToken?
 }
 
 enum class Standing { ACTIVE, REVOKED, UNKNOWN }

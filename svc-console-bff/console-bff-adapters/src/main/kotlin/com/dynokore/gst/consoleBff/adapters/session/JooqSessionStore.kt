@@ -6,6 +6,7 @@ import com.dynokore.gst.consoleBff.application.session.ContentMode
 import com.dynokore.gst.consoleBff.application.session.OperatorSession
 import com.dynokore.gst.consoleBff.application.session.SessionRow
 import com.dynokore.gst.consoleBff.application.session.SessionStore
+import com.dynokore.gst.consoleBff.application.session.StoredEndUserToken
 import com.dynokore.gst.consoleBff.domain.session.SessionId
 import com.dynokore.gst.consoleBff.domain.session.SessionIdHash
 import com.dynokore.gst.consoleBff.domain.session.SessionIdParse
@@ -48,6 +49,7 @@ class JooqSessionStore(
     private val transactions: TransactionRunner,
     private val random: SecureRandom = SecureRandom(),
     private val clock: Clock = Clock.systemUTC(),
+    private val endUserTokens: EndUserTokenSealer? = null,
 ) : SessionStore {
     fun create(
         tenantId: String,
@@ -124,6 +126,49 @@ class JooqSessionStore(
                 .where(CONSOLE_SESSION.SESSION_ID_HASH.eq(hash))
                 .execute()
         } == 1
+
+    override fun putEndUserToken(
+        sessionHash: String,
+        token: StoredEndUserToken,
+    ): Boolean {
+        val sealer = checkNotNull(endUserTokens) { "no end-user token sealer is configured" }
+        val tenant = UUID.fromString(token.tenantId)
+        val sealed = sealer.seal(sessionHash, tenant.toString(), token.subject, token.token)
+        return platform {
+            dsl
+                .update(CONSOLE_SESSION)
+                .set(CONSOLE_SESSION.END_USER_TOKEN_CIPHERTEXT, sealed.bytes)
+                .set(CONSOLE_SESSION.END_USER_TOKEN_KEY_ID, sealed.keyId)
+                .set(CONSOLE_SESSION.END_USER_TOKEN_TENANT_ID, tenant)
+                .set(CONSOLE_SESSION.END_USER_TOKEN_SUBJECT, token.subject)
+                .set(CONSOLE_SESSION.END_USER_TOKEN_EXPIRES_AT, token.expiresAt.atOffset(ZoneOffset.UTC))
+                .where(CONSOLE_SESSION.SESSION_ID_HASH.eq(sessionHash))
+                .execute()
+        } == 1
+    }
+
+    override fun endUserTokenOf(
+        sessionHash: String,
+        now: Instant,
+    ): StoredEndUserToken? {
+        val sealer = endUserTokens ?: return null
+        val row =
+            platform {
+                dsl
+                    .selectFrom(CONSOLE_SESSION)
+                    .where(CONSOLE_SESSION.SESSION_ID_HASH.eq(sessionHash))
+                    .fetchOne()
+            } ?: return null
+        val ciphertext = row.endUserTokenCiphertext
+        val keyId = row.endUserTokenKeyId
+        val tenant = row.endUserTokenTenantId
+        val subject = row.endUserTokenSubject
+        val expiresAt = row.endUserTokenExpiresAt?.toInstant()
+        if (ciphertext == null || keyId == null || tenant == null || subject == null || expiresAt == null) return null
+        if (!expiresAt.isAfter(now)) return null
+        val token = sealer.open(sessionHash, tenant.toString(), subject, keyId, ciphertext) ?: return null
+        return StoredEndUserToken(tenant.toString(), subject, token, expiresAt)
+    }
 
     /** Sets `last_seen_at` in one update; the number of rows changed is returned (0 for an unknown hash). */
     fun touchRows(

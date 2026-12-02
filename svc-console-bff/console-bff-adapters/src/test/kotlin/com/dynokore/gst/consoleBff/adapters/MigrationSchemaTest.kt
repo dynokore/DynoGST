@@ -51,6 +51,73 @@ class MigrationSchemaTest {
         clean()
     }
 
+    private fun columnType(column: String): String? =
+        ConsoleDb.superuser().use { c ->
+            c
+                .createStatement()
+                .executeQuery(
+                    "select data_type from information_schema.columns where table_schema = 'console_bff' " +
+                        "and table_name = 'console_session' and column_name = '$column'",
+                ).use { if (it.next()) it.getString(1) else null }
+        }
+
+    private fun superuserExec(sql: String) = ConsoleDb.superuser().use { it.createStatement().execute(sql) }
+
+    @Test
+    fun `INV-AC-31674 the five end-user token columns exist with their types and the operator ones are unchanged`() {
+        columnType("end_user_token_ciphertext") shouldBe "bytea"
+        columnType("end_user_token_key_id") shouldBe "text"
+        columnType("end_user_token_tenant_id") shouldBe "uuid"
+        columnType("end_user_token_subject") shouldBe "text"
+        columnType("end_user_token_expires_at") shouldBe "timestamp with time zone"
+        columnType("operator_token") shouldBe "text"
+        columnType("operator_expires_at") shouldBe "timestamp with time zone"
+    }
+
+    @Test
+    fun `INV-AC-31674 a statement that sets only the ciphertext is refused and all five set is accepted`() {
+        clean()
+        insert()
+        refused {
+            superuserExec("update console_bff.console_session set end_user_token_ciphertext = '\\x00'::bytea")
+        }
+        refused { superuserExec("update console_bff.console_session set end_user_token_subject = 's'") }
+        superuserExec(
+            "update console_bff.console_session set end_user_token_ciphertext = '\\x00'::bytea, " +
+                "end_user_token_key_id = 'k', end_user_token_tenant_id = '11111111-1111-1111-1111-111111111111', " +
+                "end_user_token_subject = 's', end_user_token_expires_at = now()",
+        )
+        clean()
+    }
+
+    @Test
+    fun `INV-AC-31674 a row inserted without the columns has all five null and no check limits the ciphertext`() {
+        clean()
+        insert()
+        ConsoleDb.superuser().use { c ->
+            c
+                .createStatement()
+                .executeQuery(
+                    "select count(*) from console_bff.console_session where end_user_token_ciphertext is null " +
+                        "and end_user_token_key_id is null and end_user_token_tenant_id is null " +
+                        "and end_user_token_subject is null and end_user_token_expires_at is null",
+                ).use {
+                    it.next()
+                    it.getInt(1) shouldBe 1
+                }
+            c
+                .createStatement()
+                .executeQuery(
+                    "select count(*) from pg_constraint where conrelid = 'console_bff.console_session'::regclass " +
+                        "and contype = 'c' and pg_get_constraintdef(oid) ilike '%length%end_user_token_ciphertext%'",
+                ).use {
+                    it.next()
+                    it.getInt(1) shouldBe 0
+                }
+        }
+        clean()
+    }
+
     @Test
     fun `INV-AC-14457 no migration file contains create schema`() {
         val dir = Path.of("src/main/resources/db/migration")

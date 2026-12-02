@@ -53,6 +53,16 @@ class SessionResolverTest {
             deleted += hash
         }
 
+        override fun putEndUserToken(
+            sessionHash: String,
+            token: StoredEndUserToken,
+        ): Boolean = error("not used here")
+
+        override fun endUserTokenOf(
+            sessionHash: String,
+            now: Instant,
+        ): StoredEndUserToken? = error("not used here")
+
         override fun attachOperatorSession(
             hash: String,
             operator: OperatorSession,

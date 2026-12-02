@@ -5,6 +5,7 @@ import com.dynokore.gst.consoleBff.application.session.PrincipalStanding
 import com.dynokore.gst.consoleBff.application.session.SessionResolver
 import com.dynokore.gst.consoleBff.application.session.SessionRow
 import com.dynokore.gst.consoleBff.application.session.SessionStore
+import com.dynokore.gst.consoleBff.application.session.StoredEndUserToken
 import com.dynokore.gst.consoleBff.application.session.Standing
 import com.dynokore.gst.consoleBff.domain.session.SessionPolicy
 import io.kotest.matchers.shouldBe
@@ -38,6 +39,16 @@ class SessionFilterTest {
         override fun delete(hash: String) {
             rows.remove(hash)
         }
+
+        override fun putEndUserToken(
+            sessionHash: String,
+            token: StoredEndUserToken,
+        ): Boolean = error("not used here")
+
+        override fun endUserTokenOf(
+            sessionHash: String,
+            now: Instant,
+        ): StoredEndUserToken? = error("not used here")
 
         override fun attachOperatorSession(
             hash: String,

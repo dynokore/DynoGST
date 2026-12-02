@@ -11,6 +11,7 @@ import com.dynokore.gst.consoleBff.application.session.OperatorSession
 import com.dynokore.gst.consoleBff.application.session.OperatorSessionUseCase
 import com.dynokore.gst.consoleBff.application.session.SessionRow
 import com.dynokore.gst.consoleBff.application.session.SessionStore
+import com.dynokore.gst.consoleBff.application.session.StoredEndUserToken
 import com.dynokore.platform.tenancykernel.TenantId
 import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
@@ -240,6 +241,16 @@ class AccessOperatorSessionClientTest {
         override fun delete(hash: String) {
             row = null
         }
+
+        override fun putEndUserToken(
+            sessionHash: String,
+            token: StoredEndUserToken,
+        ): Boolean = error("not used here")
+
+        override fun endUserTokenOf(
+            sessionHash: String,
+            now: Instant,
+        ): StoredEndUserToken? = error("not used here")
 
         override fun attachOperatorSession(
             hash: String,
