@@ -44,9 +44,7 @@ class FilingFrequencyFeedDbTest {
     private val to = "2026-06-30"
 
     private companion object {
-        val nextOffset =
-            java.util.concurrent.atomic
-                .AtomicLong()
+        val nextOffset = java.util.concurrent.atomic.AtomicLong()
     }
 
     private class Log : EventLogReader {
@@ -213,7 +211,7 @@ class FilingFrequencyFeedDbTest {
     }
 
     @Test
-    fun `INV-AC-31081 one event holds one prepared row with the count of unacknowledged documents and no other change`(
+    fun `INV-AC-31081 one event holds one prepared row with the count of unacknowledged documents and changes nothing else`(
         @TempDir dir: Path,
     ) = run(dir) {
         val (t, _) = scenario()
@@ -229,16 +227,7 @@ class FilingFrequencyFeedDbTest {
         prepared(t) shouldBe
             listOf(
                 listOf(
-                    "ENT-A",
-                    from,
-                    to,
-                    "7",
-                    "PREPARED",
-                    "{PER-004}",
-                    "2",
-                    "2026-12-01T03:00:00Z",
-                    null,
-                    null,
+                    "ENT-A", from, to, "7", "PREPARED", "{PER-004}", "2", "2026-12-01T03:00:00Z", null, null,
                 ),
             )
         snapshot() shouldBe before
@@ -311,7 +300,6 @@ class FilingFrequencyFeedDbTest {
         val other = TenantId(UUID.randomUUID())
         send(data(), t)
         consumer.pollOnce().applied shouldBe 1
-
         fun countAs(session: TenantId): Int =
             scope.bind(session, actor) {
                 runner.inTransaction {

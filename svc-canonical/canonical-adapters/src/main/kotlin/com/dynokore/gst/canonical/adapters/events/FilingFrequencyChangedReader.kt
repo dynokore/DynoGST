@@ -36,36 +36,23 @@ class FilingFrequencyChangedReader {
     ): FilingFrequencyChange {
         if (tenant.isPlatform) throw ContractViolation("the envelope carries no tenantid")
         val data = parse(dataJson)
-        val span =
-            data.get(AFFECTED_SPAN)?.takeIf { it.isObject } ?: throw ContractViolation("$AFFECTED_SPAN is missing")
+        val entityRef = text(data, ENTITY_REF)
+        val span = data.get(AFFECTED_SPAN)?.takeIf { it.isObject } ?: throw ContractViolation("$AFFECTED_SPAN is missing")
         val from = date(span, FROM_DATE)
         val to = date(span, TO_DATE)
-        return FilingFrequencyChange(
-            tenant.value,
-            text(data, ENTITY_REF),
-            from,
-            requireNotBefore(to, from),
-            transitional(data),
-            version(data),
-        )
+        if (to.isBefore(from)) throw ContractViolation("$TO_DATE $to is before $FROM_DATE $from")
+        val transitional =
+            data.get(TRANSITIONAL)?.takeIf { it.isBoolean }?.asBoolean()
+                ?: throw ContractViolation("$TRANSITIONAL is missing or not a boolean")
+        val version =
+            data
+                .get(VERSION)
+                ?.takeIf { it.isIntegralNumber && it.canConvertToLong() }
+                ?.asLong()
+                ?.takeIf { it >= 1 }
+                ?: throw ContractViolation("$VERSION is missing, not an integer or below 1")
+        return FilingFrequencyChange(tenant.value, entityRef, from, to, transitional, version)
     }
-
-    private fun requireNotBefore(
-        to: LocalDate,
-        from: LocalDate,
-    ): LocalDate = to.also { if (it.isBefore(from)) throw ContractViolation("$TO_DATE $it is before $FROM_DATE $from") }
-
-    private fun transitional(data: JsonNode): Boolean =
-        data.get(TRANSITIONAL)?.takeIf { it.isBoolean }?.asBoolean()
-            ?: throw ContractViolation("$TRANSITIONAL is missing or not a boolean")
-
-    private fun version(data: JsonNode): Long =
-        data
-            .get(VERSION)
-            ?.takeIf { it.isIntegralNumber && it.canConvertToLong() }
-            ?.asLong()
-            ?.takeIf { it >= 1 }
-            ?: throw ContractViolation("$VERSION is missing, not an integer or below 1")
 
     private fun date(
         node: JsonNode,

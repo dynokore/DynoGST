@@ -99,14 +99,8 @@ class FilingFrequencyFeedTest {
 
     @Test
     fun `INV-AC-31081 the two reason-code carrying flags are read as booleans`() {
-        handle(data(transitional = "false"))
-            .first.calls
-            .single()
-            .first.transitionalPeriod shouldBe false
-        handle(data(transitional = "true"))
-            .first.calls
-            .single()
-            .first.transitionalPeriod shouldBe true
+        handle(data(transitional = "false")).first.calls.single().first.transitionalPeriod shouldBe false
+        handle(data(transitional = "true")).first.calls.single().first.transitionalPeriod shouldBe true
     }
 
     @Test
@@ -170,10 +164,7 @@ class FilingFrequencyFeedTest {
     fun `INV-AC-31081 the tenant comes from the envelope not from the data`() {
         val other = "22222222-2222-2222-2222-222222222222"
         val spoofed = data().replace("\"entityRef\"", "\"tenantId\":\"$other\",\"entityRef\"")
-        handle(spoofed)
-            .first.calls
-            .single()
-            .first.tenantId shouldBe t1.value
+        handle(spoofed).first.calls.single().first.tenantId shouldBe t1.value
     }
 
     @Test
