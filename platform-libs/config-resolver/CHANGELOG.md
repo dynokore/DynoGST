@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [6.5.0] - 2026-12-02
+### Added
+- INV-T-31858 (INV-AC-31857, INV-REQ-1244): `RelaxationHistoryReader.acknowledgementsDuring(key, scope, from, to)` and `RelaxationHistoryEntry`, with the `JdbcRelaxationHistoryReader` implementation: every acknowledgement behind a value in force on any day of the period, once each. `RelaxationReader` is unchanged.
+
 ## [6.4.1] - 2026-12-02
 ### Changed
 - Version step only (G-DVS, INV-T-30258, INV-AC-30257): the published bytes change because the dependency `audit-log` steps to 4.1.0; no code change in this module.

@@ -82,6 +82,26 @@ internal class JdbcSettingStore(
                 }
         }
 
+    /**
+     * The distinct `effective_from` dates of every stored row of [key] for [tenant] (any scope, any source) inside the
+     * interval ([after], [until]], ascending. The explicit tenant predicate stands beside RLS; every value is a bind.
+     */
+    fun effectiveDatesBetween(
+        key: VariationPointKey,
+        tenant: TenantId,
+        after: LocalDate,
+        until: LocalDate,
+    ): List<LocalDate> =
+        dsl
+            .selectDistinct(effectiveFrom)
+            .from(settings)
+            .where(tenantId.eq(tenant.value))
+            .and(vpKey.eq(key.value))
+            .and(effectiveFrom.gt(after))
+            .and(effectiveFrom.le(until))
+            .orderBy(effectiveFrom.asc())
+            .fetch { it.get(effectiveFrom) }
+
     private fun stored(
         row: Record,
         origin: SettingSource,

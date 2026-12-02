@@ -104,6 +104,9 @@ Released on its own version with its own changelog. Services consume it only as 
 - `RelaxationReader`: the acknowledgements behind the value in force of a row (what `PolicyReader.resolve` gives for
   the same arguments), in the order recorded; empty for a catalogue default or a value without a relaxation;
   tenant scope only, an installation scope is refused with `IllegalArgumentException` (INV-T-24432, INV-AC-24431).
+- `RelaxationHistoryReader`: every acknowledgement in force on any day of a period (both days included), once each
+  and ordered by the first day it was met; tenant scope only; an error is never an empty list (INV-T-31858,
+  INV-AC-31857).
 - `ConfigSchema.upgradeTo110` (removed in 2.0.0) for a 1.0.0 schema (expand-only); `ddl` now creates the 1.1.0
   tables.
 

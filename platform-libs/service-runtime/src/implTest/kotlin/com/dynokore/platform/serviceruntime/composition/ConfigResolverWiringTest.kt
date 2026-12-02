@@ -7,12 +7,14 @@ import com.dynokore.platform.configresolver.JdbcOptionValueMaximum
 import com.dynokore.platform.configresolver.JdbcPolicyHistory
 import com.dynokore.platform.configresolver.JdbcPolicyReader
 import com.dynokore.platform.configresolver.JdbcPolicyWriter
+import com.dynokore.platform.configresolver.JdbcRelaxationHistoryReader
 import com.dynokore.platform.configresolver.JdbcRelaxationReader
 import com.dynokore.platform.configresolver.JdbcResolutionRecorder
 import com.dynokore.platform.configresolver.OptionValueMaximum
 import com.dynokore.platform.configresolver.PolicyHistory
 import com.dynokore.platform.configresolver.PolicyReader
 import com.dynokore.platform.configresolver.PolicyWriter
+import com.dynokore.platform.configresolver.RelaxationHistoryReader
 import com.dynokore.platform.configresolver.RelaxationReader
 import com.dynokore.platform.configresolver.ResolutionRecorder
 import com.dynokore.platform.configresolver.VariationPointCatalogue
@@ -169,6 +171,33 @@ class ConfigResolverWiringTest {
             context.startupFailure shouldBe null
             context.getBeansOfType(RelaxationReader::class.java).size shouldBe 1
             context.getBean(RelaxationReader::class.java) shouldBeSameInstanceAs own
+        }
+    }
+
+    @Test
+    fun `INV-AC-31857 with a TransactionRunner one RelaxationHistoryReader bean is a JdbcRelaxationHistoryReader`() {
+        withRunner.run { context ->
+            context.startupFailure shouldBe null
+            context.getBeansOfType(RelaxationHistoryReader::class.java).size shouldBe 1
+            context.getBean(RelaxationHistoryReader::class.java).shouldBeInstanceOf<JdbcRelaxationHistoryReader>()
+        }
+    }
+
+    @Test
+    fun `INV-AC-31857 without a TransactionRunner there is no RelaxationHistoryReader bean`() {
+        base.run { context ->
+            context.startupFailure shouldBe null
+            context.getBeanNamesForType(RelaxationHistoryReader::class.java).size shouldBe 0
+        }
+    }
+
+    @Test
+    fun `INV-AC-31857 a user-declared RelaxationHistoryReader is the only one`() {
+        val own = mockk<RelaxationHistoryReader>()
+        withRunner.withBean(RelaxationHistoryReader::class.java, { own }).run { context ->
+            context.startupFailure shouldBe null
+            context.getBeansOfType(RelaxationHistoryReader::class.java).size shouldBe 1
+            context.getBean(RelaxationHistoryReader::class.java) shouldBeSameInstanceAs own
         }
     }
 }

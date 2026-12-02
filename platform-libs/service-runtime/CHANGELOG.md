@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.7.0] - 2026-12-02
+### Added
+- INV-T-31858 (INV-AC-31857): `ConfigResolverWiring` declares the `RelaxationHistoryReader` bean (`JdbcRelaxationHistoryReader`), on the same conditions as the `RelaxationReader` bean.
+
 ## [15.6.0] - 2026-12-02
 ### Added
 - INV-T-30258 (INV-AC-30257, INV-REQ-587): `Principal.callingSystem` (internal constructor only; outside equality, hashCode and toString), read from the claim `calling_system` of a `filing-workflow` machine token when it is a string of 1 to 64 characters, else null; the token verdict does not depend on it. `MachineTokenFilter` binds the verified principal for the filter chain in `CurrentMachinePrincipal`.
