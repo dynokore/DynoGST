@@ -122,3 +122,13 @@ RenditionSampleCheckMetadata.checkedBy	schema_property	openapi.yaml	INV-REQ-1033
 RenditionSampleCheckMetadataRead.standing	schema_property	openapi.yaml	INV-REQ-1033
 getRenditionSampleCheck.SRT-005	operation_error_code	openapi.yaml	INV-REQ-1033
 getRenditionSampleCheckMetadata.SRT-005	operation_error_code	openapi.yaml	INV-REQ-1033
+recordApCheck	operation	openapi.yaml	INV-REQ-1311
+ApCheckRecordResult.entityRef	schema_property	openapi.yaml	INV-REQ-1311
+ApCheckRecordResult.connectionRef	schema_property	openapi.yaml	INV-REQ-1311
+ApCheckRecordResult.recordedBy	schema_property	openapi.yaml	INV-REQ-1311
+ApCheckRecordResult.recordedAt	schema_property	openapi.yaml	INV-REQ-1311
+recordApCheck.201	operation_response	openapi.yaml	INV-REQ-1311
+recordApCheck.400	operation_response	openapi.yaml	INV-REQ-1311
+recordApCheck.403	operation_response	openapi.yaml	INV-REQ-1311
+recordApCheck.default	operation_response	openapi.yaml	INV-REQ-1311
+recordApCheck.SRT-001	operation_error_code	openapi.yaml	INV-REQ-1311

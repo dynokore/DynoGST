@@ -30,6 +30,8 @@ tags:
     description: Payload, rendition and regeneration reads for console-bff (INV-REQ-1168).
   - name: rendition
     description: The entity's rendition sample check and its PAY-014 finding (INV-REQ-1033, INV-REQ-813).
+  - name: ap-check
+    description: The record of the Access Point's documented wrongful GST charge check per Access Point connection (INV-REQ-1311).
 paths:
   /internal/v1/payload/pre-issuance-checks:
     post:
@@ -997,6 +999,70 @@ paths:
                     identicalToBuilt: true
         default:
           $ref: '#/components/responses/Error'
+  /internal/v1/payload/entities/{entityRef}/ap-connections/{connectionRef}/ap-check-record:
+    post:
+      operationId: recordApCheck
+      summary: Record the Access Point's documented wrongful GST charge check for one Access Point connection
+      description: >-
+        Records that the Access Point's documented check exists for one
+        Access Point connection of the entity, with the acting user ID and the
+        time of the record (INV-REQ-1311). The call has no request body. The
+        record is the precondition for setting the AP's check at connection
+        scope; it does not by itself change the selection.
+
+
+        A repeat for the same (entityRef, connectionRef) returns the first
+        record unchanged. A malformed path value is refused with `400` and
+        SRT-001 and nothing is recorded.
+
+
+        The caller's right is the permission `vp-50.set` on the entity,
+        decided per request, never a role name. A denied caller gets `403`
+        with SRT-004.
+      tags: [ap-check]
+      x-principal: filing-workflow
+      x-caller-auth: end-user
+      x-timeout: 2000
+      x-sync-edge: console-bff->payload-svc
+      x-error-codes: [SRT-001]
+      x-requirements: [INV-REQ-1311]
+      x-operation:
+        role: tax.approver
+        scope: entity
+        precondition: >-
+          The Access Point connection is named by its connectionRef and the
+          entity is named by its entityRef.
+        reversibility: IRREVERSIBLE
+        repeatKey: >-
+          (entityRef, connectionRef): a repeat returns the first record unchanged
+      parameters:
+        - $ref: '#/components/parameters/EntityRef'
+        - $ref: '#/components/parameters/ConnectionRef'
+      responses:
+        '201':
+          description: The record of the Access Point's documented check, with the acting user ID and the time of the record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApCheckRecordResult'
+        '400':
+          description: A path value is missing or invalid (SRT-001); nothing is recorded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../service-runtime/schemas/error-envelope.schema.json'
+              examples:
+                default:
+                  value:
+                    type: "about:blank"
+                    title: "A required field is missing"
+                    status: 400
+                    code: "SRT-001"
+                    correlationId: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+        '403':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   parameters:
     FlowContext:
@@ -1015,6 +1081,14 @@ components:
       required: true
       schema:
         type: string
+        maxLength: 40
+    ConnectionRef:
+      name: connectionRef
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
         maxLength: 40
     CheckId:
       name: checkId
@@ -1181,6 +1255,30 @@ components:
           minLength: 1
           maxLength: 32
       required: [packType, version]
+    ApCheckRecordResult:
+      type: object
+      additionalProperties: false
+      description: The record of the Access Point's documented check for one connection (INV-REQ-1311).
+      required: [entityRef, connectionRef, recordedBy, recordedAt]
+      properties:
+        entityRef:
+          type: string
+          maxLength: 40
+        connectionRef:
+          type: string
+          minLength: 1
+          maxLength: 40
+        recordedBy:
+          type: string
+          description: The acting user ID that made the record.
+        recordedAt:
+          type: string
+          format: date-time
+      example:
+        entityRef: "ent-0001"
+        connectionRef: "conn-0001"
+        recordedBy: "usr-0001"
+        recordedAt: "2026-03-20T03:20:00Z"
     OverrideValidationRequest:
       type: object
       properties:
