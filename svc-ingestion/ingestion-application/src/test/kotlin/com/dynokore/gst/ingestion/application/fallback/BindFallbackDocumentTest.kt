@@ -57,13 +57,15 @@ class BindFallbackDocumentTest {
         sourceKey: String = "K1",
         network: Boolean = true,
         relay: Boolean = false,
-    ) = BindFallbackCommand(tenantId, "ERP", sourceKey, "E1", "2026-Q3", network, relay, LocalDate.of(2026, 9, 1))
+        documentDate: LocalDate = LocalDate.of(2026, 9, 1),
+    ) = BindFallbackCommand(tenantId, "ERP", sourceKey, "E1", network, relay, documentDate)
 
     private fun binding(
         reason: FallbackReason,
         tenantId: UUID = tenant,
         sourceKey: String = "K1",
-    ) = FallbackBinding(tenantId, "ERP", sourceKey, "E1", "2026-Q3", reason)
+        documentDate: LocalDate = LocalDate.of(2026, 9, 1),
+    ) = FallbackBinding(tenantId, "ERP", sourceKey, "E1", documentDate, reason)
 
     @Test
     @DisplayName("INV-AC-26635 B1 mode RELAY binds once and queues the three checks in order")
@@ -155,5 +157,42 @@ class BindFallbackDocumentTest {
             BindOutcome.Bound(binding(FallbackReason.MODE_RELAY, sourceKey = "K2"), allChecks)
         store.bindings.size shouldBe 3
         store.queued.size shouldBe 9
+    }
+
+    private fun names(type: Class<*>): Set<String> =
+        type.declaredFields
+            .filter {
+                !java.lang.reflect.Modifier
+                    .isStatic(it.modifiers) && !it.isSynthetic
+            }.map { it.name }
+            .toSet()
+
+    @Test
+    @DisplayName("INV-AC-31548 C1 the command and the binding declare exactly the listed properties")
+    fun c1() {
+        names(BindFallbackCommand::class.java) shouldBe
+            setOf(
+                "tenantId",
+                "sourceSystem",
+                "sourceKey",
+                "entityRef",
+                "networkIssuancePosted",
+                "relayIssuance",
+                "documentDate",
+            )
+        names(FallbackBinding::class.java) shouldBe
+            setOf("tenantId", "sourceSystem", "sourceKey", "entityRef", "documentDate", "reason")
+    }
+
+    @Test
+    @DisplayName("INV-AC-31548 C2 the binding handed to the store carries the command's document date")
+    fun c2() {
+        val date = LocalDate.of(2026, 10, 15)
+        val store = MemoryStore()
+        BindFallbackDocument(Modes(IssuanceMode.RELAY), store).execute(command(documentDate = date))
+        store.bindings.values.single() shouldBe binding(FallbackReason.MODE_RELAY, documentDate = date)
+        store.bindings.values
+            .single()
+            .documentDate shouldBe date
     }
 }

@@ -11,13 +11,12 @@ import com.dynokore.gst.ingestion.domain.fallback.RelayFallbackDetection
 import java.time.LocalDate
 import java.util.UUID
 
-/** A posting received by ingestion-svc, with the entity and period it belongs to (INV-REQ-1321). */
+/** A posting received by ingestion-svc, with the entity it belongs to (INV-REQ-1321). */
 data class BindFallbackCommand(
     val tenantId: UUID,
     val sourceSystem: String,
     val sourceKey: String,
     val entityRef: String,
-    val periodRef: String,
     val networkIssuancePosted: Boolean,
     val relayIssuance: Boolean,
     val documentDate: LocalDate,
@@ -37,7 +36,7 @@ data class FallbackBinding(
     val sourceSystem: String,
     val sourceKey: String,
     val entityRef: String,
-    val periodRef: String,
+    val documentDate: LocalDate,
     val reason: FallbackReason,
 )
 
@@ -109,7 +108,7 @@ class BindFallbackDocument(
                         command.sourceSystem,
                         command.sourceKey,
                         command.entityRef,
-                        command.periodRef,
+                        command.documentDate,
                         decision.reason,
                     )
                 when (store.bindOnce(binding, decision.checks)) {
