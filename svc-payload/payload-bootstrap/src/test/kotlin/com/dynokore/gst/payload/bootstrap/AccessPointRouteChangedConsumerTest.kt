@@ -217,6 +217,9 @@ class AccessPointRouteChangedConsumerTest {
         (entry != null) shouldBe true
         entry!!.topic shouldBe AccessPointRouteChangedConsumerConfiguration.TOPIC
         entry.producers shouldBe setOf("transport-svc")
+        // a consumed event, not a produced one: the entry sits in consumedEntries and not in entries
+        PayloadEvents.consumedEntries.count { it.eventType == AccessPointRouteChangedConsumerConfiguration.TYPE } shouldBe 1
+        PayloadEvents.entries.count { it.eventType == AccessPointRouteChangedConsumerConfiguration.TYPE } shouldBe 0
     }
 
     @Test
