@@ -427,6 +427,83 @@ class ExtAuthorizerGatewayTokenTest {
         outside.toFile().delete()
     }
 
+    private fun limitedAuthorizer() =
+        ExtAuthorizer(
+            cache,
+            AccessTokenVerifier(TokenSettings(TestTokens.ISSUER, TestTokens.AUDIENCE), { cache.current().keys }, clock),
+            ProtectiveRateLimiter(
+                RateLimitSettings(machinePerPrincipal = 2, signedLinkPerLink = 2),
+                readyReplicas = 1,
+                clock = clock,
+            ),
+            listOf("x-workload-token", "x-deadline-ms"),
+            RouteConfigurationFaults(registry),
+            WorkloadTokenFiles(gatewayDir, 8192),
+        )
+
+    private fun apNotification() =
+        AuthzRequest(
+            headers = emptyMap(),
+            path = "/v1/ap/ap-1/notifications",
+            context = mapOf("route-class" to "ap-notification", "path-template" to AP_TEMPLATE, AUD to ACCESS),
+        )
+
+    @Test
+    fun `INV-AC-31678 a token-file fault on a limited class counts exactly one request and is 500 SRT-010`() {
+        loaded()
+        val requests =
+            mapOf<String, () -> AuthzRequest>(
+                "machine-api" to { machine(tokens.mint(clock.instant())) },
+                "signed-link" to { signedLink("access-svc") },
+                "ap-notification" to { apNotification() },
+            )
+        val file = gatewayDir.resolve("access-svc")
+        val good = Files.readString(file)
+        requests.forEach { (name, build) ->
+            val auth = limitedAuthorizer()
+            Files.writeString(file, "")
+            val before = faultCount()
+            val fault = auth.check(build())
+            (name to fault.status) shouldBe (name to 500)
+            fault.code shouldBe "SRT-010"
+            fault.body shouldNotContain "detail"
+            (faultCount() - before) shouldBe 1.0
+            Files.writeString(file, good)
+            // the limit is 2 per window: the fault used exactly one slot, so one admission is left
+            auth.check(build()).allowed shouldBe true
+            (name to auth.check(build()).status) shouldBe (name to 429)
+        }
+    }
+
+    @Test
+    fun `INV-AC-31678 an audience fault or a console-class fault uses no limiter slot`() {
+        loaded()
+        val file = gatewayDir.resolve("access-svc")
+        val good = Files.readString(file)
+        val auth = limitedAuthorizer()
+        // audience faults on every limited class, before the class decision
+        listOf(
+            { machine(tokens.mint(clock.instant())).let { it.copy(context = it.context - AUD) } },
+            { signedLink(null) },
+            { signedLink("../access-svc") },
+            { apNotification().let { it.copy(context = it.context + (AUD to "A/b")) } },
+        ).forEach { auth.check(it()).status shouldBe 500 }
+        // a console-class token-file fault
+        Files.writeString(file, "")
+        auth.check(console("access-svc")).status shouldBe 500
+        Files.writeString(file, good)
+        // both slots of every limited class are still free
+        listOf<() -> AuthzRequest>(
+            { machine(tokens.mint(clock.instant())) },
+            { signedLink("access-svc") },
+            { apNotification() },
+        ).forEach { build ->
+            auth.check(build()).allowed shouldBe true
+            auth.check(build()).allowed shouldBe true
+            auth.check(build()).status shouldBe 429
+        }
+    }
+
     @Test
     fun `INV-AC-31678 the configured maximum is the limit, 8192 by default`() {
         val file = gatewayDir.resolve("access-svc")

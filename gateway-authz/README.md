@@ -50,7 +50,9 @@ INV-Q-4087, INV-Q-4089; contract INV-API-4001 (getRevocationList, getVerificatio
   (`^[a-z][a-z0-9-]{0,62}$`) and the file must resolve inside the directory; it is read fresh on every request, loses a
   final line end only, and must be non-empty, at most `max-token-bytes`, with no whitespace or control character. A
   missing or invalid audience is a configuration fault before any limit counts the request; an unreadable or invalid
-  file is a fault too (500 SRT-010, error log, `gateway_authz_route_configuration_faults_total`). A denied
+  file is a fault too (500 SRT-010, error log, `gateway_authz_route_configuration_faults_total`); the token file
+  is read after the class decision, so a file fault on a limited class (machine API, signed link, AP notification)
+  counts that one request in its limit (INV-CS-31775) and the console class counts none. A denied
   request carries no token and its file is not read. Envoy applies the header to the upstream request only where the
   route policy allows it (the chart's `headersToBackend`).
 - **Key material, refreshed in the background** (INV-Q-3973 A): the verification keys from access-svc's
