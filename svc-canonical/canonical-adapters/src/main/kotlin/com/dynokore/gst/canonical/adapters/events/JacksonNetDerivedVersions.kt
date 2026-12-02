@@ -116,8 +116,8 @@ class JacksonNetDerivedVersions(
             }
         val own = items(original, SUBTOTALS).firstOrNull { it.get("taxCode")?.asString() == taxCode }?.let(::rateOf)
         val rates = (listOf(original) + notes).flatMap(::contributing).map(::rateOf)
-        val numbers = rates.map { it?.toBigDecimalOrNull() }
-        val agree = numbers.none { it == null } && numbers.all { it!!.compareTo(numbers.first()) == 0 }
+        val numbers = rates.map { it?.toBigDecimalOrNull() }.filterNotNull()
+        val agree = numbers.size == rates.size && numbers.all { it.compareTo(numbers.first()) == 0 }
         return own.takeIf { rates.isNotEmpty() && agree }
     }
 

@@ -79,7 +79,7 @@ class JacksonNetDerivedVersionsTest {
         val subs: List<S>,
     )
 
-    /** [netCode] is the tax code the net derivation gives the adjustment lines of the note, where it differs from the stored one. */
+    /** [netCode] is the tax code the net derivation gives the adjustment lines, where it differs from the stored one. */
     private class Note(
         val uuid: UUID,
         val version: Int,
@@ -91,7 +91,7 @@ class JacksonNetDerivedVersionsTest {
 
     private fun uuid(n: Int) = UUID.fromString("00000000-0000-0000-0000-0000000000b$n")
 
-    private fun rate(r: String?) = r?.let { ""","taxRate":"$it"""" } ?: ""
+    private fun rate(r: String?) = r?.let { ""","taxRate":"$it"""" }.orEmpty()
 
     private fun text(d: Doc): String =
         """{"documentTypeCode":{"value":"380","classification":"NONE"},"currency":""" +
@@ -123,6 +123,30 @@ class JacksonNetDerivedVersionsTest {
         code: String,
     ) = NetLine(num, BigDecimal.ONE, BigDecimal("1.00"), BigDecimal("1.00"), code, BigDecimal("0.09"))
 
+    /** The `Derived` that `NetDerivation` would produce: the original lines, then per note the adjustment lines. */
+    private fun derivedOf(
+        orig: Doc,
+        notes: List<Note>,
+    ): Derived {
+        val adjustments =
+            notes
+                .flatMap { n -> n.doc.lines.sortedBy { it.num }.map { n.netCode ?: it.code } }
+                .mapIndexed { i, code -> netLine(2000 + i, code) }
+        val codes = (orig.subs + notes.flatMap { it.doc.subs }).map { it.code }.distinct()
+        val totals = NetTotals(BigDecimal("1.00"), BigDecimal("0.09"), BigDecimal("1.09"))
+        return Derived(
+            orig.lines.map { netLine(it.num, it.code) } + adjustments,
+            codes.map { NetSubtotal(it, BigDecimal("1.00"), BigDecimal("0.09")) },
+            totals,
+            notes.map { n ->
+                NetCreditNote(
+                    n.uuid, n.version, null, UUID(0, 1), Direction.SALE, DocumentFunction.CREDIT_NOTE, "SGD", null,
+                    n.doc.lines.map { netLine(it.num, n.netCode ?: it.code) }, emptyList(), totals,
+                )
+            },
+        )
+    }
+
     /**
      * Builds the version of [orig] (at [baseVersion]) netted with [notes] and returns its validated canonical document.
      * The lookup stub knows only the exact pairs of the original and of each note and throws [AssertionError] otherwise.
@@ -136,44 +160,7 @@ class JacksonNetDerivedVersionsTest {
                 (original to baseVersion) to text(orig),
             ) + notes.associate { (it.uuid to it.version) to text(it.doc) },
     ): JsonNode {
-        val adjustments =
-            notes.flatMap { n ->
-                n.doc.lines.sortedBy { it.num }.map {
-                    netLine(
-                        1000 + it.num + n.version * 10,
-                        n.netCode ?: it.code,
-                    )
-                }
-            }
-        val numbered =
-            adjustments.mapIndexed {
-                i,
-                l,
-                ->
-                NetLine(2000 + i, l.quantity, l.unitPrice, l.lineAmount, l.taxCode, l.taxAmount)
-            }
-        val codes = (orig.subs + notes.flatMap { it.doc.subs }).map { it.code }.distinct()
-        val derived =
-            Derived(
-                orig.lines.map { netLine(it.num, it.code) } + numbered,
-                codes.map { NetSubtotal(it, BigDecimal("1.00"), BigDecimal("0.09")) },
-                NetTotals(BigDecimal("1.00"), BigDecimal("0.09"), BigDecimal("1.09")),
-                notes.map { n ->
-                    NetCreditNote(
-                        n.uuid,
-                        n.version,
-                        null,
-                        UUID(0, 1),
-                        Direction.SALE,
-                        DocumentFunction.CREDIT_NOTE,
-                        "SGD",
-                        null,
-                        n.doc.lines.map { netLine(it.num, n.netCode ?: it.code) },
-                        emptyList(),
-                        NetTotals(BigDecimal("1.00"), BigDecimal("0.09"), BigDecimal("1.09")),
-                    )
-                },
-            )
+        val derived = derivedOf(orig, notes)
         val out =
             JacksonNetDerivedVersions { id, v ->
                 newVersion(stored[id to v] ?: throw AssertionError("unexpected lookup $id $v"))
