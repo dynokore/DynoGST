@@ -159,7 +159,9 @@ open class ConnectionsController(
                 throw CatalogueRefusal(ErrorCode.MDM_016, HttpStatus.BAD_REQUEST.value())
             }
 
-            CreateConnectionOutcome.CredentialRefNotAName -> {
+            CreateConnectionOutcome.CredentialRefNotAName,
+            CreateConnectionOutcome.EndpointNotAllowed,
+            -> {
                 throw ApiRefusal(ClosedErrorCode.CONTRACT_VIOLATION)
             }
         }

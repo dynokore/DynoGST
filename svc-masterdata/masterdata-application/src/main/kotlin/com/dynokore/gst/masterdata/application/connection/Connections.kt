@@ -1,5 +1,6 @@
 package com.dynokore.gst.masterdata.application.connection
 
+import com.dynokore.gst.masterdata.domain.connection.ConnectionEndpoint
 import com.dynokore.gst.masterdata.domain.connection.ConnectionRecord
 import com.dynokore.gst.masterdata.domain.connection.ConnectionState
 import com.dynokore.gst.masterdata.domain.connection.ConnectionTestResult
@@ -94,6 +95,9 @@ sealed interface CreateConnectionOutcome {
 
     /** The credential reference is not a name (INV-REQ-834 behavior 4); nothing is looked up or stored. */
     data object CredentialRefNotAName : CreateConnectionOutcome
+
+    /** The endpoint is not https with a host and no user information (INV-REQ-834 behavior 5); nothing is stored. */
+    data object EndpointNotAllowed : CreateConnectionOutcome
 }
 
 /** INV-REQ-834: creates the record; a repeat of (externalService, environmentTag) returns the existing record. */
@@ -109,6 +113,8 @@ class CreateConnection(
                 CreateConnectionOutcome.Forbidden
             } else if (!isConnectionSecretName(command.credentialRef)) {
                 CreateConnectionOutcome.CredentialRefNotAName
+            } else if (!ConnectionEndpoint.allowsCredential(command.endpoint)) {
+                CreateConnectionOutcome.EndpointNotAllowed
             } else {
                 val tag = EnvironmentTag.parse(command.environmentTag)
                 val existing = tag?.let { store.findByServiceAndTag(command.externalService, it) }
