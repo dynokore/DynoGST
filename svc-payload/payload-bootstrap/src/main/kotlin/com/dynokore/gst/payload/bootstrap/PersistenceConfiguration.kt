@@ -35,14 +35,11 @@ class PersistenceConfiguration {
     ): JooqFindingsStore = JooqFindingsStore(dsl) { tenants.current().value }
 
     /**
-     * The production source: the active row of `payload.mde_pack_replica` of the bound tenant (INV-AC-23595).
+     * The production source: the active (platform) row of `payload.mde_pack_replica` (INV-AC-23595).
      * `AbsentMdePackSource` stays as a class but is no production bean.
      */
     @Bean
-    fun mdePackSource(
-        dsl: DSLContext,
-        tenants: TenantContext,
-    ): MdePackSource = JooqMdePackSource(dsl) { tenants.current().value }
+    fun mdePackSource(dsl: DSLContext): MdePackSource = JooqMdePackSource(dsl)
 
     @Bean
     fun capabilityService(

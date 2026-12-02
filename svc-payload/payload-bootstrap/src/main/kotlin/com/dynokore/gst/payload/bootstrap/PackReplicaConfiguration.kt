@@ -10,7 +10,6 @@ import com.dynokore.platform.outboxandqueue.EventLogReader
 import com.dynokore.platform.outboxandqueue.JdbcInboxConsumer
 import com.dynokore.platform.outboxandqueue.RebuildRequiredSink
 import com.dynokore.platform.outboxandqueue.TenantScope
-import com.dynokore.platform.tenancykernel.TenantContext
 import org.jooq.DSLContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -26,16 +25,10 @@ import java.time.Clock
 @Configuration(proxyBeanMethods = false)
 class PackReplicaConfiguration {
     @Bean
-    fun mdePackReplica(
-        dsl: DSLContext,
-        tenants: TenantContext,
-    ): JooqMdePackReplica = JooqMdePackReplica(dsl) { tenants.current().value }
+    fun mdePackReplica(dsl: DSLContext): JooqMdePackReplica = JooqMdePackReplica(dsl)
 
     @Bean
-    fun rulePackReplica(
-        dsl: DSLContext,
-        tenants: TenantContext,
-    ): JooqRulePackReplica = JooqRulePackReplica(dsl) { tenants.current().value }
+    fun rulePackReplica(dsl: DSLContext): JooqRulePackReplica = JooqRulePackReplica(dsl)
 
     @Bean
     @Suppress("LongParameterList")

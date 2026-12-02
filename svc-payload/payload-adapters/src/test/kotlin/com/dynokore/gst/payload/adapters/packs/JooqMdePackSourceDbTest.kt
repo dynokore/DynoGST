@@ -6,20 +6,31 @@ import com.dynokore.gst.payload.adapters.build.PintSgPayloadProjector
 import com.dynokore.gst.payload.adapters.projection.MdePackOffNetworkPrefix
 import com.dynokore.gst.payload.application.build.BuildInput
 import com.dynokore.gst.payload.application.build.Projection
+import com.dynokore.platform.tenancykernel.TenantId
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
 /**
- * INV-AC-23580 against the real database. Rows are seeded and read as the superuser, which row security does not
- * filter, so only the tenant predicate of the source separates the tenants.
+ * INV-AC-23580 against the real database. The table is of tenancy class REFERENCE (INV-T-30671): rows are the platform
+ * tenant's, seeded and read as the superuser, and the source names the platform tenant.
  */
 class JooqMdePackSourceDbTest {
-    private val t1 = UUID.randomUUID()
-    private val t2 = UUID.randomUUID()
+    private val platform = TenantId.PLATFORM.value
+
+    @BeforeEach
+    @AfterEach
+    fun empty() {
+        PayloadDb.superuser().use { c ->
+            c.createStatement().use { it.executeUpdate("delete from payload.mde_pack_replica") }
+        }
+    }
 
     private fun seed(
         tenant: UUID,
@@ -42,8 +53,8 @@ class JooqMdePackSourceDbTest {
             }
     }
 
-    private fun read(tenant: UUID) =
-        PayloadDb.superuser().use { c -> JooqMdePackSource(DSL.using(c, SQLDialect.POSTGRES)) { tenant }.active() }
+    private fun read() =
+        PayloadDb.superuser().use { c -> JooqMdePackSource(DSL.using(c, SQLDialect.POSTGRES)).active() }
 
     private fun stored(
         tenant: UUID,
@@ -65,44 +76,43 @@ class JooqMdePackSourceDbTest {
 
     @Test
     fun `INV-AC-23580 active row gives version and contents`() {
-        seed(t1, "2.0.0", """{"rows": [1, 2]}""", true)
-        val pack = read(t1)!!
+        seed(platform, "2.0.0", """{"rows": [1, 2]}""", true)
+        val pack = read()!!
         pack.version shouldBe "2.0.0"
-        pack.contents shouldBe stored(t1, "2.0.0")
+        pack.contents shouldBe stored(platform, "2.0.0")
         pack.contents.isEmpty() shouldBe false
     }
 
     @Test
     fun `INV-AC-23580 no active row gives null`() {
-        seed(t1, "1.0.0", """{"a": 1}""", false)
-        read(t1) shouldBe null
-        read(UUID.randomUUID()) shouldBe null
+        seed(platform, "1.0.0", """{"a": 1}""", false)
+        read() shouldBe null
     }
 
     @Test
     fun `INV-AC-23580 inactive version is not read`() {
-        seed(t1, "1.0.0", """{"old": true}""", false)
-        seed(t1, "2.0.0", """{"new": true}""", true)
-        val pack = read(t1)!!
+        seed(platform, "1.0.0", """{"old": true}""", false)
+        seed(platform, "2.0.0", """{"new": true}""", true)
+        val pack = read()!!
         pack.version shouldBe "2.0.0"
-        pack.contents shouldBe stored(t1, "2.0.0")
+        pack.contents shouldBe stored(platform, "2.0.0")
     }
 
     @Test
-    fun `INV-AC-23580 other tenant row is not read`() {
-        seed(t1, "1.0.0", """{"t": 1}""", true)
-        seed(t2, "9.0.0", """{"t": 2}""", true)
-        read(t1)!!.version shouldBe "1.0.0"
-        read(t2)!!.version shouldBe "9.0.0"
-        read(t2)!!.contents shouldBe stored(t2, "9.0.0")
+    fun `INV-AC-23580 a row of a customer tenant cannot exist and the platform row is read`() {
+        seed(platform, "1.0.0", """{"t": 1}""", true)
+        val refused = shouldThrow<java.sql.SQLException> { seed(UUID.randomUUID(), "9.0.0", """{"t": 2}""", true) }
+        refused.sqlState shouldBe "23514"
+        read()!!.version shouldBe "1.0.0"
+        read()!!.contents shouldBe stored(platform, "1.0.0")
     }
 
     @Test
     fun `INV-AC-30261 the projection names the identifier and version of the active row`() {
         // two staged rows share one version under different identifiers; the inactive one is staged first
-        seed(t1, "3.0.0", "{}", false, "mde-staged")
-        seed(t1, "3.0.0", "{}", true, "mde-active")
-        val pack = read(t1)!!
+        seed(platform, "3.0.0", "{}", false, "mde-staged")
+        seed(platform, "3.0.0", "{}", true, "mde-active")
+        val pack = read()!!
         pack.identifier shouldBe "mde-active"
         val projector =
             PintSgPayloadProjector(

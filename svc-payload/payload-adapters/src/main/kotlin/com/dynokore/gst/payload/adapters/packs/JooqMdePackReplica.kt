@@ -2,10 +2,12 @@ package com.dynokore.gst.payload.adapters.packs
 
 import com.dynokore.gst.payload.adapters.persistence.jooq.tables.MdePackReplica
 import com.dynokore.gst.payload.adapters.persistence.jooq.tables.PackIdentity
+import com.dynokore.platform.tenancykernel.TenantId
 import org.jooq.DSLContext
+import org.jooq.DataType
+import org.jooq.Field
 import org.jooq.impl.DSL
 import org.jooq.impl.SQLDataType
-import java.util.UUID
 
 /** What [JooqMdePackReplica.stage] did with a staged version. */
 enum class StageResult { STORED, UNCHANGED, CONFLICT }
@@ -23,16 +25,16 @@ data class ReplicaPack(
 /**
  * The replica of the MDE pack versions over `payload.mde_pack_replica` and the identity table `payload.pack_identity`
  * (INV-AC-23578), jOOQ only. It opens no transaction: every write commits or rolls back with the inbox consumer's
- * transaction. The tenant is the one bound to the request ([boundTenant]), in every statement as a literal; forced row
- * security is the second line. A version string never selects a row on its own: every statement names the pack
- * identifier as well.
+ * transaction. The tables are of tenancy class REFERENCE (INV-T-30671): the rows are the platform tenant's, read under
+ * the binding of any tenant, and every write is a definer function that answers the platform binding only. A version
+ * string never selects a row on its own: every statement names the pack identifier as well.
  */
 class JooqMdePackReplica(
     private val dsl: DSLContext,
-    private val boundTenant: () -> UUID,
 ) {
     private val table = MdePackReplica.MDE_PACK_REPLICA
     private val identity = PackIdentity.PACK_IDENTITY
+    private val platform = TenantId.PLATFORM.value
 
     /**
      * Records the type of [packIdentifier]: absent inserts, the same type is [IdentityResult.SAME], another type is
@@ -43,13 +45,12 @@ class JooqMdePackReplica(
         packType: String,
     ): IdentityResult {
         val inserted =
-            dsl
-                .insertInto(identity)
-                .set(identity.TENANT_ID, boundTenant())
-                .set(identity.PACK_IDENTIFIER, packIdentifier)
-                .set(identity.PACK_TYPE, packType)
-                .onConflictDoNothing()
-                .execute() == 1
+            call(
+                "record_pack_identity",
+                SQLDataType.BOOLEAN,
+                DSL.`val`(packIdentifier, SQLDataType.CLOB),
+                DSL.`val`(packType, SQLDataType.CLOB),
+            ) == true
         if (inserted) return IdentityResult.RECORDED
         return if (typeOf(packIdentifier) == packType) IdentityResult.SAME else IdentityResult.CONFLICT
     }
@@ -59,7 +60,7 @@ class JooqMdePackReplica(
         dsl
             .select(identity.PACK_TYPE)
             .from(identity)
-            .where(identity.TENANT_ID.eq(boundTenant()).and(identity.PACK_IDENTIFIER.eq(packIdentifier)))
+            .where(identity.TENANT_ID.eq(platform).and(identity.PACK_IDENTIFIER.eq(packIdentifier)))
             .fetchOne(identity.PACK_TYPE)
 
     /**
@@ -74,14 +75,13 @@ class JooqMdePackReplica(
     ): StageResult {
         val contents = DSL.cast(contentsJson, SQLDataType.JSONB)
         val inserted =
-            dsl
-                .insertInto(table)
-                .set(table.TENANT_ID, boundTenant())
-                .set(table.PACK_IDENTIFIER, packIdentifier)
-                .set(table.PACK_VERSION, version)
-                .set(table.CONTENTS, contents)
-                .onConflictDoNothing()
-                .execute() == 1
+            call(
+                "store_mde_pack_version",
+                SQLDataType.BOOLEAN,
+                DSL.`val`(packIdentifier, SQLDataType.CLOB),
+                DSL.`val`(version, SQLDataType.CLOB),
+                contents,
+            ) == true
         if (inserted) return StageResult.STORED
         val same =
             dsl.fetchExists(
@@ -92,7 +92,8 @@ class JooqMdePackReplica(
     }
 
     /**
-     * Marks exactly (identifier, [version]) active and every other row of the tenant inactive. A pair that is not
+     * Marks exactly (identifier, [version]) active and every other row inactive, in the definer function. A pair
+     * that is not
      * staged is never invented: [IllegalStateException], so the inbox retries it. Returns true when a row changed.
      */
     fun activate(
@@ -100,20 +101,19 @@ class JooqMdePackReplica(
         version: String,
     ): Boolean {
         check(dsl.fetchExists(table, key(packIdentifier, version))) { "the pack version is not staged yet" }
-        val target = table.PACK_IDENTIFIER.eq(packIdentifier).and(table.PACK_VERSION.eq(version))
-        return dsl
-            .update(table)
-            .set(table.ACTIVE, target)
-            .where(table.TENANT_ID.eq(boundTenant()))
-            .and(table.ACTIVE.ne(target))
-            .execute() > 0
+        return call(
+            "activate_mde_pack_version",
+            SQLDataType.BOOLEAN,
+            DSL.`val`(packIdentifier, SQLDataType.CLOB),
+            DSL.`val`(version, SQLDataType.CLOB),
+        ) == true
     }
 
     /** The active row with its contents, or null when none is active for the tenant. */
     fun active(): ReplicaPack? =
         dsl
             .selectFrom(table)
-            .where(table.TENANT_ID.eq(boundTenant()).and(table.ACTIVE.isTrue))
+            .where(table.TENANT_ID.eq(platform).and(table.ACTIVE.isTrue))
             .fetchOne()
             ?.let {
                 ReplicaPack(
@@ -139,7 +139,14 @@ class JooqMdePackReplica(
         packIdentifier: String,
         version: String,
     ) = table.TENANT_ID
-        .eq(boundTenant())
+        .eq(platform)
         .and(table.PACK_IDENTIFIER.eq(packIdentifier))
         .and(table.PACK_VERSION.eq(version))
+
+    /** One definer function of schema `payload`, called by a select (tenancy-jooq refuses a generated routine). */
+    private fun <T : Any> call(
+        function: String,
+        type: DataType<T>,
+        vararg arguments: Field<*>,
+    ): T? = dsl.select(DSL.function(DSL.name("payload", function), type, *arguments)).fetchSingle().value1()
 }

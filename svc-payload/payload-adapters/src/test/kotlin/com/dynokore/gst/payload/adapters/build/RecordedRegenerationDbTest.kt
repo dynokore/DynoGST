@@ -10,6 +10,7 @@ import com.dynokore.gst.payload.application.build.PayloadProjector
 import com.dynokore.gst.payload.application.build.Projection
 import com.dynokore.gst.payload.application.build.RegeneratePayload
 import com.dynokore.gst.payload.application.build.Regeneration
+import com.dynokore.platform.tenancykernel.TenantId
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
@@ -17,6 +18,8 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
 import java.security.MessageDigest
@@ -32,6 +35,19 @@ import javax.xml.parsers.DocumentBuilderFactory
  */
 class RecordedRegenerationDbTest {
     private val tenant = UUID.randomUUID()
+    private val platform = TenantId.PLATFORM.value
+
+    @BeforeEach
+    @AfterEach
+    fun emptyPackReplica() {
+        PayloadDb.superuser().use { c ->
+            c.createStatement().use {
+                it.executeUpdate("delete from payload.mde_pack_replica")
+                it.executeUpdate("delete from payload.pack_identity")
+            }
+        }
+    }
+
     private val doc = UUID.randomUUID()
     private val mapper = JsonMapper()
 
@@ -62,16 +78,19 @@ class RecordedRegenerationDbTest {
 
     private val input = BuildInput("E-001", document, null, "SALE", false)
 
-    private fun <T> runtime(block: (Connection) -> T): T =
+    private fun <T> runtime(
+        bound: UUID = tenant,
+        block: (Connection) -> T,
+    ): T =
         PayloadDb.connect(PayloadDb.RUNTIME, PayloadDb.RUNTIME_PASSWORD).use { c ->
             c.autoCommit = false
-            SignedBindings.bind(c, tenant)
+            SignedBindings.bind(c, bound)
             val result = runCatching { block(c) }
             if (result.isSuccess) c.commit() else c.rollback()
             result.getOrThrow()
         }
 
-    private fun replica(c: Connection) = JooqMdePackReplica(DSL.using(c, SQLDialect.POSTGRES)) { tenant }
+    private fun replica(c: Connection) = JooqMdePackReplica(DSL.using(c, SQLDialect.POSTGRES))
 
     private fun records(c: Connection) = JooqBuiltPayloadRecords(DSL.using(c, SQLDialect.POSTGRES)) { tenant }
 
@@ -112,15 +131,21 @@ class RecordedRegenerationDbTest {
     }
 
     private fun original(mdeVersion: String = "1"): Projection.Built =
-        runtime { c ->
-            stageAll(c)
-            val r = replica(c)
-            r.activate("mde-core", "1")
-            val built = build(activeProjector(r))
-            records(c).record(
-                BuiltPayloadRecord(doc, 1, "PINT_SG", "REL-1", "mde-core", mdeVersion, null, sha(built.bytes)),
-            )
-            r.activate("mde-core", "2")
+        run {
+            // the packs are the platform tenant's (INV-T-30671): staged and activated under its binding only
+            runtime(platform) { c ->
+                stageAll(c)
+                replica(c).activate("mde-core", "1")
+            }
+            val built =
+                runtime { c ->
+                    val built = build(activeProjector(replica(c)))
+                    records(c).record(
+                        BuiltPayloadRecord(doc, 1, "PINT_SG", "REL-1", "mde-core", mdeVersion, null, sha(built.bytes)),
+                    )
+                    built
+                }
+            runtime(platform) { c -> replica(c).activate("mde-core", "2") }
             built
         }
 

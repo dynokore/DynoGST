@@ -29,6 +29,7 @@ import com.dynokore.platform.tenancykernel.TransactionRunner
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.ApplicationContext
@@ -45,6 +46,10 @@ import java.util.UUID
  * two-file pack whose files each fail one assert.
  */
 class SchematronActivationDbTest {
+    /** The pack replica holds the platform tenant's rows and is shared by the cases of the JVM (INV-T-30671). */
+    @AfterEach
+    fun emptyPackReplica() = clearPackReplica()
+
     private val actor = "svc:payload-svc"
     private val json = EnvelopeJson()
     private val document = "<doc/>".toByteArray()
@@ -171,7 +176,7 @@ class SchematronActivationDbTest {
         subject = "P-SCH",
         time = Instant.parse("2026-11-09T08:00:00Z"),
         tenant = tenant,
-        entity = EntityRef("E-001"),
+        entity = if (tenant.isPlatform) EntityRef.PLATFORM else EntityRef("E-001"),
         docUuid = null,
         transactionDate = null,
         docSequence = null,
@@ -220,8 +225,11 @@ class SchematronActivationDbTest {
         dir: Path,
         block: Boundary.(TenantId) -> Unit,
     ) {
+        // the packs are the platform tenant's (INV-T-30671): the events are delivered under it and the first tenant of
+        // every case is the platform tenant; the tables are shared by the cases of the JVM, so each starts empty
+        clearPackReplica()
         try {
-            PayloadContext.online(dir).run { context -> Boundary(context).block(TenantId(UUID.randomUUID())) }
+            PayloadContext.online(dir).run { context -> Boundary(context).block(TenantId.PLATFORM) }
         } finally {
             // the consumer of the configuration keeps the fixed name payload-svc: leave no offset row for other tests
             PayloadDb.superuser().use { c ->
@@ -294,18 +302,16 @@ class SchematronActivationDbTest {
     }
 
     @Test
-    fun `INV-AC-27230 another tenant reads nothing`(
+    fun `INV-AC-27230 another tenant reads the same contents, no binding reads nothing`(
         @TempDir dir: Path,
     ) = run(dir) { t1 ->
         val t2 = TenantId(UUID.randomUUID())
         deliver(t1, true, staged("1.0.0", twoFiles))
         deliver(t1, false, activated("1.0.0"))
-        tx(t1) { rules.contentsOfVersion("schematron", "1.0.0") } shouldBe
-            tx(t1) { rules.active("schematron") }?.contentsJson
-        tx(t2) { rules.contentsOfVersion("schematron", "1.0.0") } shouldBe null
-        shouldThrow<StagedPackMissingException> { ids(t2, newCache(), "1.0.0") }
-        // the tenant predicate of the statement holds on its own: a session bound to t1 reads nothing for t2
-        val asT2 = JooqRulePackReplica(dsl) { t2.value }
-        tx(t1) { asT2.contentsOfVersion("schematron", "1.0.0") } shouldBe null
+        val contents = tx(t1) { rules.contentsOfVersion("schematron", "1.0.0") }
+        contents shouldBe tx(t1) { rules.active("schematron") }?.contentsJson
+        tx(t2) { rules.contentsOfVersion("schematron", "1.0.0") } shouldBe contents
+        ids(t2, newCache(), "1.0.0") shouldBe listOf("A-01", "B-01")
+        packRowsWithNoBinding("payload.rule_pack_replica") shouldBe 0
     }
 }

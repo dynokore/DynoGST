@@ -27,6 +27,7 @@ import com.dynokore.platform.outboxandqueue.TenantScope
 import com.dynokore.platform.outboxandqueue.WorkQueue
 import com.dynokore.platform.tenancykernel.TenantId
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -43,6 +44,10 @@ import java.util.UUID
  * the database owner. The family and the active MDE pack are test beans; one case also replaces the layer-one bean.
  */
 class BuiltPayloadRecordDbTest {
+    /** The pack replica holds the platform tenant's rows and is shared by the cases of the JVM (INV-T-30671). */
+    @AfterEach
+    fun emptyPackReplica() = clearPackReplica()
+
     private val mapper = ObjectMapper()
     private val readyType = "com.dynokore.gst.payload.PayloadReady.v1"
     private val rejectedType = "com.dynokore.gst.payload.PayloadRejected.v1"
@@ -76,14 +81,21 @@ class BuiltPayloadRecordDbTest {
         val tenant = TenantId(UUID.randomUUID())
         val doc = UUID.randomUUID()
         val scope = ctx.getBean(TenantScope::class.java)
-        scope.bind(tenant, "svc:payload-svc") {
-            scope.transactions.inTransaction {
-                schematronVersion?.let {
+        // the packs are the platform tenant's (INV-T-30671): staged and activated under its binding, the table shared
+        // by the cases of the JVM starts empty
+        clearPackReplica()
+        schematronVersion?.let {
+            scope.bind(TenantId.PLATFORM, "svc:payload-svc") {
+                scope.transactions.inTransaction {
                     val rules = ctx.getBean(JooqRulePackReplica::class.java)
                     val type = SchematronLayerOneCheck.SCHEMATRON
                     rules.stage(type, "synth-schematron", it, "{}")
                     rules.activate(type, "synth-schematron", it)
                 }
+            }
+        }
+        scope.bind(tenant, "svc:payload-svc") {
+            scope.transactions.inTransaction {
                 ctx.getBean(JooqVersionFactsStore::class.java).record(doc, 1, VersionFacts("E-001", null))
                 ctx
                     .getBean(JooqCanonicalInputStore::class.java)

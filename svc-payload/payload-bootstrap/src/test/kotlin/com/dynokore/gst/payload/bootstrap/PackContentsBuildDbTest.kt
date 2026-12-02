@@ -23,6 +23,7 @@ import com.dynokore.platform.tenancykernel.TransactionRunner
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.beans.factory.config.BeanPostProcessor
@@ -43,6 +44,10 @@ import javax.xml.parsers.DocumentBuilderFactory
  * ruled) as the one test bean; the active MDE pack is read from `payload.mde_pack_replica` by the production beans.
  */
 class PackContentsBuildDbTest {
+    /** The pack replica holds the platform tenant's rows and is shared by the cases of the JVM (INV-T-30671). */
+    @AfterEach
+    fun emptyPackReplica() = clearPackReplica()
+
     private val actor = "svc:payload-svc"
     private val mapper = ObjectMapper()
     private val readyType = "com.dynokore.gst.payload.PayloadReady.v1"
@@ -111,6 +116,7 @@ class PackContentsBuildDbTest {
                     { SpecificationFamilySource { _ -> "PINT_SG" } },
                 )
         if (counting) runner = runner.withUserConfiguration(CountingConfiguration::class.java)
+        clearPackReplica()
         runner.run { ctx -> Boundary(ctx).block(TenantId(UUID.randomUUID())) }
     }
 
@@ -144,8 +150,9 @@ class PackContentsBuildDbTest {
         ctx.getBean(JooqBuildJobs::class.java).enqueueOnce(doc, 1)
     }
 
+    /** The packs are the platform tenant's (INV-T-30671): a row is the platform's whatever tenant builds. */
     private fun pack(
-        tenant: UUID,
+        @Suppress("UNUSED_PARAMETER") tenant: UUID,
         version: String,
         prefix: String,
         active: Boolean,
@@ -155,7 +162,7 @@ class PackContentsBuildDbTest {
                 "insert into payload.mde_pack_replica(tenant_id, pack_identifier, pack_version, contents, active) " +
                     "values (?, 'mde-core', ?, ?::jsonb, ?)",
             ).use {
-                it.setObject(1, tenant)
+                it.setObject(1, TenantId.PLATFORM.value)
                 it.setString(2, version)
                 val endpoint = """"offNetworkEndpoint":{"prefix":"$prefix"}"""
                 it.setString(3, "{$endpoint,${MdePackRows.INVOICE_NUMBER_ROWS}}")
@@ -164,16 +171,17 @@ class PackContentsBuildDbTest {
             }
     }
 
-    private fun deactivate(tenant: UUID) =
-        PayloadDb.superuser().use { c ->
-            c.prepareStatement("update payload.mde_pack_replica set active = false where tenant_id = ?").use {
-                it.setObject(1, tenant)
-                it.executeUpdate()
-            }
+    private fun deactivate(
+        @Suppress("UNUSED_PARAMETER") tenant: UUID,
+    ) = PayloadDb.superuser().use { c ->
+        c.prepareStatement("update payload.mde_pack_replica set active = false where tenant_id = ?").use {
+            it.setObject(1, TenantId.PLATFORM.value)
+            it.executeUpdate()
         }
+    }
 
     private fun storedContents(
-        tenant: UUID,
+        @Suppress("UNUSED_PARAMETER") tenant: UUID,
         version: String,
     ): String =
         PayloadDb.superuser().use { c ->
@@ -181,7 +189,7 @@ class PackContentsBuildDbTest {
                 .prepareStatement(
                     "select contents::text from payload.mde_pack_replica where tenant_id = ? and pack_version = ?",
                 ).use {
-                    it.setObject(1, tenant)
+                    it.setObject(1, TenantId.PLATFORM.value)
                     it.setString(2, version)
                     it.executeQuery().use { r ->
                         r.next()

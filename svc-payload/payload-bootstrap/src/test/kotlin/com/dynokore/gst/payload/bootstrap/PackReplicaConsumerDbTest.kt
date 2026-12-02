@@ -23,10 +23,13 @@ import com.dynokore.platform.tenancykernel.TransactionRunner
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
+import org.jooq.exception.DataAccessException
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.ApplicationContext
 import java.nio.file.Path
+import java.sql.SQLException
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -36,6 +39,10 @@ import java.util.UUID
  * event-log read is a list in memory.
  */
 class PackReplicaConsumerDbTest {
+    /** The pack replica holds the platform tenant's rows and is shared by the cases of the JVM (INV-T-30671). */
+    @AfterEach
+    fun emptyPackReplica() = clearPackReplica()
+
     private val actor = "svc:payload-svc"
     private val json = EnvelopeJson()
 
@@ -112,7 +119,7 @@ class PackReplicaConsumerDbTest {
         subject = "P-MDE",
         time = Instant.parse("2026-11-09T08:00:00Z"),
         tenant = tenant,
-        entity = EntityRef("E-001"),
+        entity = if (tenant.isPlatform) EntityRef.PLATFORM else EntityRef("E-001"),
         docUuid = null,
         transactionDate = null,
         docSequence = null,
@@ -139,7 +146,10 @@ class PackReplicaConsumerDbTest {
         dir: Path,
         block: Boundary.(TenantId) -> Unit,
     ) {
-        PayloadContext.online(dir).run { context -> Boundary(context).block(TenantId(UUID.randomUUID())) }
+        // the packs are the platform tenant's (INV-T-30671): the events are delivered under it and the first tenant of
+        // every case is the platform tenant; the tables are shared by the cases of the JVM, so each starts empty
+        clearPackReplica()
+        PayloadContext.online(dir).run { context -> Boundary(context).block(TenantId.PLATFORM) }
     }
 
     private fun rows(tenant: TenantId): Int =
@@ -241,20 +251,18 @@ class PackReplicaConsumerDbTest {
     }
 
     @Test
-    fun `INV-AC-23578 other tenant reads nothing`(
+    fun `INV-AC-23578 another tenant reads the same pack, no binding reads none, the function refuses activation`(
         @TempDir dir: Path,
-    ) = run(dir) { t1 ->
+    ) = run(dir) { platform ->
         val t2 = TenantId(UUID.randomUUID())
-        deliver(t1, true, staged("1.0.0", """{"a":1}""")) shouldBe applied
-        deliver(t1, false, activated("1.0.0")) shouldBe applied
-        tx(t1) { replica.active() }?.version shouldBe "1.0.0"
-        tx(t2) { replica.active() } shouldBe null
-        tx(t2) { replica.contentsOf("P-MDE", "1.0.0") } shouldBe null
-        shouldThrow<IllegalStateException> { tx(t2) { replica.activate("P-MDE", "1.0.0") } }
-        // the tenant predicate of the statement holds on its own: a session bound to t1 reads nothing for t2
-        val asT2 = JooqMdePackReplica(dsl) { t2.value }
-        tx(t1) { asT2.active() } shouldBe null
-        tx(t1) { asT2.contentsOf("P-MDE", "1.0.0") } shouldBe null
+        deliver(platform, true, staged("1.0.0", """{"a":1}""")) shouldBe applied
+        deliver(platform, false, activated("1.0.0")) shouldBe applied
+        tx(platform) { replica.active() }?.version shouldBe "1.0.0"
+        tx(t2) { replica.active() }?.version shouldBe "1.0.0"
+        tx(t2) { replica.contentsOf("P-MDE", "1.0.0") } shouldBe """{"a": 1}"""
+        packRowsWithNoBinding("payload.mde_pack_replica") shouldBe 0
+        val refused = shouldThrow<DataAccessException> { tx(t2) { replica.activate("P-MDE", "1.0.0") } }
+        refused.getCause(SQLException::class.java)?.sqlState shouldBe "42501"
     }
 
     @Test

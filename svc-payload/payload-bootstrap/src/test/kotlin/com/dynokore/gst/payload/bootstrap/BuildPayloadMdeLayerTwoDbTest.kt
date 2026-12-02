@@ -14,6 +14,7 @@ import com.dynokore.platform.outboxandqueue.TenantScope
 import com.dynokore.platform.outboxandqueue.WorkQueue
 import com.dynokore.platform.tenancykernel.TenantId
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.ApplicationContext
@@ -30,6 +31,10 @@ import java.util.UUID
  * refusal at the boundary of payload-svc. The family is a test bean and layer one passes (see [PayloadContext]).
  */
 class BuildPayloadMdeLayerTwoDbTest {
+    /** The pack replica holds the platform tenant's rows and is shared by the cases of the JVM (INV-T-30671). */
+    @AfterEach
+    fun emptyPackReplica() = clearPackReplica()
+
     private val mapper = ObjectMapper()
     private val readyType = "com.dynokore.gst.payload.PayloadReady.v1"
     private val rejectedType = "com.dynokore.gst.payload.PayloadRejected.v1"
@@ -64,7 +69,9 @@ class BuildPayloadMdeLayerTwoDbTest {
             """.trimIndent()
     }
 
-    private fun activePack(tenant: UUID) =
+    /** The pack is the platform tenant's (INV-T-30671): the shared table starts empty and the row is the platform's. */
+    private fun activePack() {
+        clearPackReplica()
         PayloadDb.superuser().use { c ->
             c
                 .prepareStatement(
@@ -72,11 +79,12 @@ class BuildPayloadMdeLayerTwoDbTest {
                         "(tenant_id, pack_identifier, pack_version, contents, active) " +
                         "values (?, 'mde-core', '4.0.0', ?::jsonb, true)",
                 ).use {
-                    it.setObject(1, tenant)
+                    it.setObject(1, TenantId.PLATFORM.value)
                     it.setString(2, PACK)
                     it.executeUpdate()
                 }
         }
+    }
 
     private fun events(
         tenant: UUID,
@@ -106,7 +114,7 @@ class BuildPayloadMdeLayerTwoDbTest {
     ): Pair<List<JsonNode>, List<JsonNode>> {
         val tenant = TenantId(UUID.randomUUID())
         val doc = UUID.randomUUID()
-        activePack(tenant.value)
+        activePack()
         val scope = ctx.getBean(TenantScope::class.java)
         val date = LocalDate.of(2026, 3, 20)
         scope.bind(tenant, "svc:payload-svc") {

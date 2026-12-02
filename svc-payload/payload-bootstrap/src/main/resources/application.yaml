@@ -52,3 +52,9 @@ inv:
       payload.capability,
       payload.config_purge_tenant,
       payload.write_installation_setting
+    # The pack replica (V202612021300): REFERENCE, so every tenant reads the platform rows and only the definer
+    # functions write them (INV-ADR-3968 item 4a, INV-T-30671).
+    reference-tables:
+      - payload.pack_identity
+      - payload.mde_pack_replica
+      - payload.rule_pack_replica

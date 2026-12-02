@@ -1,22 +1,25 @@
 package com.dynokore.gst.payload.adapters.packs
 
 import com.dynokore.gst.payload.adapters.persistence.jooq.tables.RulePackReplica
+import com.dynokore.platform.tenancykernel.TenantId
 import org.jooq.DSLContext
+import org.jooq.DataType
+import org.jooq.Field
 import org.jooq.impl.DSL
 import org.jooq.impl.SQLDataType
-import java.util.UUID
 
 /**
  * The replica of the schematron and severity-override pack versions over `payload.rule_pack_replica`
  * (INV-AC-27183), jOOQ only. It opens no transaction: every write commits or rolls back with the inbox consumer's
- * transaction. The tenant is the one bound to the request ([boundTenant]), in every statement as a literal; forced row
- * security is the second line. Every statement names the pack type and the pack identifier with the version.
+ * transaction. The table is of tenancy class REFERENCE (INV-T-30671): the rows are the platform tenant's, read under
+ * the binding of any tenant, and every write is a definer function that answers the platform binding only. Every
+ * statement names the pack type and the pack identifier with the version.
  */
 class JooqRulePackReplica(
     private val dsl: DSLContext,
-    private val boundTenant: () -> UUID,
 ) {
     private val table = RulePackReplica.RULE_PACK_REPLICA
+    private val platform = TenantId.PLATFORM.value
 
     /**
      * Inserts the version once. A second delivery with equal contents (jsonb equality) is [StageResult.UNCHANGED]; the
@@ -30,23 +33,22 @@ class JooqRulePackReplica(
     ): StageResult {
         val contents = DSL.cast(contentsJson, SQLDataType.JSONB)
         val inserted =
-            dsl
-                .insertInto(table)
-                .set(table.TENANT_ID, boundTenant())
-                .set(table.PACK_TYPE, packType)
-                .set(table.PACK_IDENTIFIER, packIdentifier)
-                .set(table.PACK_VERSION, version)
-                .set(table.CONTENTS, contents)
-                .onConflictDoNothing()
-                .execute() == 1
+            call(
+                "store_rule_pack_version",
+                SQLDataType.BOOLEAN,
+                DSL.`val`(packType, SQLDataType.CLOB),
+                DSL.`val`(packIdentifier, SQLDataType.CLOB),
+                DSL.`val`(version, SQLDataType.CLOB),
+                contents,
+            ) == true
         if (inserted) return StageResult.STORED
         val same = dsl.fetchExists(table, key(packType, packIdentifier, version).and(table.CONTENTS.eq(contents)))
         return if (same) StageResult.UNCHANGED else StageResult.CONFLICT
     }
 
     /**
-     * Marks exactly the pair active and every other row of the tenant and of [packType] inactive (the others
-     * first). A pair that is not staged is never invented: [IllegalStateException], so the inbox retries it.
+     * Marks exactly the pair active and every other row of [packType] inactive (the others first, in the function).
+     * A pair that is not staged is never invented: [IllegalStateException], so the inbox retries it.
      * Returns true when a row changed.
      */
     fun activate(
@@ -55,24 +57,13 @@ class JooqRulePackReplica(
         version: String,
     ): Boolean {
         check(dsl.fetchExists(table, key(packType, packIdentifier, version))) { "the pack version is not staged yet" }
-        val ofType = table.TENANT_ID.eq(boundTenant()).and(table.PACK_TYPE.eq(packType))
-        val target = table.PACK_IDENTIFIER.eq(packIdentifier).and(table.PACK_VERSION.eq(version))
-        // two statements: the one-active index is not deferrable, so the old row is cleared before the new one is set
-        val cleared =
-            dsl
-                .update(
-                    table,
-                ).set(table.ACTIVE, false)
-                .where(ofType.and(table.ACTIVE.isTrue).and(target.not()))
-                .execute()
-        val set =
-            dsl
-                .update(
-                    table,
-                ).set(table.ACTIVE, true)
-                .where(ofType.and(target).and(table.ACTIVE.isFalse))
-                .execute()
-        return cleared + set > 0
+        return call(
+            "activate_rule_pack_version",
+            SQLDataType.BOOLEAN,
+            DSL.`val`(packType, SQLDataType.CLOB),
+            DSL.`val`(packIdentifier, SQLDataType.CLOB),
+            DSL.`val`(version, SQLDataType.CLOB),
+        ) == true
     }
 
     /** The active row of [packType] with its contents, or null when none is active for the tenant. */
@@ -81,7 +72,7 @@ class JooqRulePackReplica(
             .selectFrom(table)
             .where(
                 table.TENANT_ID
-                    .eq(boundTenant())
+                    .eq(platform)
                     .and(table.PACK_TYPE.eq(packType))
                     .and(table.ACTIVE.isTrue),
             ).fetchOne()
@@ -119,7 +110,7 @@ class JooqRulePackReplica(
                 .selectFrom(table)
                 .where(
                     table.TENANT_ID
-                        .eq(boundTenant())
+                        .eq(platform)
                         .and(table.PACK_TYPE.eq(packType))
                         .and(table.PACK_VERSION.eq(version)),
                 ).limit(2)
@@ -133,8 +124,15 @@ class JooqRulePackReplica(
         packIdentifier: String,
         version: String,
     ) = table.TENANT_ID
-        .eq(boundTenant())
+        .eq(platform)
         .and(table.PACK_TYPE.eq(packType))
         .and(table.PACK_IDENTIFIER.eq(packIdentifier))
         .and(table.PACK_VERSION.eq(version))
+
+    /** One definer function of schema `payload`, called by a select (tenancy-jooq refuses a generated routine). */
+    private fun <T : Any> call(
+        function: String,
+        type: DataType<T>,
+        vararg arguments: Field<*>,
+    ): T? = dsl.select(DSL.function(DSL.name("payload", function), type, *arguments)).fetchSingle().value1()
 }

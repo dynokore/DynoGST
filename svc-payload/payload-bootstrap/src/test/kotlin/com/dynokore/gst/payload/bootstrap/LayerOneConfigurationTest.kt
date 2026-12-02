@@ -40,7 +40,7 @@ class LayerOneConfigurationTest {
                 },
             ).withBean(
                 JooqRulePackReplica::class.java,
-                { JooqRulePackReplica(DSL.using(SQLDialect.POSTGRES)) { UUID.randomUUID() } },
+                { JooqRulePackReplica(DSL.using(SQLDialect.POSTGRES)) },
             ).run { ctx ->
                 val bean = ctx.getBean(LayerOneCheck::class.java)
                 bean.shouldBeInstanceOf<SchematronLayerOneCheck>()
