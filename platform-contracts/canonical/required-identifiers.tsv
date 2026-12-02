@@ -291,3 +291,5 @@ paidAmount	property	schemas/canonical-version-created-payload.schema.json	INV-RE
 roundingAmount	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-810
 # INV-T-30175. The tax rate on the lines and tax subtotals of the version-created event (INV-REQ-381).
 taxRate	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-381
+confirmPeriodReassignment.503	operation_response	openapi.yaml	INV-REQ-706
+confirmPeriodReassignment.SRT-013	operation_error_code	openapi.yaml	INV-REQ-706

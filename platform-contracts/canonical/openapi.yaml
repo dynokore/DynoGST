@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: canonical API
-  version: 2.11.0
+  version: 2.12.0
   description: >-
     Contract-first source of truth for canonical (API-01, STK-44). The
     `canonical-contract` module generates its server interfaces and DTOs
@@ -370,16 +370,24 @@ paths:
         acknowledged (INV-REQ-706) and emits PeriodReassigned. Before the
         confirmation nothing is applied and PeriodReassigned is not emitted
         (INV-REQ-708, INV-AC-750). `submission-svc` recomputes `dueDate` on
-        consuming the event.
+        consuming the event. The service checks only the scoped permission,
+        decided per request by `AuthorityReplica.decide`, never a role name.
+        While the held version of the period calendar of the entity is below
+        the periodRecordsVersion of the FilingFrequencyChanged event that
+        prepared the reassignment, the confirmation is refused with 503 SRT-013
+        and changes nothing. It is also refused with 503 SRT-013, and changes
+        nothing, when a document it must recompute has a transaction date that
+        no held period covers.
       tags: [reassignments]
       x-principal: filing-workflow
       x-caller-auth: end-user
       x-sync-edge: console-bff->canonical-svc
       x-timeout: 2000
-      x-error-codes: []
+      x-error-codes: [SRT-013]
       x-requirements: [INV-REQ-706, INV-REQ-687, INV-REQ-708]
       x-operation:
-        role: tax.approver
+        kind: PERMISSION
+        permission: period-reassignment.confirm
         scope: entity
         precondition: The reassignment is PREPARED.
         reversibility: IRREVERSIBLE
@@ -407,6 +415,8 @@ paths:
                     preparedAt: "2026-04-02T08:00:00Z"
                     confirmedAt: "2026-04-03T09:30:00Z"
                     confirmedBy: "approver-01"
+        '503':
+          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
   /internal/v1/canonical/documents/{docUuid}/release:

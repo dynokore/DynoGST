@@ -34,3 +34,8 @@ openapi.yaml	/components/schemas/Totals/properties/paidAmount/pattern	equals	"^-
 openapi.yaml	/components/schemas/Totals/properties/roundingAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
 schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocument/properties/totals/properties/value/properties/paidAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
 schemas/canonical-version-created-payload.schema.json	/properties/canonicalDocument/properties/totals/properties/value/properties/roundingAmount/pattern	equals	"^-?\\d{1,17}(\\.\\d{1,2})?$"	INV-REQ-810
+# INV-T-31044. confirmPeriodReassignment names the scoped permission and the SRT-013 refusal (INV-REQ-706, INV-Q-31031).
+openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments~1{reassignmentId}~1confirmation/post/x-operation/kind	equals	"PERMISSION"	INV-REQ-706
+openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments~1{reassignmentId}~1confirmation/post/x-operation/permission	equals	"period-reassignment.confirm"	INV-REQ-706
+openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments~1{reassignmentId}~1confirmation/post/x-operation/role	absent	-	INV-REQ-706
+openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments~1{reassignmentId}~1confirmation/post/x-error-codes	equals	["SRT-013"]	INV-REQ-706
