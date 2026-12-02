@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: submission API
-  version: 1.26.2
+  version: 1.27.0
   description: >-
     Contract-first source of truth for submission (API-01, STK-44). The
     `submission-contract` module generates its server interfaces and DTOs
@@ -117,6 +117,12 @@ paths:
         The service always sends `filingDateRecorded`; false is the readiness fact "filing date not recorded" (INV-REQ-918, INV-Q-6704).
 
 
+        While the tenant has an activation that proceeded without its review
+        and whose effective date is on or before the end of the period, the
+        response carries it in `unreviewedActivations`, a fact and never an
+        error or a blocker (INV-REQ-952).
+
+
         While ACC-001 is open for the entity (no active `tax.approver`), the
         response carries it in `approverAlert`, advisory only: `ready` and
         `tiers` never depend on it (INV-REQ-895).
@@ -137,7 +143,7 @@ paths:
       x-caller-auth: end-user
       x-timeout: 3000
       x-error-codes: [SRT-004]
-      x-requirements: [INV-REQ-555, INV-REQ-1168, INV-REQ-814, INV-REQ-951, INV-REQ-1250, INV-REQ-1006, INV-REQ-895, INV-REQ-413]
+      x-requirements: [INV-REQ-555, INV-REQ-1168, INV-REQ-814, INV-REQ-951, INV-REQ-1250, INV-REQ-1006, INV-REQ-895, INV-REQ-413, INV-REQ-952]
       parameters:
         - $ref: '#/components/parameters/EntityRef'
         - $ref: '#/components/parameters/PeriodRef'
@@ -2258,7 +2264,32 @@ components:
             (INV-REQ-1007). Whether a change of the entity is listed does not
             depend on the documents of the period. The member is absent when
             there is nothing to list.
+        unreviewedActivations:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/UnreviewedActivation'
+          description: >-
+            Present only while the tenant has an activation that proceeded
+            without its review and whose effective date is on or before the end
+            of the period (INV-REQ-952). It is a fact and advisory only:
+            `ready` and `tiers` never depend on it.
       required: [entityRef, periodRef, ready, tiers, computedAt]
+    UnreviewedActivation:
+      type: object
+      properties:
+        packType:
+          type: string
+          minLength: 1
+          maxLength: 40
+        packVersion:
+          type: string
+          minLength: 1
+          maxLength: 16
+        effectiveFrom:
+          type: string
+          format: date
+      required: [packType, packVersion, effectiveFrom]
     ReadinessIdentityTripleChange:
       type: object
       description: >-

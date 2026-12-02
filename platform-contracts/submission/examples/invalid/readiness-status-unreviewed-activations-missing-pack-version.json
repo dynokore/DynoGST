@@ -1,0 +1,16 @@
+{
+  "entityRef": "E-001",
+  "periodRef": "2026-Q1",
+  "ready": true,
+  "tiers": [],
+  "dueDate": "2026-04-30",
+  "computedAt": "2026-03-20T03:15:22Z",
+  "checkId": "chk-0001",
+  "filingDateRecorded": true,
+  "unreviewedActivations": [
+    {
+      "packType": "gst-core",
+      "effectiveFrom": "2026-01-01"
+    }
+  ]
+}

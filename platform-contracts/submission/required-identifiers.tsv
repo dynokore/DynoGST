@@ -338,3 +338,9 @@ ReadinessIdentityTripleChange.supplierId	schema_property	openapi.yaml	INV-REQ-10
 ReadinessIdentityTripleChange.supplierGstn	schema_property	openapi.yaml	INV-REQ-1007
 ReadinessIdentityTripleChange.state.PENDING_CONFIRMATION	schema_enum_value	openapi.yaml	INV-REQ-1007
 ReadinessIdentityTripleChange.state.CONFIRMED	schema_enum_value	openapi.yaml	INV-REQ-1007
+# INV-T-26298 (INV-REQ-952): the unreviewedActivations member of ReadinessStatus and the UnreviewedActivation schema.
+unreviewedActivations	property	openapi.yaml	INV-REQ-952
+ReadinessStatus.unreviewedActivations	schema_property	openapi.yaml	INV-REQ-952
+UnreviewedActivation.packType	schema_property	openapi.yaml	INV-REQ-952
+UnreviewedActivation.packVersion	schema_property	openapi.yaml	INV-REQ-952
+UnreviewedActivation.effectiveFrom	schema_property	openapi.yaml	INV-REQ-952

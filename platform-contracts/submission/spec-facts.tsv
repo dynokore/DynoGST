@@ -16,3 +16,10 @@ schemas/submission-acknowledged-payload.schema.json	/properties/direction/enum	e
 schemas/identity-triple-reprocessing-requested-payload.schema.json	/required	equals	["entityRef","constitution","effectiveFrom","changeRef","docUuids"]	INV-REQ-1006
 schemas/identity-triple-reprocessing-requested-payload.schema.json	/properties/docUuids/items/format	equals	"uuid"	INV-REQ-1006
 openapi.yaml	/components/schemas/ExceptionAgeingEntry/properties/owner/description	equals	"The catalogue owner of the error code. A code with no error-code catalogue entry has the owner Unassigned."	INV-REQ-980
+# INV-T-26298 (INV-AC-26292): ReadinessStatus keeps its required members and UnreviewedActivation requires its three.
+openapi.yaml	/components/schemas/ReadinessStatus/required	equals	["entityRef","periodRef","ready","tiers","computedAt"]	INV-REQ-952
+openapi.yaml	/components/schemas/UnreviewedActivation/required	equals	["packType","packVersion","effectiveFrom"]	INV-REQ-952
+openapi.yaml	/components/schemas/UnreviewedActivation/properties/packType/maxLength	equals	40	INV-REQ-952
+openapi.yaml	/components/schemas/UnreviewedActivation/properties/packVersion/maxLength	equals	16	INV-REQ-952
+openapi.yaml	/components/schemas/UnreviewedActivation/properties/packType/minLength	equals	1	INV-REQ-952
+openapi.yaml	/components/schemas/UnreviewedActivation/properties/packVersion/minLength	equals	1	INV-REQ-952
