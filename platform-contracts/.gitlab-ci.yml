@@ -227,6 +227,7 @@ contract-rules:
     - gst_check reprocessing-request-event-check python3 spectral/check-reprocessing-request-event.py .
     - gst_check mde-credit-note-path-check python3 spectral/check-mde-credit-note-path.py .
     - gst_check readiness-identity-triple-changes-check python3 spectral/check-readiness-identity-triple-changes.py .
+    - gst_check canonical-tax-rate-check python3 spectral/check-canonical-tax-rate.py .
     - gst_checks_done
 
 model-subscribers-head-check:

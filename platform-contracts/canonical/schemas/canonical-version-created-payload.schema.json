@@ -439,6 +439,12 @@
                     "format": "decimal",
                     "pattern": "^-?\\d{1,17}(\\.\\d{1,2})?$",
                     "description": "Line tax amount. Money as a decimal string (API-12)."
+                  },
+                  "taxRate": {
+                    "type": "string",
+                    "format": "decimal",
+                    "pattern": "^-?\\d{1,17}(\\.\\d{1,6})?$",
+                    "description": "The tax rate in percent as a decimal string. A producer writes it whenever it holds the rate; it is absent where no rate is determined (a PCP aggregate). An absent member is never read as zero (INV-REQ-381)."
                   }
                 },
                 "required": [
@@ -490,6 +496,12 @@
                     "format": "decimal",
                     "pattern": "^-?\\d{1,17}(\\.\\d{1,2})?$",
                     "description": "Tax amount for this tax code. Money as a decimal string (API-12)."
+                  },
+                  "taxRate": {
+                    "type": "string",
+                    "format": "decimal",
+                    "pattern": "^-?\\d{1,17}(\\.\\d{1,6})?$",
+                    "description": "The tax rate in percent as a decimal string. A producer writes it whenever it holds the rate; it is absent where no rate is determined (a PCP aggregate). An absent member is never read as zero (INV-REQ-381)."
                   }
                 },
                 "required": [
