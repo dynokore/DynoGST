@@ -44,7 +44,7 @@ class Tpl16ServiceCompositionTest {
             catalogueTypes(context) shouldBe
                 PayloadEvents.entries.map { it.eventType }.toSet() + "com.dynokore.gst.platform.AuditEntryRecorded.v1" +
                 SubmissionTypeDecidedConsumerConfiguration.TYPE + RulePackEventsHandler.STAGED_TYPE +
-                RulePackEventsHandler.ACTIVATED_TYPE
+                RulePackEventsHandler.ACTIVATED_TYPE + AccessPointRouteChangedConsumerConfiguration.TYPE
         }
     }
 

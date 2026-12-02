@@ -150,6 +150,7 @@ class OverrideAuditWiringTest : OverrideWiringBase() {
                         "com.dynokore.gst.submission.SubmissionTypeDecided.v1",
                         "com.dynokore.gst.platform.RulePackStaged.v1",
                         "com.dynokore.gst.platform.RulePackActivated.v1",
+                        AccessPointRouteChangedConsumerConfiguration.TYPE,
                     )
             }
         }
