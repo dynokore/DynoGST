@@ -4,9 +4,18 @@ import com.dynokore.gst.transport.adapters.TransportDb
 import com.dynokore.gst.transport.adapters.http.RouteCaller
 import com.dynokore.gst.transport.adapters.persistence.jooq.tables.ApCredentialRotation.Companion.AP_CREDENTIAL_ROTATION
 import com.dynokore.gst.transport.adapters.persistence.jooq.tables.ApCredentialState.Companion.AP_CREDENTIAL_STATE
+import com.dynokore.gst.transport.application.ApProbe
+import com.dynokore.gst.transport.application.ConnectionState
+import com.dynokore.gst.transport.application.ConnectionStatusEvents
+import com.dynokore.gst.transport.application.ProbeOutcome
+import com.dynokore.gst.transport.application.TestClass
 import com.dynokore.gst.transport.domain.AdapterId
+import com.dynokore.gst.transport.domain.TenantRef
+import com.dynokore.platform.auditlog.AuditEntry
 import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.auditlog.OutboxAuditWriter
+import com.dynokore.platform.outboxandqueue.Envelope
+import com.dynokore.platform.outboxandqueue.EventContext
 import com.dynokore.platform.outboxandqueue.OutboxWriter
 import com.dynokore.platform.serviceruntime.identity.WorkloadToken
 import com.dynokore.platform.serviceruntime.replica.AuthorityChanged
@@ -15,6 +24,7 @@ import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.serviceruntime.replica.Grant
 import com.dynokore.platform.serviceruntime.replica.ScopeLevel
 import com.dynokore.platform.tenancykernel.TenantId
+import com.dynokore.platform.tenancykernel.TransactionRunner
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.BeforeEach
@@ -36,6 +46,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val AUDIT_BFF_SUBJECT = "system:serviceaccount:platform:console-bff"
 private const val AUDIT_BFF_TOKEN = "W-bff"
@@ -49,13 +64,154 @@ private const val AUDIT_EVENT_TYPE = "com.dynokore.gst.platform.AuditEntryRecord
 internal class OwnAuditWriterConfig {
     @Bean
     @Primary
-    fun ownAuditWriter(outbox: OutboxWriter): AuditWriter = OutboxAuditWriter(outbox)
+    fun ownAuditWriter(
+        outbox: OutboxWriter,
+        gate: AuditGate,
+    ): AuditWriter = GatedAuditWriter(OutboxAuditWriter(outbox), gate)
+
+    @Bean
+    fun auditGate(): AuditGate = AuditGate()
+
+    @Bean
+    @Primary
+    fun probeDouble(runner: TransactionRunner): ProbeDouble = ProbeDouble(runner)
+
+    @Bean
+    @Primary
+    fun eventsDouble(runner: TransactionRunner): EventsDouble = EventsDouble(runner)
+}
+
+/** True where the calling thread has a transaction open: `afterCommit` refuses with no transaction open. */
+private fun transactionOpen(runner: TransactionRunner): Boolean =
+    try {
+        runner.afterCommit {}
+        true
+    } catch (_: IllegalStateException) {
+        false
+    }
+
+private fun scalar(
+    sql: String,
+    vararg args: Any,
+): String? =
+    TransportDb.superuser().use { connection ->
+        connection.prepareStatement(sql).use { statement ->
+            args.forEachIndexed { i, a -> statement.setObject(i + 1, a) }
+            statement.executeQuery().use { rows ->
+                rows.next()
+                rows.getString(1)
+            }
+        }
+    }
+
+private fun storedStatus(
+    tenant: UUID,
+    adapter: String,
+): String? =
+    scalar(
+        "select connection_state from transport.ap_connection where tenant_id = ? and adapter_id = ?",
+        tenant,
+        adapter,
+    )
+
+private fun committedAudit(
+    tenant: UUID,
+    action: String,
+): Int =
+    checkNotNull(
+        scalar(
+            "select count(*) from transport.outbox where tenant_id = ? and type = ? and data->>'action' = ?",
+            tenant,
+            AUDIT_EVENT_TYPE,
+            action,
+        ),
+    ).toInt()
+
+/** The access point double: answers the programmed outcome and records whether a transaction was open at the call. */
+internal class ProbeDouble(
+    private val runner: TransactionRunner,
+) : ApProbe {
+    @Volatile var outcome = ProbeOutcome(TestClass.SUCCESS)
+
+    @Volatile var failure: RuntimeException? = null
+    val openAtCall = CopyOnWriteArrayList<Boolean>()
+
+    override fun probe(
+        tenant: TenantRef,
+        connectionRef: String,
+    ): ProbeOutcome {
+        openAtCall += transactionOpen(runner)
+        failure?.let { throw it }
+        return outcome
+    }
+}
+
+/** What the announce step saw: transaction open, committed audit rows of the tenant, stored status, new state. */
+internal class Announced(
+    val transactionOpen: Boolean,
+    val auditRows: Int,
+    val stored: String?,
+    val state: ConnectionState,
+    val detail: String?,
+)
+
+internal class EventsDouble(
+    private val runner: TransactionRunner,
+) : ConnectionStatusEvents {
+    val announced = CopyOnWriteArrayList<Announced>()
+
+    override fun requestChanged(
+        tenant: TenantRef,
+        connectionRef: String,
+        state: ConnectionState,
+        lastFailureReason: String?,
+    ) {
+        val id = UUID.fromString(tenant.value)
+        announced +=
+            Announced(
+                transactionOpen(runner),
+                committedAudit(id, "testConnection"),
+                storedStatus(id, connectionRef),
+                state,
+                lastFailureReason,
+            )
+    }
+}
+
+/** The gate of the audit writer; when armed it holds the first `testConnection` entry before its commit. */
+internal class AuditGate {
+    val armed = AtomicBoolean(false)
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+}
+
+internal class GatedAuditWriter(
+    private val inner: AuditWriter,
+    private val gate: AuditGate,
+) : AuditWriter {
+    override fun record(
+        entry: AuditEntry,
+        context: EventContext,
+    ): Envelope {
+        val written = inner.record(entry, context)
+        if (entry.action == "testConnection" && gate.armed.compareAndSet(true, false)) {
+            gate.entered.countDown()
+            check(gate.release.await(GATE_SECONDS, TimeUnit.SECONDS)) { "the gate was not released" }
+        }
+        return written
+    }
+
+    private companion object {
+        const val GATE_SECONDS = 60L
+    }
 }
 
 /**
- * The audit entry of `rotateCredential` (INV-REQ-2588; INV-T-30469) over real HTTP and a real database: one
+ * The audit entry of `rotateCredential` (INV-REQ-2588; INV-T-30469) and of `testConnection` (INV-T-30473) over real
+ * HTTP and a real database: one
  * `AuditEntryRecorded` outbox row per successful call, committed with the rotation or not at all.
  */
+@Suppress("LargeClass") // one composed-application harness shared by the cases of every audited operation
 class AdministrationAuditEntryDbTest {
     private val http = HttpClient.newHttpClient()
     private val mapper = JsonMapper.builder().build()
@@ -70,6 +226,9 @@ class AdministrationAuditEntryDbTest {
         val vault: Path,
     ) {
         private val authority: AuthorityReplica = context.getBean(AuthorityReplica::class.java)
+        val probe: ProbeDouble = context.getBean(ProbeDouble::class.java)
+        val events: EventsDouble = context.getBean(EventsDouble::class.java)
+        val gate: AuditGate = context.getBean(AuditGate::class.java)
         private var sequence = 0L
         lateinit var actor: String
 
@@ -126,7 +285,7 @@ class AdministrationAuditEntryDbTest {
                 OwnAuditWriterConfig::class.java,
             ).web(WebApplicationType.SERVLET)
                 .properties(*properties.toTypedArray())
-                .run("--server.port=0", "--management.server.port=0")
+                .run("--server.port=0", "--management.server.port=0", "--transport.ap.breaker.failure-threshold=2")
         try {
             val port = checkNotNull((context as WebServerApplicationContext).webServer).port
             val running = Running(context, Harness(context, primary, secondary), port, dir)
@@ -154,6 +313,36 @@ class AdministrationAuditEntryDbTest {
                 .build()
         val response = http.send(request, HttpResponse.BodyHandlers.ofString())
         return Answer(response.statusCode(), response.body())
+    }
+
+    private fun Running.test(
+        adapter: String,
+        user: String,
+        key: String = UUID.randomUUID().toString(),
+    ): Answer = send("$ADAPTERS/$adapter/connection-tests", user, key).get()
+
+    private fun Running.send(
+        path: String,
+        user: String,
+        key: String,
+    ): CompletableFuture<Answer> {
+        val request =
+            HttpRequest
+                .newBuilder(URI.create("http://localhost:$port$path"))
+                .header("Idempotency-Key", key)
+                .header(WorkloadToken.HEADER_NAME, AUDIT_BFF_TOKEN)
+                .header("Authorization", user)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build()
+        return http
+            .sendAsync(request, HttpResponse.BodyHandlers.ofString())
+            .thenApply { Answer(it.statusCode(), it.body()) }
+    }
+
+    private fun Running.configurer(): Triple<UUID, String, String> {
+        val tenant = UUID.randomUUID()
+        harness.connect(tenant, harness.primary, "10")
+        return Triple(tenant, harness.primary.value, user(tenant, RouteCaller.ADAPTER_CONFIGURE_PERMISSION))
     }
 
     private fun Running.prepared(): Triple<UUID, String, String> {
@@ -367,7 +556,195 @@ class AdministrationAuditEntryDbTest {
         all shouldNotContain AUDIT_SECRET
     }
 
+    private fun JsonNode.members() = propertyNames().toSet()
+
+    private fun Running.fail() {
+        probe.outcome = ProbeOutcome(TestClass.UNREACHABLE, "AP_UNREACHABLE")
+    }
+
+    private fun Answer.field(name: String) = mapper.readTree(body).get(name).asString()
+
+    @Test
+    fun `INV-AC-30472 a status that stays writes one entry with actor, scope and reason and no prior state`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        val key = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
+        val up = r.test(adapter, user, key)
+        up.status shouldBe 200
+        up.field("state") shouldBe "UP"
+        up.field("resultClass") shouldBe "SUCCESS"
+        storedStatus(tenant, adapter) shouldBe "UP"
+        val (entity, data) = entries(tenant).single()
+        entity shouldBe "00000000-0000-0000-0000-000000000000"
+        data.get("actor").asString() shouldBe r.actor
+        data.get("action").asString() shouldBe "testConnection"
+        data.get("scope").asString() shouldBe "connection:$adapter"
+        data.get("reason").asString() shouldBe "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        data.has("priorState") shouldBe false
+        r.events.announced.size shouldBe 0
+    }
+
+    @Test
+    fun `INV-AC-30472 a change from UP to DOWN records UP as prior state and answers the same observation`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        r.fail()
+        // one failure stays UP (threshold 2): no prior state; the second makes it DOWN: the prior state is UP
+        r.test(adapter, user).status shouldBe 200
+        entries(tenant).single().second.has("priorState") shouldBe false
+        val down = r.test(adapter, user)
+        down.status shouldBe 200
+        down.field("state") shouldBe "DOWN"
+        down.field("resultClass") shouldBe "UNREACHABLE"
+        down.field("detail") shouldBe "AP_UNREACHABLE"
+        storedStatus(tenant, adapter) shouldBe "DOWN"
+        val all = entries(tenant)
+        all.size shouldBe 2
+        all[1].second.get("action").asString() shouldBe "testConnection"
+        all[1].second.get("priorState").members() shouldBe setOf("previous")
+        all[1]
+            .second
+            .get("priorState")
+            .get("previous")
+            .asString() shouldBe "UP"
+        r.events.announced.map { it.state } shouldBe listOf(ConnectionState.DOWN)
+    }
+
+    @Test
+    fun `INV-AC-30472 the entry holds no probe free text and the probe runs outside any transaction`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        r.probe.outcome = ProbeOutcome(TestClass.UNEXPECTED_RESPONSE, "secret free text $AUDIT_SECRET")
+        val answer = r.test(adapter, user)
+        answer.status shouldBe 200
+        answer.field("detail") shouldBe "UNKNOWN"
+        val text = entries(tenant).single().second.toString()
+        text shouldNotContain "free text"
+        text shouldNotContain AUDIT_SECRET
+        r.probe.openAtCall.toList() shouldBe listOf(false)
+    }
+
+    @Test
+    fun `INV-AC-30472 the status event is requested after the commit of status and entry, outside a transaction`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        r.fail()
+        r.test(adapter, user).status shouldBe 200
+        r.test(adapter, user).status shouldBe 200
+        val seen = r.events.announced.single()
+        seen.transactionOpen shouldBe false
+        seen.auditRows shouldBe 2
+        seen.stored shouldBe "DOWN"
+        seen.state shouldBe ConnectionState.DOWN
+        seen.detail shouldBe "AP_UNREACHABLE"
+        committedAudit(tenant, "testConnection") shouldBe 2
+    }
+
+    @Test
+    fun `INV-AC-30472 a refused caller, an unknown connection and a probe error write no entry`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        r.test(adapter, r.user(tenant)).status shouldBe 403
+        r.test("nope", user).status shouldBe 404
+        r.probe.openAtCall.size shouldBe 0
+        r.probe.failure = IllegalStateException("probe failed")
+        r.test(adapter, user).status shouldBe 500
+        r.probe.openAtCall.toList() shouldBe listOf(false)
+        entries(tenant).size shouldBe 0
+        storedStatus(tenant, adapter) shouldBe "UP"
+        r.events.announced.size shouldBe 0
+    }
+
+    @Test
+    fun `INV-AC-30472 an audit insert that fails leaves no success, the status unchanged and no event`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        r.fail()
+        r.test(adapter, user).status shouldBe 200
+        val fault = "audit_fault_${UUID.randomUUID().toString().take(UNIQUE).replace("-", "")}"
+        TransportDb.superuser().use { c ->
+            c.createStatement().use {
+                it.execute(
+                    "create function transport.$fault() returns trigger language plpgsql as " +
+                        "\$\$ begin if new.type = '$AUDIT_EVENT_TYPE' then " +
+                        "raise exception 'audit insert refused'; end if; " +
+                        "return new; end \$\$",
+                )
+                it.execute(
+                    "create trigger $fault before insert on transport.outbox " +
+                        "for each row execute function transport.$fault()",
+                )
+            }
+        }
+        try {
+            // this call would change the status to DOWN
+            r.test(adapter, user).status shouldBe 500
+            storedStatus(tenant, adapter) shouldBe "UP"
+            entries(tenant).size shouldBe 1
+            r.events.announced.size shouldBe 0
+        } finally {
+            TransportDb.superuser().use { c ->
+                c.createStatement().use {
+                    it.execute("drop trigger $fault on transport.outbox")
+                    it.execute("drop function transport.$fault()")
+                }
+            }
+        }
+        r.test(adapter, user).status shouldBe 200
+        storedStatus(tenant, adapter) shouldBe "DOWN"
+        entries(tenant).size shouldBe 2
+        r.events.announced.size shouldBe 1
+    }
+
+    @Test
+    fun `INV-AC-30472 of two concurrent calls only one records a prior state for the same change`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        r.fail()
+        r.test(adapter, user).status shouldBe 200
+        r.gate.armed.set(true)
+        val firstCall = r.send("$ADAPTERS/$adapter/connection-tests", user, UUID.randomUUID().toString())
+        r.gate.entered.await(GATE_WAIT_SECONDS, TimeUnit.SECONDS) shouldBe true
+        // the first transaction holds its entry and its status row, uncommitted
+        entries(tenant).size shouldBe 1
+        val secondCall = r.send("$ADAPTERS/$adapter/connection-tests", user, UUID.randomUUID().toString())
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(GATE_WAIT_SECONDS)
+        var waiting = "0"
+        while (waiting == "0" && System.nanoTime() < deadline) {
+            Thread.sleep(POLL_MILLIS)
+            waiting =
+                checkNotNull(
+                    scalar(
+                        "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
+                            "and query ilike '%ap_connection%'",
+                    ),
+                )
+        }
+        waiting shouldBe "1"
+        secondCall.isDone shouldBe false
+        r.gate.release.countDown()
+        firstCall.get(GATE_WAIT_SECONDS, TimeUnit.SECONDS).status shouldBe 200
+        secondCall.get(GATE_WAIT_SECONDS, TimeUnit.SECONDS).status shouldBe 200
+        val rows = entries(tenant)
+        rows.size shouldBe 3
+        rows.count { it.second.has("priorState") } shouldBe 1
+        val withPrior = rows.single { it.second.has("priorState") }.second
+        withPrior.get("priorState").members() shouldBe setOf("previous")
+        withPrior.get("priorState").get("previous").asString() shouldBe "UP"
+        r.events.announced.size shouldBe 1
+        storedStatus(tenant, adapter) shouldBe "DOWN"
+    }
+
     private companion object {
+        const val GATE_WAIT_SECONDS = 30L
+        const val POLL_MILLIS = 100L
         const val UNIQUE = 12
         const val ADAPTERS = "/internal/v1/transport/adapters"
     }

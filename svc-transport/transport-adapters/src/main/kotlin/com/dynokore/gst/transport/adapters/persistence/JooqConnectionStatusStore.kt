@@ -9,7 +9,8 @@ import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
 import java.util.UUID
 
-/** The stored health state of the AP connection of the bound tenant (INV-REQ-836): the column `connection_state`. */
+/** The stored health state of the AP connection of the bound tenant (INV-REQ-836): the column `connection_state`.
+ * [stored] locks the row (`for update`) so the status read stays true until the transaction ends. */
 class JooqConnectionStatusStore(
     private val dsl: DSLContext,
     private val runner: TransactionRunner,
@@ -24,6 +25,7 @@ class JooqConnectionStatusStore(
                 .from(AP_CONNECTION)
                 .where(AP_CONNECTION.TENANT_ID.eq(UUID.fromString(tenant.value)))
                 .and(AP_CONNECTION.ADAPTER_ID.eq(connectionRef))
+                .forUpdate()
                 .fetchOne(AP_CONNECTION.CONNECTION_STATE)
                 ?.let(ConnectionState::valueOf)
         }

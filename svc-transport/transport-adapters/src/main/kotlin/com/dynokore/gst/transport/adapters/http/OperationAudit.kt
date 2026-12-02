@@ -1,6 +1,7 @@
 package com.dynokore.gst.transport.adapters.http
 
 import com.dynokore.gst.transport.application.AdapterCredentialState
+import com.dynokore.gst.transport.application.ConnectionState
 import com.dynokore.platform.auditlog.AuditEntry
 import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.CorrelationId
@@ -18,6 +19,7 @@ import java.util.UUID
  */
 internal object OperationAudit {
     const val ROTATE_CREDENTIAL = "rotateCredential"
+    const val TEST_CONNECTION = "testConnection"
 
     private val mapper = JsonMapper.builder().build()
 
@@ -36,13 +38,36 @@ internal object OperationAudit {
             priorStateJson = prior,
         )
 
+    /** The entry of one `testConnection` call; [prior] is the JSON of [priorStatus], or null where unchanged. */
+    fun testConnection(
+        actor: String,
+        adapterRef: String,
+        key: UUID,
+        prior: String?,
+    ): AuditEntry =
+        AuditEntry(
+            actor = actor,
+            action = TEST_CONNECTION,
+            scope = "connection:$adapterRef",
+            reason = key.toString().lowercase(Locale.ROOT),
+            priorStateJson = prior,
+        )
+
+    /** `{"previous": "UP"|"DEGRADED"|"DOWN"|null}`: the status stored before, JSON null where none was stored. */
+    fun priorStatus(before: ConnectionState?): String {
+        val root = mapper.createObjectNode()
+        root.put("previous", before?.name)
+        return mapper.writeValueAsString(root)
+    }
+
     /** The event context: the caller's tenant with [EntityRef.TENANT_WIDE], keyed by the connection. */
     fun context(
+        action: String,
         tenant: TenantId,
         adapterRef: String,
         key: UUID,
     ): EventContext {
-        val correlation = "$ROTATE_CREDENTIAL:${key.toString().lowercase(Locale.ROOT)}"
+        val correlation = "$action:${key.toString().lowercase(Locale.ROOT)}"
         return EventContext(
             tenant,
             EntityRef.TENANT_WIDE,

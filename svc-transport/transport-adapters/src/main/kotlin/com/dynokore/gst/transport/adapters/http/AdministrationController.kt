@@ -130,7 +130,7 @@ open class AdministrationController(
                 val writer = audit.getIfAvailable() ?: error("no AuditWriter: the rotation is not committed")
                 writer.record(
                     OperationAudit.rotateCredential(user.actor, adapterRef, idempotencyKey, prior),
-                    OperationAudit.context(user.tenant, adapterRef, idempotencyKey),
+                    OperationAudit.context(OperationAudit.ROTATE_CREDENTIAL, user.tenant, adapterRef, idempotencyKey),
                 )
                 response
             }
@@ -217,9 +217,11 @@ open class AdministrationController(
     }
 
     /**
-     * `testConnection`: asks `adapter.configure`, then runs the probe through the use case: `resultClass` is the class
-     * of the probe, `detail` a code only and `state` the breaker state after the outcome. A ref naming no record of the
-     * tenant is 404 SRT-005 before the AP is called.
+     * `testConnection`: asks `adapter.configure`. A ref naming no record of the tenant is 404 SRT-005 before the AP is
+     * called. Then: the probe, outside any transaction; in one transaction under the acting user the store step and
+     * exactly one audit entry (INV-REQ-2588; a failed write rolls the status back); and only after that commit the
+     * announce step. `resultClass` is the class of the probe, `detail` a code only and `state` the breaker state
+     * after the outcome; the response is built from the same observation.
      */
     override fun testConnection(
         adapterRef: String,
@@ -230,7 +232,29 @@ open class AdministrationController(
         val result =
             scope.bind(user.tenant, user.actor) {
                 connections.load(tenant, adapterRef) ?: throw ConnectionNotFound(adapterRef)
-                testConnection.test(tenant, adapterRef)
+                val step = testConnection.probe(tenant, adapterRef)
+                val stored =
+                    tx.inTransaction {
+                        val stored = testConnection.store(tenant, step)
+                        val writer = audit.getIfAvailable() ?: error("no AuditWriter: the status is not committed")
+                        writer.record(
+                            OperationAudit.testConnection(
+                                user.actor,
+                                adapterRef,
+                                idempotencyKey,
+                                if (stored.changed) OperationAudit.priorStatus(stored.before) else null,
+                            ),
+                            OperationAudit.context(
+                                OperationAudit.TEST_CONNECTION,
+                                user.tenant,
+                                adapterRef,
+                                idempotencyKey,
+                            ),
+                        )
+                        stored
+                    }
+                testConnection.announce(tenant, step, stored)
+                TestOutcome(adapterRef, step.classification, step.detail, step.state, step.checkedAt)
             }
         return ResponseEntity.ok(result.toResponse())
     }
