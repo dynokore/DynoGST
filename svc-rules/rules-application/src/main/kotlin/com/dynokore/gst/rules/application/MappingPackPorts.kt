@@ -137,6 +137,12 @@ interface MappingPackStore : MappingPackStatusStore {
         audit: AcceptanceWithdrawalAudit,
     ): WithdrawalOutcome
 
+    /**
+     * Records the audit of a repeated withdrawal (no acceptance in force) in one unit of work. Temporary default:
+     * [WithdrawalOutcome.UNAVAILABLE] (fail closed); the last slice of the series removes it. Nothing calls it yet.
+     */
+    fun recordWithdrawalRepeat(audit: AcceptanceWithdrawalAudit): WithdrawalOutcome = WithdrawalOutcome.UNAVAILABLE
+
     fun approvals(packId: String): List<MappingApproval>
 
     /** Records the approval and sets [resultingStatus] in one transaction. */

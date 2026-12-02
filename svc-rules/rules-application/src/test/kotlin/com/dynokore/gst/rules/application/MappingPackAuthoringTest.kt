@@ -1070,6 +1070,22 @@ class MappingPackWithdrawalTest {
             Refused(RefusalReason.DECISION_UNAVAILABLE, names = listOf("acceptance-withdrawal"))
         e.store.state() shouldBe before
     }
+
+    @Test
+    fun `INV-AC-30843 a store that records no repeat answers UNAVAILABLE and holds no further withdrawal or audit`() {
+        val store = FakeStore()
+        val audit =
+            AcceptanceWithdrawalAudit(
+                MappingPackAuthoring.ACCEPTANCE_WITHDRAWN,
+                "approver-1",
+                "P1",
+                "B",
+                CLOCK.instant(),
+            )
+        store.recordWithdrawalRepeat(audit) shouldBe WithdrawalOutcome.UNAVAILABLE
+        store.withdrawals shouldBe emptyList()
+        store.audits shouldBe emptyList()
+    }
 }
 
 /** INV-REQ-997: the optional client note held with the submitted pack. */
