@@ -95,9 +95,8 @@ class ChainRecordReaderDbTest {
         value: String,
         digest: String = "",
         version: Int = 2,
-        eventId: String = "R-$kind-$value",
     ) = tx(tenant) { dsl, t ->
-        JooqReproductionVersionStore(dsl).insert(t, eventId, doc, version, kind, value, digest, at)
+        JooqReproductionVersionStore(dsl).insert(t, "R-$kind-$value", doc, version, kind, value, digest, at)
     }
 
     private fun hold(
