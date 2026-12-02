@@ -19,7 +19,7 @@ class EventConfiguration {
     fun eventCatalogue(): EventCatalogue =
         EventCatalogue(
             ReconciliationEvents.entries + ReconciliationEvents.consumedEntries +
-                ReconciliationEvents.platformConsumedEntries,
+                ReconciliationEvents.platformConsumedEntries + ReconciliationEvents.periodRecordsConsumedEntries,
         )
 }
 
@@ -116,4 +116,17 @@ object ReconciliationEvents {
                 retainedWhileResolvable = false,
             )
         }
+
+    /** The period records of an entity, published by tenancy-svc (INV-T-27456): an ordinary topic, not a content topic. */
+    val periodRecordsConsumedEntries: List<CatalogueEntry> =
+        listOf(
+            CatalogueEntry(
+                "com.dynokore.gst.tenancy.PeriodRecordsChanged.v1",
+                PeriodRecordsConsumerConfiguration.PERIOD_RECORDS_CHANGED_TOPIC,
+                setOf("tenancy-svc"),
+                contentTopic = false,
+                recordTopic = false,
+                retainedWhileResolvable = false,
+            ),
+        )
 }
