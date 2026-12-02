@@ -41,7 +41,7 @@ class PeriodRecordsConsumerConfiguration {
             reader,
             scope,
             dsl,
-            PeriodRecordsChangedHandler(JooqEntityPeriods(dsl, clock)),
+            PeriodRecordsChangedHandler(JooqEntityPeriods(dsl)),
             rebuildRequired,
             clock,
         )

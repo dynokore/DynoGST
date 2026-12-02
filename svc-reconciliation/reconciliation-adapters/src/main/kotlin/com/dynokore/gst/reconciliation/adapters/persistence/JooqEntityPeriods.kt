@@ -3,7 +3,7 @@ package com.dynokore.gst.reconciliation.adapters.persistence
 import com.dynokore.gst.reconciliation.adapters.persistence.jooq.tables.references.ENTITY_PERIOD
 import com.dynokore.gst.reconciliation.adapters.persistence.jooq.tables.references.ENTITY_PERIOD_SET
 import org.jooq.DSLContext
-import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
@@ -22,7 +22,6 @@ data class PeriodSpan(
  */
 class JooqEntityPeriods(
     private val dsl: DSLContext,
-    private val clock: Clock,
 ) {
     /** True when the set was replaced (no row yet, or [version] above the stored one); false when nothing changed. */
     fun replace(
@@ -32,18 +31,17 @@ class JooqEntityPeriods(
         spans: List<PeriodSpan>,
     ): Boolean {
         val tenantId = UUID.fromString(tenant)
-        val receivedAt = clock.instant().atOffset(ZoneOffset.UTC)
         val changed =
             dsl
                 .insertInto(ENTITY_PERIOD_SET)
                 .set(ENTITY_PERIOD_SET.TENANT_ID, tenantId)
                 .set(ENTITY_PERIOD_SET.ENTITY_REF, entityRef)
                 .set(ENTITY_PERIOD_SET.VERSION, version)
-                .set(ENTITY_PERIOD_SET.RECEIVED_AT, receivedAt)
+                .set(ENTITY_PERIOD_SET.RECEIVED_AT, Instant.now().atOffset(ZoneOffset.UTC))
                 .onConflict(ENTITY_PERIOD_SET.TENANT_ID, ENTITY_PERIOD_SET.ENTITY_REF)
                 .doUpdate()
                 .set(ENTITY_PERIOD_SET.VERSION, version)
-                .set(ENTITY_PERIOD_SET.RECEIVED_AT, receivedAt)
+                .set(ENTITY_PERIOD_SET.RECEIVED_AT, Instant.now().atOffset(ZoneOffset.UTC))
                 .where(ENTITY_PERIOD_SET.VERSION.lt(version))
                 .execute()
         if (changed == 0) return false
