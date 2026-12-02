@@ -16,6 +16,7 @@ import com.dynokore.gst.tenancy.application.period.PeriodExtensionStore
 import com.dynokore.gst.tenancy.application.period.StagedCalendar
 import com.dynokore.gst.tenancy.application.period.StagedCalendarPacks
 import com.dynokore.platform.tenancykernel.TenantContext
+import com.dynokore.platform.tenancykernel.TenantId
 import org.jooq.DSLContext
 import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
@@ -162,7 +163,8 @@ class JooqStagedCalendarPacks(
             dsl
                 .select(CALENDAR_PACK_VERSION.PAYLOAD)
                 .from(CALENDAR_PACK_VERSION)
-                .where(CALENDAR_PACK_VERSION.PACK_IDENTIFIER.eq(packIdentifier))
+                .where(CALENDAR_PACK_VERSION.TENANT_ID.eq(TenantId.PLATFORM.value))
+                .and(CALENDAR_PACK_VERSION.PACK_IDENTIFIER.eq(packIdentifier))
                 .and(CALENDAR_PACK_VERSION.PACK_VERSION.eq(version))
                 .fetchOne(CALENDAR_PACK_VERSION.PAYLOAD)
         val pack = payload?.let { (decoder.decode(it) as? CalendarPackDecoding.Decoded)?.pack }

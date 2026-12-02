@@ -27,6 +27,7 @@ import com.dynokore.gst.tenancy.contract.model.EntityResponse
 import com.dynokore.gst.tenancy.domain.PeriodPermissions
 import com.dynokore.platform.outboxandqueue.EventHandler
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
+import com.dynokore.platform.tenancykernel.PlatformTenantBinding
 import com.dynokore.platform.tenancykernel.TenantId
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -99,7 +100,9 @@ class PackDeltaApiTest {
             handler: EventHandler,
             type: String,
             data: String,
-        ) = env.inTenant(tenant) { env.inTx { handler.handle(testEnvelope(type, tenant, data)).name } }
+        ) = (env.tenants as PlatformTenantBinding).bindPlatform("svc:tenancy-svc/test") {
+            env.inTx { handler.handle(platformEnvelope(type, data)).name }
+        }
     }
 
     /** An entity registered on quarterly periods under pack 2026.1, with 2026.2 (pins next working day) staged. */
@@ -109,6 +112,7 @@ class PackDeltaApiTest {
             .withPropertyValues("spring.profiles.active=prod")
             .run { context: AssertableWebApplicationContext ->
                 context.startupFailure?.let { throw it }
+                clearPackReplicas()
                 val env = ProfileEnv(context)
                 env.withEntity { tenant, entity ->
                     val period = PeriodEnv(env)
@@ -279,3 +283,31 @@ class PackDeltaApiTest {
         }
     }
 }
+
+/** A platform event (RulePackStaged or RulePackActivated): the platform tenant goes with the platform entity. */
+private fun platformEnvelope(
+    type: String,
+    data: String,
+) = com.dynokore.platform.outboxandqueue.Envelope(
+    com.dynokore.platform.outboxandqueue
+        .EventId(
+            java.util.UUID
+                .randomUUID()
+                .toString(),
+        ),
+    "/gst/rules-svc",
+    type,
+    "sg-calendar",
+    java.time.Instant.now(),
+    com.dynokore.platform.tenancykernel.TenantId.PLATFORM,
+    com.dynokore.platform.outboxandqueue.EntityRef.PLATFORM,
+    null,
+    null,
+    null,
+    "test-0",
+    com.dynokore.platform.outboxandqueue
+        .CorrelationId("corr-${java.util.UUID.randomUUID()}"),
+    com.dynokore.platform.outboxandqueue
+        .CausationId("cause-${java.util.UUID.randomUUID()}"),
+    data,
+)

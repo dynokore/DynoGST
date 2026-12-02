@@ -35,6 +35,7 @@ class ElectionReplicasTest {
     private fun run(block: (ElectionEnv, ProfileEnv) -> Unit) {
         BoundaryFixture.runner().run { context ->
             context.startupFailure?.let { throw it }
+            clearPackReplicas()
             val env = ProfileEnv(context)
             block(ElectionEnv(env), env)
         }

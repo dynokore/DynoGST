@@ -28,6 +28,7 @@ import com.dynokore.platform.outboxandqueue.Envelope
 import com.dynokore.platform.outboxandqueue.EventId
 import com.dynokore.platform.productruntime.ProductEventTypes
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
+import com.dynokore.platform.tenancykernel.PlatformTenantBinding
 import com.dynokore.platform.tenancykernel.TenantId
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -227,7 +228,7 @@ internal class ElectionEnv(
         subject,
         Instant.now(),
         tenant,
-        EntityRef(subject),
+        if (tenant == TenantId.PLATFORM) EntityRef.PLATFORM else EntityRef(subject),
         null,
         null,
         null,
@@ -252,6 +253,7 @@ internal class ElectionEnv(
         return env.inTenant(tenant) { env.inTx { routeHandler.handle(event).name == "APPLIED" } }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun staged(
         tenant: TenantId,
         pack: String,
@@ -264,10 +266,17 @@ internal class ElectionEnv(
                 "\"effectiveFrom\":\"2026-01-01\",\"minEngineVersion\":\"1\"," +
                 "\"artefact\":{\"manifest\":{},\"checksums\":{},\"signature\":\"s\"," +
                 "\"contents\":{\"exchangeRateSources\":$sources}}}"
-        val event = envelope(ConsumedElectionEvents.RULE_PACK_STAGED, tenant, pack, data)
-        return env.inTenant(tenant) { env.inTx { stagedHandler.handle(event).name == "APPLIED" } }
+        // the pack events are platform events: delivered under the platform tenant, read by every tenant (INV-T-30675)
+        val event = envelope(ConsumedElectionEvents.RULE_PACK_STAGED, TenantId.PLATFORM, pack, data)
+        return (env.tenants as PlatformTenantBinding).bindPlatform("svc:tenancy-svc/test") {
+            env.inTx {
+                stagedHandler.handle(event).name ==
+                    "APPLIED"
+            }
+        }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun activated(
         tenant: TenantId,
         pack: String,
@@ -275,8 +284,13 @@ internal class ElectionEnv(
         from: LocalDate,
     ): Boolean {
         val data = "{\"packIdentifier\":\"$pack\",\"version\":\"$version\",\"effectiveFrom\":\"$from\"}"
-        val event = envelope(ConsumedElectionEvents.RULE_PACK_ACTIVATED, tenant, pack, data)
-        return env.inTenant(tenant) { env.inTx { activatedHandler.handle(event).name == "APPLIED" } }
+        val event = envelope(ConsumedElectionEvents.RULE_PACK_ACTIVATED, TenantId.PLATFORM, pack, data)
+        return (env.tenants as PlatformTenantBinding).bindPlatform("svc:tenancy-svc/test") {
+            env.inTx {
+                activatedHandler.handle(event).name ==
+                    "APPLIED"
+            }
+        }
     }
 
     /** Audit entries of the entity's elections of [vp], read as the superuser. */
@@ -303,5 +317,20 @@ internal class ElectionEnv(
         val UNAUTHENTICATED = ClosedErrorCode.UNAUTHENTICATED
         private const val AUDIT_TOPIC = "gst.platform.audit-entry-recorded.v1"
         private const val NOT_AUDIT = "not-audit"
+    }
+}
+
+/**
+ * The pack replica rows are platform rows shared by every tenant (INV-T-30675), so a test starts from empty tables:
+ * the superuser clears them (the runtime login can no longer write them).
+ */
+internal fun clearPackReplicas() {
+    BoundaryFixture.asSuperuser { c ->
+        c.createStatement().use { s ->
+            s.execute(
+                "truncate tenancy.scope_pack_activation, tenancy.scope_pack_version, " +
+                    "tenancy.calendar_pack_activation, tenancy.calendar_pack_version",
+            )
+        }
     }
 }

@@ -166,9 +166,8 @@ class ElectionUseCases {
     @Bean
     fun scopePackStore(
         dsl: DSLContext,
-        tenants: TenantContext,
         mapper: ObjectMapper,
-    ): ScopePackStore = JooqScopePackStore(dsl, tenants, mapper)
+    ): ScopePackStore = JooqScopePackStore(dsl, mapper)
 
     @Bean
     fun electionChangeStore(

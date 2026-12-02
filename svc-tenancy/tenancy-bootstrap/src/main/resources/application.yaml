@@ -61,3 +61,10 @@ inv:
       - tenancy.config_purge_tenant
       # definer function of INV-Q-11717 (tenant listing for replay); it holds no tenant data
       - tenancy.list_tenant_ids
+    # The pack replicas (V202612021200): REFERENCE, so every tenant reads the platform rows and only the definer
+    # functions write them (INV-ADR-3968 item 4a, INV-T-30675).
+    reference-tables:
+      - tenancy.scope_pack_version
+      - tenancy.scope_pack_activation
+      - tenancy.calendar_pack_version
+      - tenancy.calendar_pack_activation

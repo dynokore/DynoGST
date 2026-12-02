@@ -14,32 +14,35 @@ import com.dynokore.platform.rulepackkernel.PackManifest
 import com.dynokore.platform.rulepackkernel.PackType
 import com.dynokore.platform.rulepackkernel.PackVersion
 import com.dynokore.platform.rulepackkernel.PackVersionLabel
-import com.dynokore.platform.tenancykernel.TenantContext
+import com.dynokore.platform.tenancykernel.TenantId
 import org.jooq.DSLContext
 import org.jooq.Record
+import org.jooq.impl.DSL
+import org.jooq.impl.SQLDataType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-/** The calendar pack replica (jOOQ only, CS-18); forced RLS hides other tenants' rows. */
+/**
+ * The calendar pack replica (jOOQ only, CS-18). The tables are of tenancy class REFERENCE (INV-T-30675): every row is a
+ * platform row that every tenant reads, and every write is a definer function that answers the platform binding only.
+ */
 class JooqCalendarPackReplica(
     private val dsl: DSLContext,
-    private val tenants: TenantContext,
 ) : CalendarPackReplica {
     override fun stage(
         pack: StagedCalendarPack,
         recordedAt: Instant,
     ): Boolean =
-        dsl
-            .insertInto(CALENDAR_PACK_VERSION)
-            .set(CALENDAR_PACK_VERSION.TENANT_ID, tenants.current().value)
-            .set(CALENDAR_PACK_VERSION.PACK_IDENTIFIER, pack.packIdentifier)
-            .set(CALENDAR_PACK_VERSION.PACK_VERSION, pack.version)
-            .set(CALENDAR_PACK_VERSION.MIN_ENGINE_VERSION, pack.minEngineVersion)
-            .set(CALENDAR_PACK_VERSION.PAYLOAD, pack.payloadJson)
-            .set(CALENDAR_PACK_VERSION.RECORDED_AT, recordedAt.atOffset(ZoneOffset.UTC))
-            .onConflictDoNothing()
-            .execute() > 0
+        PackFunctions.call(
+            dsl,
+            "store_calendar_pack_version",
+            DSL.`val`(pack.packIdentifier, SQLDataType.CLOB),
+            DSL.`val`(pack.version, SQLDataType.CLOB),
+            DSL.`val`(pack.minEngineVersion, SQLDataType.CLOB),
+            DSL.`val`(pack.payloadJson, SQLDataType.CLOB),
+            DSL.`val`(recordedAt.atOffset(ZoneOffset.UTC), SQLDataType.TIMESTAMPWITHTIMEZONE),
+        )
 
     override fun activate(
         packIdentifier: String,
@@ -47,15 +50,14 @@ class JooqCalendarPackReplica(
         effectiveFrom: LocalDate,
         recordedAt: Instant,
     ): Boolean =
-        dsl
-            .insertInto(CALENDAR_PACK_ACTIVATION)
-            .set(CALENDAR_PACK_ACTIVATION.TENANT_ID, tenants.current().value)
-            .set(CALENDAR_PACK_ACTIVATION.PACK_IDENTIFIER, packIdentifier)
-            .set(CALENDAR_PACK_ACTIVATION.PACK_VERSION, version)
-            .set(CALENDAR_PACK_ACTIVATION.EFFECTIVE_FROM, effectiveFrom)
-            .set(CALENDAR_PACK_ACTIVATION.RECORDED_AT, recordedAt.atOffset(ZoneOffset.UTC))
-            .onConflictDoNothing()
-            .execute() > 0
+        PackFunctions.call(
+            dsl,
+            "record_calendar_pack_activation",
+            DSL.`val`(packIdentifier, SQLDataType.CLOB),
+            DSL.`val`(version, SQLDataType.CLOB),
+            DSL.`val`(effectiveFrom, SQLDataType.LOCALDATE),
+            DSL.`val`(recordedAt.atOffset(ZoneOffset.UTC), SQLDataType.TIMESTAMPWITHTIMEZONE),
+        )
 
     override fun activations(
         packIdentifier: String,
@@ -64,7 +66,7 @@ class JooqCalendarPackReplica(
         dsl
             .select(CALENDAR_PACK_ACTIVATION.EFFECTIVE_FROM)
             .from(CALENDAR_PACK_ACTIVATION)
-            .where(CALENDAR_PACK_ACTIVATION.TENANT_ID.eq(tenants.current().value))
+            .where(CALENDAR_PACK_ACTIVATION.TENANT_ID.eq(TenantId.PLATFORM.value))
             .and(CALENDAR_PACK_ACTIVATION.PACK_IDENTIFIER.eq(packIdentifier))
             .and(CALENDAR_PACK_ACTIVATION.PACK_VERSION.eq(version))
             .fetch(CALENDAR_PACK_ACTIVATION.EFFECTIVE_FROM)
@@ -73,13 +75,12 @@ class JooqCalendarPackReplica(
 
 /**
  * The production binding of the port `CalendarPackSource` (INV-Q-9725 A): the pack version in force on a date is the
- * `PackRegistry.resolve` of rulepack-kernel over the activated calendar versions of the bound tenant (the most
+ * `PackRegistry.resolve` of rulepack-kernel over the activated calendar versions of the platform tenant (every tenant reads them) (the most
  * recently activated version whose activation date is on or before the date), decoded by the decoder of INV-T-5055.
  * Null when none is activated for the date, or when the stored payload no longer decodes (fail closed).
  */
 class JooqCalendarPackSource(
     private val dsl: DSLContext,
-    private val tenants: TenantContext,
     private val decoder: CalendarPackDecoder,
 ) : CalendarPackSource {
     override fun inForce(on: LocalDate): CalendarPack? {
@@ -116,7 +117,7 @@ class JooqCalendarPackSource(
             .on(CALENDAR_PACK_VERSION.TENANT_ID.eq(CALENDAR_PACK_ACTIVATION.TENANT_ID))
             .and(CALENDAR_PACK_VERSION.PACK_IDENTIFIER.eq(CALENDAR_PACK_ACTIVATION.PACK_IDENTIFIER))
             .and(CALENDAR_PACK_VERSION.PACK_VERSION.eq(CALENDAR_PACK_ACTIVATION.PACK_VERSION))
-            .where(CALENDAR_PACK_ACTIVATION.TENANT_ID.eq(tenants.current().value))
+            .where(CALENDAR_PACK_ACTIVATION.TENANT_ID.eq(TenantId.PLATFORM.value))
             .fetch()
 
     private fun Record.manifest() =

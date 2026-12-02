@@ -9,7 +9,11 @@ import com.dynokore.gst.tenancy.application.election.RouteLookup
 import com.dynokore.gst.tenancy.application.election.RouteUpdate
 import com.dynokore.gst.tenancy.application.election.ScopePackStore
 import com.dynokore.platform.tenancykernel.TenantContext
+import com.dynokore.platform.tenancykernel.TenantId
 import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.impl.DSL
+import org.jooq.impl.SQLDataType
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.LocalDate
@@ -66,12 +70,17 @@ class JooqAccessPointRouteStore(
     }
 }
 
-/** The scope pack replica: approved exchange-rate sources per staged version and the activations (INV-Q-9698). */
+/**
+ * The scope pack replica (INV-Q-9698): approved exchange-rate sources per staged version and the activations. The
+ * tables are of tenancy class REFERENCE (INV-T-30675): every row is a platform row that every tenant reads, and every
+ * write is a definer function that answers the platform binding only.
+ */
 class JooqScopePackStore(
     private val dsl: DSLContext,
-    private val tenants: TenantContext,
     private val mapper: ObjectMapper,
 ) : ScopePackStore {
+    private val platform = TenantId.PLATFORM.value
+
     override fun stage(
         packIdentifier: String,
         version: String,
@@ -82,15 +91,14 @@ class JooqScopePackStore(
             mapper.writeValueAsString(
                 sources.map { mapOf("sourceId" to it.sourceId, "bases" to it.bases.sorted()) },
             )
-        return dsl
-            .insertInto(SCOPE_PACK_VERSION)
-            .set(SCOPE_PACK_VERSION.TENANT_ID, tenants.current().value)
-            .set(SCOPE_PACK_VERSION.PACK_IDENTIFIER, packIdentifier)
-            .set(SCOPE_PACK_VERSION.PACK_VERSION, version)
-            .set(SCOPE_PACK_VERSION.EXCHANGE_RATE_SOURCES, json)
-            .set(SCOPE_PACK_VERSION.RECORDED_AT, recordedAt.atOffset(ZoneOffset.UTC))
-            .onConflictDoNothing()
-            .execute() > 0
+        return PackFunctions.call(
+            dsl,
+            "store_scope_pack_version",
+            DSL.`val`(packIdentifier, SQLDataType.CLOB),
+            DSL.`val`(version, SQLDataType.CLOB),
+            DSL.`val`(json, SQLDataType.CLOB),
+            DSL.`val`(recordedAt.atOffset(ZoneOffset.UTC), SQLDataType.TIMESTAMPWITHTIMEZONE),
+        )
     }
 
     override fun activate(
@@ -103,26 +111,25 @@ class JooqScopePackStore(
             dsl
                 .select(SCOPE_PACK_ACTIVATION.EFFECTIVE_FROM)
                 .from(SCOPE_PACK_ACTIVATION)
-                .where(SCOPE_PACK_ACTIVATION.TENANT_ID.eq(tenants.current().value))
+                .where(SCOPE_PACK_ACTIVATION.TENANT_ID.eq(platform))
                 .and(SCOPE_PACK_ACTIVATION.PACK_IDENTIFIER.eq(packIdentifier))
                 .orderBy(SCOPE_PACK_ACTIVATION.EFFECTIVE_FROM.desc())
                 .limit(1)
                 .fetchOne()
                 ?.value1()
         if (latest != null && !effectiveFrom.isAfter(latest)) return false
-        return dsl
-            .insertInto(SCOPE_PACK_ACTIVATION)
-            .set(SCOPE_PACK_ACTIVATION.TENANT_ID, tenants.current().value)
-            .set(SCOPE_PACK_ACTIVATION.PACK_IDENTIFIER, packIdentifier)
-            .set(SCOPE_PACK_ACTIVATION.PACK_VERSION, version)
-            .set(SCOPE_PACK_ACTIVATION.EFFECTIVE_FROM, effectiveFrom)
-            .set(SCOPE_PACK_ACTIVATION.RECORDED_AT, recordedAt.atOffset(ZoneOffset.UTC))
-            .onConflictDoNothing()
-            .execute() > 0
+        return PackFunctions.call(
+            dsl,
+            "record_scope_pack_activation",
+            DSL.`val`(packIdentifier, SQLDataType.CLOB),
+            DSL.`val`(version, SQLDataType.CLOB),
+            DSL.`val`(effectiveFrom, SQLDataType.LOCALDATE),
+            DSL.`val`(recordedAt.atOffset(ZoneOffset.UTC), SQLDataType.TIMESTAMPWITHTIMEZONE),
+        )
     }
 
     override fun approvedOn(on: LocalDate): List<ApprovedSource>? {
-        val tenant = tenants.current().value
+        val tenant = platform
         val activations =
             dsl
                 .selectFrom(SCOPE_PACK_ACTIVATION)
@@ -149,4 +156,20 @@ class JooqScopePackStore(
             }
         }
     }
+}
+
+/**
+ * The definer functions of the pack replica tables (schema `tenancy`), called by a select (tenancy-jooq refuses a
+ * generated routine). Each returns true when it inserted a row, false when the row was already stored.
+ */
+internal object PackFunctions {
+    private const val SCHEMA = "tenancy"
+
+    fun call(
+        dsl: DSLContext,
+        function: String,
+        vararg arguments: Field<*>,
+    ): Boolean =
+        dsl.select(DSL.function(DSL.name(SCHEMA, function), SQLDataType.BOOLEAN, *arguments)).fetchSingle().value1() ==
+            true
 }

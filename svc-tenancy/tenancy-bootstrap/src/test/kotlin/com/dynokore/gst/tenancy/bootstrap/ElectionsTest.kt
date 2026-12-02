@@ -192,6 +192,7 @@ class ElectionsTest {
         e: ElectionEnv,
         tenant: com.dynokore.platform.tenancykernel.TenantId,
     ) {
+        clearPackReplicas()
         e.staged(tenant, "SCOPE-SG", "1.0")
         e.activated(tenant, "SCOPE-SG", "1.0", TODAY.minusDays(30))
     }

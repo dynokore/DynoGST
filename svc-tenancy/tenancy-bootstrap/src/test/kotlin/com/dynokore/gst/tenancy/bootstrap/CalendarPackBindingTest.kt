@@ -15,6 +15,7 @@ import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.outboxandqueue.Envelope
 import com.dynokore.platform.outboxandqueue.EventHandler
 import com.dynokore.platform.outboxandqueue.EventId
+import com.dynokore.platform.tenancykernel.PlatformTenantBinding
 import com.dynokore.platform.tenancykernel.TenantId
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -77,7 +78,7 @@ class CalendarPackBindingTest {
         "sg-calendar",
         Instant.now(),
         tenant,
-        EntityRef("sg-calendar"),
+        if (tenant == TenantId.PLATFORM) EntityRef.PLATFORM else EntityRef("sg-calendar"),
         null,
         null,
         null,
@@ -116,7 +117,9 @@ class CalendarPackBindingTest {
             handler: EventHandler,
             type: String,
             data: String,
-        ) = env.inTenant(tenant) { env.inTx { handler.handle(envelope(type, tenant, data)).name } }
+        ) = (env.tenants as PlatformTenantBinding).bindPlatform("svc:tenancy-svc/test") {
+            env.inTx { handler.handle(envelope(type, TenantId.PLATFORM, data)).name }
+        }
     }
 
     private fun run(block: (PeriodEnv, Feed, com.dynokore.gst.tenancy.contract.model.EntityResponse) -> Unit) {
@@ -125,6 +128,7 @@ class CalendarPackBindingTest {
             .withPropertyValues("spring.profiles.active=prod")
             .run { context: AssertableWebApplicationContext ->
                 context.startupFailure?.let { throw it }
+                clearPackReplicas()
                 val env = ProfileEnv(context)
                 env.withEntity { tenant, entity -> block(PeriodEnv(env), Feed(env, tenant, context), entity) }
             }

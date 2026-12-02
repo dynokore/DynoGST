@@ -7,6 +7,7 @@ import com.dynokore.gst.tenancy.application.period.PackActivationRecompute
 import com.dynokore.gst.tenancy.syncedge.EntityFactsIdentity
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
+import com.dynokore.platform.tenancykernel.PlatformTenantBinding
 import com.dynokore.platform.tenancykernel.TenantId
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -47,8 +48,8 @@ class PackDeltaHttpTest {
                 context.getBean(CalendarPackDecoder::class.java),
                 effects = context.getBean(PackActivationRecompute::class.java),
             )
-        env.inTenant(tenant) {
-            env.inTx { handler.handle(testEnvelope(CalendarPackStagedHandler.STAGED, tenant, staged)) }
+        (env.tenants as PlatformTenantBinding).bindPlatform("svc:tenancy-svc/test") {
+            env.inTx { handler.handle(platformEnvelope(CalendarPackStagedHandler.STAGED, staged)) }
         }
     }
 
@@ -71,6 +72,7 @@ class PackDeltaHttpTest {
                 val env = ProfileEnv(context)
                 env.withEntity { tenant, entity ->
                     PeriodEnv(env).actAs(entity, "tax.approver")
+                    clearPackReplicas()
                     stage(env, tenant)
                     EntityFactsIdentity.principal =
                         EndUserPrincipal("user-a", tenant, setOf(EntityRef(entity.entityRef)))
@@ -121,3 +123,31 @@ class PackDeltaHttpTest {
         assertThat(answer.statusCode()).describedAs(answer.body()).isEqualTo(200)
     }
 }
+
+/** A platform event (RulePackStaged or RulePackActivated): the platform tenant goes with the platform entity. */
+private fun platformEnvelope(
+    type: String,
+    data: String,
+) = com.dynokore.platform.outboxandqueue.Envelope(
+    com.dynokore.platform.outboxandqueue
+        .EventId(
+            java.util.UUID
+                .randomUUID()
+                .toString(),
+        ),
+    "/gst/rules-svc",
+    type,
+    "sg-calendar",
+    java.time.Instant.now(),
+    com.dynokore.platform.tenancykernel.TenantId.PLATFORM,
+    com.dynokore.platform.outboxandqueue.EntityRef.PLATFORM,
+    null,
+    null,
+    null,
+    "test-0",
+    com.dynokore.platform.outboxandqueue
+        .CorrelationId("corr-${java.util.UUID.randomUUID()}"),
+    com.dynokore.platform.outboxandqueue
+        .CausationId("cause-${java.util.UUID.randomUUID()}"),
+    data,
+)

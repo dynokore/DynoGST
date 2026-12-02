@@ -10,7 +10,6 @@ import com.dynokore.gst.tenancy.adapters.persistence.JooqCalendarPackSource
 import com.dynokore.gst.tenancy.application.period.CalendarPackReplica
 import com.dynokore.gst.tenancy.application.period.PackActivationRecompute
 import com.dynokore.platform.outboxandqueue.InboxConsumer
-import com.dynokore.platform.tenancykernel.TenantContext
 import org.jooq.DSLContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -27,19 +26,15 @@ class CalendarPackUseCases {
     fun calendarPackDecoder(mapper: ObjectMapper): CalendarPackDecoder = CalendarPackDecoder(mapper)
 
     @Bean
-    fun calendarPackReplica(
-        dsl: DSLContext,
-        tenants: TenantContext,
-    ): CalendarPackReplica = JooqCalendarPackReplica(dsl, tenants)
+    fun calendarPackReplica(dsl: DSLContext): CalendarPackReplica = JooqCalendarPackReplica(dsl)
 
     // the fixture adapter of the port, where a test profile has one, takes precedence in
     // PeriodUseCases.periodPlanner (INV-Q-4900 A); the production profile has only this one.
     @Bean
     fun calendarPackSource(
         dsl: DSLContext,
-        tenants: TenantContext,
         decoder: CalendarPackDecoder,
-    ): JooqCalendarPackSource = JooqCalendarPackSource(dsl, tenants, decoder)
+    ): JooqCalendarPackSource = JooqCalendarPackSource(dsl, decoder)
 
     /** The calendar pack consumers: their own names on the topics the scope pack consumers read (own cursors). */
     @Bean
