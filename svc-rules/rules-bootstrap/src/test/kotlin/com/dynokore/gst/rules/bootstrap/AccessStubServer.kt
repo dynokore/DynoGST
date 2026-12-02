@@ -14,6 +14,8 @@ data class AccessRequest(
     val method: String,
     val path: String,
     val query: Map<String, List<String>>,
+    /** The request headers, by lower-cased name, in the order received; empty unless the stub filled it. */
+    val headers: Map<String, List<String>> = emptyMap(),
 )
 
 /**
@@ -51,7 +53,13 @@ class AccessStubServer : AutoCloseable {
     private fun handle(exchange: HttpExchange) {
         exchange.requestBody.readAllBytes()
         val path = exchange.requestURI.path
-        seen += AccessRequest(exchange.requestMethod, path, queryOf(exchange.requestURI.rawQuery))
+        seen +=
+            AccessRequest(
+                exchange.requestMethod,
+                path,
+                queryOf(exchange.requestURI.rawQuery),
+                exchange.requestHeaders.entries.associate { (name, values) -> name.lowercase() to values.toList() },
+            )
         val answer = replies[path] ?: Reply(INTERNAL_ERROR)
         if (answer.delayMillis > 0) Thread.sleep(answer.delayMillis)
         val bytes = answer.body.toByteArray()

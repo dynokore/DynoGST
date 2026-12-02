@@ -18,6 +18,8 @@ import org.springframework.context.annotation.Import
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 
 private const val CONSOLE_CALLER = "console-bff"
@@ -410,6 +412,19 @@ class MappingPackAccessBoundaryTest(
         activate(packId, "2026-10-01").body() shouldContain "SRT-013"
     }
 
+    @Test
+    fun `INV-AC-31758 the approval call carries the callee value mapped to the stub origin and answers 200`() {
+        val (packId, _) = submitted()
+        accessStub.replies[AccessStubServer.DECISION] = AccessStubServer.Reply(200, allow())
+        ok(approve(packId))
+        val sent = accessStub.requestsTo(AccessStubServer.DECISION).single()
+        val sentValue =
+            sent.headers.entries
+                .single { it.key.equals("X-Workload-Token", ignoreCase = true) }
+                .value
+        sentValue shouldBe listOf(Files.readString(CALLEE_FILE))
+    }
+
     companion object {
         private val TENANT_A_ID = com.dynokore.gst.rules.served.TENANT_A
 
@@ -418,6 +433,7 @@ class MappingPackAccessBoundaryTest(
         fun props(registry: DynamicPropertyRegistry) {
             registerCatalogue(registry)
             registry.add("rules.access-svc-url") { accessStub.url }
+            registerAccessCalleeEntry(registry)
         }
     }
 }
@@ -459,6 +475,20 @@ class MappingPackAccessSaasFormTest(
         fun props(registry: DynamicPropertyRegistry) {
             registerCatalogue(registry)
             registry.add("rules.access-svc-url") { accessStub.url }
+            registerAccessCalleeEntry(registry)
         }
     }
+}
+
+/** The file of the access-svc stub origin: non-blank, created under java.io.tmpdir, deleted at JVM exit. */
+private val CALLEE_FILE: Path =
+    Files.createTempFile(Path.of(System.getProperty("java.io.tmpdir")), "access-svc-callee-", ".txt").also {
+        Files.writeString(it, "workload-of-access-svc-${UUID.randomUUID()}")
+        it.toFile().deleteOnExit()
+    }
+
+/** service-runtime 15 sends only to an origin with an entry in the callee list (CHANGELOG 15.0.0). */
+private fun registerAccessCalleeEntry(registry: DynamicPropertyRegistry) {
+    registry.add("service-runtime.workload-identity.callee-tokens[0].base-url") { accessStub.url }
+    registry.add("service-runtime.workload-identity.callee-tokens[0].token-path") { CALLEE_FILE.toString() }
 }
