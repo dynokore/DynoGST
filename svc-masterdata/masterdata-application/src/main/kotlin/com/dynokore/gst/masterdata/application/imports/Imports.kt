@@ -263,11 +263,12 @@ class ImportCounterparties(
 ) {
     /**
      * [recording] is called once, as the last step of the transaction that applies and finishes the record, with the
-     * versions this apply appended (empty when it wrote none); a throw of it fails the apply. Not called for a repeat.
+     * import id of the record this call started and the versions this apply appended (empty when it wrote none); a
+     * throw of it fails the apply. Not called for a repeat.
      */
     fun handle(
         command: ImportCommand,
-        recording: (List<CounterpartyVersion>) -> Unit,
+        recording: (importId: String, appended: List<CounterpartyVersion>) -> Unit,
     ): ImportRun {
         val started = tx.inTransaction { start(command) }
         if (!started.mine) return ImportRun(started.record, started.record.state != RecordState.RUNNING, true)
@@ -275,7 +276,7 @@ class ImportCounterparties(
         val outcome =
             runner.run {
                 try {
-                    tx.inTransaction { recording(apply(started.record, started.dryRun)) }
+                    tx.inTransaction { recording(importId, apply(started.record, started.dryRun)) }
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception,
                 ) {

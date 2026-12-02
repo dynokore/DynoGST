@@ -156,6 +156,7 @@ class ImportRecordingStepTest {
     private class Seen<T> {
         val calls = mutableListOf<List<T>>()
         val insideTx = mutableListOf<Boolean>()
+        val ids = mutableListOf<String>()
     }
 
     private fun <T> Seen<T>.step(): (List<T>) -> Unit =
@@ -163,6 +164,12 @@ class ImportRecordingStepTest {
             calls += stored
             insideTx += trace.depth > 0
             trace.log += "recording"
+        }
+
+    private fun Seen<CounterpartyVersion>.cpStep(): (String, List<CounterpartyVersion>) -> Unit =
+        { importId, stored ->
+            ids += importId
+            step()(stored)
         }
 
     @Test
@@ -382,7 +389,7 @@ class ImportRecordingStepTest {
     @Test
     fun `INV-AC-30521 counterparties the step runs once, in the apply transaction, last, with the appended`() {
         val seen = Seen<CounterpartyVersion>()
-        val run = counterparties().handle(command, seen.step())
+        val run = counterparties().handle(command, seen.cpStep())
         assertEquals(1, seen.calls.size)
         assertEquals(listOf(true), seen.insideTx)
         assertEquals(parties.versions.toList(), seen.calls.single())
@@ -397,7 +404,7 @@ class ImportRecordingStepTest {
         val seen = Seen<CounterpartyVersion>()
         dryRunState = RecordState.SUCCEEDED
         val empty = counterpartiesWithRows(emptyList())
-        empty.handle(command, seen.step())
+        empty.handle(command, seen.cpStep())
         assertEquals(listOf(emptyList<CounterpartyVersion>()), seen.calls)
     }
 
@@ -443,7 +450,7 @@ class ImportRecordingStepTest {
     fun `INV-AC-30521 counterparties a refused call does not call the step`() {
         val seen = Seen<CounterpartyVersion>()
         dryRunState = RecordState.FAILED
-        assertThrows<ImportDryRunRefused> { counterparties().handle(command, seen.step()) }
+        assertThrows<ImportDryRunRefused> { counterparties().handle(command, seen.cpStep()) }
         assertTrue(seen.calls.isEmpty())
     }
 
@@ -451,7 +458,7 @@ class ImportRecordingStepTest {
     fun `INV-AC-30521 counterparties a load that throws does not call the step and the record is failed`() {
         val seen = Seen<CounterpartyVersion>()
         failAppend = true
-        assertThrows<IllegalStateException> { counterparties().handle(command, seen.step()) }
+        assertThrows<IllegalStateException> { counterparties().handle(command, seen.cpStep()) }
         assertTrue(seen.calls.isEmpty())
         assertEquals(RecordState.FAILED, importRecords.values.single().state)
     }
@@ -459,8 +466,8 @@ class ImportRecordingStepTest {
     @Test
     fun `INV-AC-30521 counterparties a throw of the step fails the apply, rolls back and fails the record`() {
         val seen = Seen<CounterpartyVersion>()
-        val boom: (List<CounterpartyVersion>) -> Unit = {
-            seen.calls += it
+        val boom: (String, List<CounterpartyVersion>) -> Unit = { _, appended ->
+            seen.calls += appended
             throw StepBoom()
         }
         assertThrows<StepBoom> { counterparties().handle(command, boom) }
@@ -473,14 +480,41 @@ class ImportRecordingStepTest {
     fun `INV-AC-30521 counterparties a repeat answers repeat true without the step, a first call false`() {
         val seen = Seen<CounterpartyVersion>()
         val importer = counterparties()
-        val first = importer.handle(command, seen.step())
+        val first = importer.handle(command, seen.cpStep())
         assertFalse(first.repeat)
         assertEquals(1, seen.calls.size)
         val appended = parties.versions.size
-        val again = importer.handle(command, seen.step())
+        val again = importer.handle(command, seen.cpStep())
         assertTrue(again.repeat)
         assertEquals(first.record.importId, again.record.importId)
         assertEquals(1, seen.calls.size, "the repeat calls no step")
         assertEquals(appended, parties.versions.size, "the repeat writes nothing")
+    }
+
+    @Test
+    fun `INV-AC-31752 counterparties the step receives the started record import id with versions appended`() {
+        val seen = Seen<CounterpartyVersion>()
+        val run = counterparties().handle(command, seen.cpStep())
+        assertEquals(2, seen.calls.single().size)
+        assertEquals(listOf(run.record.importId), seen.ids)
+        assertEquals(importRecords.keys.toList(), seen.ids)
+    }
+
+    @Test
+    fun `INV-AC-31752 counterparties the step receives the import id where the apply appended none`() {
+        val seen = Seen<CounterpartyVersion>()
+        val run = counterpartiesWithRows(emptyList()).handle(command, seen.cpStep())
+        assertEquals(listOf(emptyList<CounterpartyVersion>()), seen.calls)
+        assertEquals(listOf(run.record.importId), seen.ids)
+        assertEquals(importRecords.keys.toList(), seen.ids)
+    }
+
+    @Test
+    fun `INV-AC-31752 counterparties the step is called for a first call only, once, and not for a repeat`() {
+        val seen = Seen<CounterpartyVersion>()
+        val importer = counterparties()
+        val first = importer.handle(command, seen.cpStep())
+        importer.handle(command, seen.cpStep())
+        assertEquals(listOf(first.record.importId), seen.ids)
     }
 }
