@@ -17,6 +17,8 @@ data class HoldableDocument(
     val entityRef: String,
     val direction: Direction,
     val documentDate: LocalDate,
+    /** The transaction date the record step stored (derivation step 2); the date the hold and its release elect on. */
+    val transactionDate: LocalDate,
     val prescribedPeriodRef: String,
     val state: String,
     val holdReasons: List<String>,

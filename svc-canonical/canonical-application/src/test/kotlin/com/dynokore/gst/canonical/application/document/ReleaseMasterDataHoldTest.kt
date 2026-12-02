@@ -19,7 +19,16 @@ class ReleaseMasterDataHoldTest {
         state: String,
         reasons: List<String>,
         entity: String = "E1",
-    ) = HoldableDocument(id(n), entity, Direction.SALE, LocalDate.parse("2026-03-20"), "2026-Q1", state, reasons)
+    ) = HoldableDocument(
+        id(n),
+        entity,
+        Direction.SALE,
+        LocalDate.parse("2026-03-20"),
+        LocalDate.parse("2026-03-20"),
+        "2026-Q1",
+        state,
+        reasons,
+    )
 
     private inner class FakeStore : DocumentReleaseStore {
         val docs =
@@ -43,6 +52,11 @@ class ReleaseMasterDataHoldTest {
             log += "mark ${docUuid.toString().takeLast(2)}"
             docs[docUuid] = docs.getValue(docUuid).copy(state = DocumentStates.INGESTED, holdReasons = emptyList())
         }
+
+        override fun heldWithReasons(
+            entityRef: String,
+            reasons: List<String>,
+        ): List<UUID> = emptyList()
     }
 
     private inner class FakeTx : TransactionRunner {
@@ -145,6 +159,11 @@ class ReleaseMasterDataHoldTest {
                 override fun lockForRelease(docUuid: UUID): HoldableDocument? = null
 
                 override fun markReleased(docUuid: UUID) = Unit
+
+                override fun heldWithReasons(
+                    entityRef: String,
+                    reasons: List<String>,
+                ): List<UUID> = emptyList()
             }
         val p =
             object : ReleasedEventPublisher {

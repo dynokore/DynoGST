@@ -25,6 +25,15 @@ interface DocumentReleaseStore {
 
     /** Sets the stored state to INGESTED and clears the stored hold reasons. */
     fun markReleased(docUuid: UUID)
+
+    /**
+     * The documents of [entityRef] of the bound tenant in state HELD whose stored reasons equal [reasons] exactly
+     * (same elements, same order); a document that carries another reason as well is not returned.
+     */
+    fun heldWithReasons(
+        entityRef: String,
+        reasons: List<String>,
+    ): List<UUID>
 }
 
 /** Port that stages the DocumentReleased event in the caller's transaction (transactional outbox). */

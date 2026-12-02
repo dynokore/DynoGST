@@ -51,6 +51,11 @@ class MasterDataResolvedHandlerTest {
         override fun markReleased(docUuid: UUID) {
             released += docUuid
         }
+
+        override fun heldWithReasons(
+            entityRef: String,
+            reasons: List<String>,
+        ): List<UUID> = emptyList()
     }
 
     private val memory = Memory()
@@ -84,7 +89,16 @@ class MasterDataResolvedHandlerTest {
         id: UUID,
         state: String,
         reasons: List<String>,
-    ) = HoldableDocument(id, "E-1", Direction.SALE, LocalDate.of(2026, 3, 20), "2026-Q1", state, reasons)
+    ) = HoldableDocument(
+        id,
+        "E-1",
+        Direction.SALE,
+        LocalDate.of(2026, 3, 20),
+        LocalDate.of(2026, 3, 20),
+        "2026-Q1",
+        state,
+        reasons,
+    )
 
     private fun seed() {
         memory.docs[d1] = doc(d1, DocumentStates.HELD, listOf("MDM-001"))

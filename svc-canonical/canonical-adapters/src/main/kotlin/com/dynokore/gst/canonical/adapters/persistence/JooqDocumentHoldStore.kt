@@ -25,6 +25,7 @@ class JooqDocumentHoldStore(
                 DOCUMENT.ENTITY_REF,
                 DOCUMENT.DIRECTION,
                 DOCUMENT.DOCUMENT_DATE,
+                DOCUMENT.TRANSACTION_DATE,
                 DOCUMENT.PRESCRIBED_PERIOD_REF,
                 DOCUMENT.STATE,
                 DOCUMENT.HOLD_REASONS,
@@ -46,6 +47,7 @@ class JooqDocumentHoldStore(
                     entityRef = requireStored(docUuid, "entity_ref", row.get(DOCUMENT.ENTITY_REF)),
                     direction = Direction.valueOf(checkNotNull(row.get(DOCUMENT.DIRECTION))),
                     documentDate = requireStored(docUuid, "document_date", row.get(DOCUMENT.DOCUMENT_DATE)),
+                    transactionDate = checkNotNull(row.get(DOCUMENT.TRANSACTION_DATE)),
                     prescribedPeriodRef =
                         requireStored(docUuid, "prescribed_period_ref", row.get(DOCUMENT.PRESCRIBED_PERIOD_REF)),
                     state = checkNotNull(row.get(DOCUMENT.STATE)),

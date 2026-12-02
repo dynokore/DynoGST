@@ -28,6 +28,7 @@ class HoldDocumentTest {
         "E-001",
         Direction.SALE,
         LocalDate.parse("2026-03-20"),
+        LocalDate.parse("2026-03-20"),
         "2026-Q1",
         state,
         reasons,

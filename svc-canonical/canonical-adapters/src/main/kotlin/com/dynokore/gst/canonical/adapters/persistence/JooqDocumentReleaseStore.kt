@@ -20,6 +20,21 @@ class JooqDocumentReleaseStore(
 ) : DocumentReleaseStore {
     override fun lockForRelease(docUuid: UUID): HoldableDocument? = holds.lockForHold(docUuid)
 
+    override fun heldWithReasons(
+        entityRef: String,
+        reasons: List<String>,
+    ): List<UUID> =
+        dsl
+            .select(DOCUMENT.DOC_UUID)
+            .from(DOCUMENT)
+            .where(DOCUMENT.TENANT_ID.eq(tenants.current().value))
+            .and(DOCUMENT.ENTITY_REF.eq(entityRef))
+            .and(DOCUMENT.STATE.eq(DocumentStates.HELD))
+            .and(DOCUMENT.HOLD_REASONS.eq(reasons.toTypedArray()))
+            .orderBy(DOCUMENT.DOC_UUID)
+            .fetch(DOCUMENT.DOC_UUID)
+            .filterNotNull()
+
     override fun markReleased(docUuid: UUID) {
         val changed =
             dsl

@@ -63,14 +63,19 @@ class DocumentReleaseStoreDbTest {
         tenantId: UUID,
         state: String,
         reasons: String?,
+        entityRef: String = "E-001",
+        dates: Pair<String, String> = "2026-03-20" to "2026-03-25",
     ): UUID {
+        val (documentDate, transactionDate) = dates
         val doc = UUID.randomUUID()
         DocumentSql.execute(
             "insert into canonical.document (doc_uuid, tenant_id, entity_id, direction, document_type_code, " +
                 "document_number, issuer_party_key, fiscal_year, partition_date, transaction_date, current_version, " +
                 "state, entity_ref, document_date, prescribed_period_ref, hold_reasons) values ('$doc', " +
                 "'$tenantId', '${UUID.randomUUID()}', 'SALE', 380, 'N-$doc', 'issuer', 2026, '2026-03-25', " +
-                "'2026-03-25', 1, '$state', 'E-001', '2026-03-20', '2026-Q1', ${reasons?.let { "'$it'" } ?: "null"})",
+                "'$transactionDate', 1, '$state', '$entityRef', '$documentDate', '2026-Q1', ${reasons?.let {
+                    "'$it'"
+                } ?: "null"})",
         )
         return doc
     }
@@ -114,5 +119,25 @@ class DocumentReleaseStoreDbTest {
         val doc = insert(tenant, "INGESTED", null)
         shouldThrow<IllegalStateException> { asTenant(tenant) { store.markReleased(doc) } }
         DocumentSql.documentColumn("state", doc) shouldBe "INGESTED"
+    }
+
+    @Test
+    fun `INV-AC-26478 heldWithReasons returns H1 only for E1 and never a row of another tenant`() {
+        val h1 = insert(tenant, "HELD", "{PER-012}", "E1", "2026-07-15" to "2026-07-15")
+        insert(tenant, "HELD", "{PER-011,PER-012}", "E1")
+        insert(tenant, "HELD", "{ING-017}", "E1")
+        insert(tenant, "HELD", "{PER-012}", "E2")
+        insert(tenant, "INGESTED", null, "E1")
+        insert(tenant, "HELD", "{PER-0121}", "E1")
+        insert(other, "HELD", "{PER-012}", "E1")
+        asTenant(tenant) { store.heldWithReasons("E1", listOf("PER-012")) } shouldBe listOf(h1)
+    }
+
+    @Test
+    fun `INV-AC-26478 lockForRelease returns the document date and the transaction date as stored`() {
+        val doc = insert(tenant, "HELD", "{PER-012}", "E1", "2026-09-01" to "2026-07-15")
+        val read = asTenant(tenant) { store.lockForRelease(doc)!! }
+        read.documentDate shouldBe java.time.LocalDate.parse("2026-09-01")
+        read.transactionDate shouldBe java.time.LocalDate.parse("2026-07-15")
     }
 }

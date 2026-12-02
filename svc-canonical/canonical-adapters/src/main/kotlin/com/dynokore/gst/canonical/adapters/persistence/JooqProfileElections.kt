@@ -1,6 +1,7 @@
 package com.dynokore.gst.canonical.adapters.persistence
 
 import com.dynokore.gst.canonical.adapters.persistence.jooq.tables.references.PROFILE_ELECTION
+import com.dynokore.gst.canonical.application.document.ProfileElectionPresence
 import com.dynokore.gst.canonical.application.document.PurchaseElections
 import com.dynokore.gst.canonical.domain.dating.DateBasis
 import org.jooq.DSLContext
@@ -30,7 +31,8 @@ data class ProfileElectionSet(
  */
 class JooqProfileElections(
     private val dsl: DSLContext,
-) : PurchaseElections {
+) : PurchaseElections,
+    ProfileElectionPresence {
     /** True when any row was inserted or replaced; false when every entry was ignored. */
     fun apply(set: ProfileElectionSet): Boolean {
         var changed = false
@@ -93,7 +95,7 @@ class JooqProfileElections(
             .fetchOne { checkNotNull(it.get(PROFILE_ELECTION.VALUE)) }
 
     /** True exactly when a row of [attribute] for the tenant and entity has an effective date not after [on]. */
-    fun isElected(
+    override fun isElected(
         tenantId: UUID,
         entityRef: String,
         attribute: String,

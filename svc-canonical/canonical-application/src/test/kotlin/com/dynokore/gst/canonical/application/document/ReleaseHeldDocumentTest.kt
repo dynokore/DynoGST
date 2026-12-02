@@ -27,7 +27,16 @@ class ReleaseHeldDocumentTest {
         u: UUID,
         state: String,
         reasons: List<String>,
-    ) = HoldableDocument(u, "E1", Direction.SALE, LocalDate.parse("2026-03-20"), "2026-Q1", state, reasons)
+    ) = HoldableDocument(
+        u,
+        "E1",
+        Direction.SALE,
+        LocalDate.parse("2026-03-20"),
+        LocalDate.parse("2026-03-20"),
+        "2026-Q1",
+        state,
+        reasons,
+    )
 
     private val docs =
         listOf(
@@ -48,6 +57,11 @@ class ReleaseHeldDocumentTest {
                 log += "mark"
                 docs[docUuid] = docs.getValue(docUuid).copy(state = DocumentStates.INGESTED, holdReasons = emptyList())
             }
+
+            override fun heldWithReasons(
+                entityRef: String,
+                reasons: List<String>,
+            ): List<UUID> = emptyList()
         }
 
     private val recorded = mutableListOf<RecordedRelease>()
