@@ -2,6 +2,7 @@ package com.dynokore.gst.reconciliation.adapters
 
 import com.dynokore.gst.reconciliation.adapters.http.AttestAuthority
 import com.dynokore.gst.reconciliation.adapters.http.ExportAuthority
+import com.dynokore.gst.reconciliation.adapters.http.ReconciliationReadAuthority
 import com.dynokore.gst.reconciliation.adapters.http.RunsController
 import com.dynokore.gst.reconciliation.adapters.http.WorkPaperViewAuthority
 import com.dynokore.gst.reconciliation.adapters.persistence.JooqCompletedRuns
@@ -222,6 +223,7 @@ open class RunStoreDbFixture {
             },
             WorkPaperViewAuthority { _, _ -> true },
             DiscardingAuditWriter,
+            ReconciliationReadAuthority { _, _, _ -> true },
         )
 
     /** The request `getWorkPaper` reads its end-user principal from: [USER], with no current entity set. */

@@ -279,6 +279,7 @@ class OperationAuditEntryDbTest : RunStoreDbFixture() {
             unusedAuditedOperations,
             WorkPaperViewAuthority { _, _ -> true },
             writer,
+            ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides a read") },
         )
     }
 

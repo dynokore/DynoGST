@@ -7,6 +7,7 @@ import com.dynokore.gst.reconciliation.adapters.http.AttestationRefusal
 import com.dynokore.gst.reconciliation.adapters.http.AttestationRefusalAdvice
 import com.dynokore.gst.reconciliation.adapters.http.AuthorityReplicaWorkPaperViewAuthority
 import com.dynokore.gst.reconciliation.adapters.http.ExportAuthority
+import com.dynokore.gst.reconciliation.adapters.http.ReconciliationReadAuthority
 import com.dynokore.gst.reconciliation.adapters.http.RunsController
 import com.dynokore.gst.reconciliation.adapters.http.WORK_PAPER_VIEW_PERMISSION
 import com.dynokore.gst.reconciliation.application.run.GetRun
@@ -229,6 +230,7 @@ class WorkPaperViewAuthorityTest {
         current: Boolean = true,
     ) = EndUserPrincipal("U7", tenantId, entities.map(::EntityRef).toSet(), current)
 
+    @Suppress("LongMethod") // one constructor call of the controller under test
     private fun controller(principal: EndUserPrincipal?): RunsController {
         val request =
             Proxy.newProxyInstance(javaClass.classLoader, arrayOf(HttpServletRequest::class.java)) { _, method, args ->
@@ -267,6 +269,7 @@ class WorkPaperViewAuthorityTest {
             neverAudits,
             authority,
             DiscardingAuditWriter,
+            ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides a read") },
         )
     }
 

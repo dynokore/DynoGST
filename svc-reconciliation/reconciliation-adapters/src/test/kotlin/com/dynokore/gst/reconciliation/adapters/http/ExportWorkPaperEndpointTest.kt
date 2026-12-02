@@ -293,6 +293,7 @@ class ExportWorkPaperEndpointTest {
             auditedOperations,
             WorkPaperViewAuthority { _, _ -> error("this fixture never views") },
             DiscardingAuditWriter,
+            ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides a read") },
         )
     }
 

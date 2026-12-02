@@ -275,6 +275,7 @@ class AttestWorkPaperEndpointTest {
             },
             WorkPaperViewAuthority { _, _ -> true },
             DiscardingAuditWriter,
+            ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides a read") },
         )
     }
 

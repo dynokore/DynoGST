@@ -19,6 +19,10 @@ import com.dynokore.gst.reconciliation.domain.boxes.UnmappedLine
 import com.dynokore.gst.reconciliation.domain.run.RunOutcome
 import com.dynokore.platform.reconciliationengine.LineResult
 import com.dynokore.platform.reconciliationengine.ReconciliationResult
+import com.dynokore.platform.serviceruntime.identity.MachineTokenFilter
+import com.dynokore.platform.serviceruntime.replica.MachineEntityCoverage
+import com.dynokore.platform.serviceruntime.replica.MachinePrincipalFixtures
+import com.dynokore.platform.tenancykernel.TenantId
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
@@ -31,6 +35,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import org.springframework.http.ResponseEntity
+import java.lang.reflect.Proxy
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -137,10 +142,30 @@ class GetReconciliationEndpointTest : RunStoreDbFixture() {
         ),
         GetRun(runs),
         ListIntraTenantPairs(PairingRecordsReader { _, _, _, _, _ -> error("this fixture never lists pairs") }),
-        ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides") },
-        DefaultListableBeanFactory().getBeanProvider(HttpServletRequest::class.java),
+        ReconciliationReadAuthority { _, _, _ -> true },
+        requestOfMachine().getBeanProvider(HttpServletRequest::class.java),
         DiscardingAuditWriter,
     )
+
+    /** The request `getReconciliation` reads its verified machine principal from. */
+    private fun requestOfMachine(): DefaultListableBeanFactory {
+        val machine =
+            MachinePrincipalFixtures.machine(
+                "p1",
+                TenantId(UUID.randomUUID()),
+                MachineEntityCoverage.Entity(ENTITY),
+                "reporting",
+            )
+        val request =
+            Proxy.newProxyInstance(javaClass.classLoader, arrayOf(HttpServletRequest::class.java)) { _, method, args ->
+                machine.takeIf {
+                    method.name == "getAttribute" && args?.get(
+                        0,
+                    ) == MachineTokenFilter.PRINCIPAL_ATTRIBUTE
+                }
+            } as HttpServletRequest
+        return DefaultListableBeanFactory().apply { registerSingleton("request", request) }
+    }
 
     private fun read(
         tenant: UUID,

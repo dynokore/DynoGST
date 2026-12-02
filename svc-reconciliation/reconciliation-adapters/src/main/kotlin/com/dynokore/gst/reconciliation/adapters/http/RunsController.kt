@@ -30,7 +30,10 @@ import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipalBindingFilter
+import com.dynokore.platform.serviceruntime.identity.MachineTokenFilter
 import com.dynokore.platform.serviceruntime.logging.CorrelationContext
+import com.dynokore.platform.serviceruntime.replica.Principal
+import com.dynokore.platform.serviceruntime.replica.PrincipalKind
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import jakarta.servlet.http.HttpServletRequest
@@ -71,35 +74,80 @@ open class RunsController(
     auditedOperations: AuditedOperations,
     private val workPaperViewAuthority: WorkPaperViewAuthority,
     private val audit: AuditWriter,
+    private val readAuthority: ReconciliationReadAuthority,
 ) : RunsApi {
     private val delivery =
         ExportDelivery(getRun, transactions, tenants, exportWorkPaper, exportAuthority, auditedOperations)
 
+    /**
+     * `listRuns` (INV-T-28613, INV-AC-28612): a machine principal is 403 with no decision, no end-user principal is
+     * 401; an `entityRef` outside the caller's current entity set is 404 with no decision; then one decision of
+     * [RECONCILIATION_VIEW_PERMISSION] on that entity as a HUMAN principal; only an allow reaches the use case.
+     */
     override fun listRuns(
         entityRef: String,
         periodRef: String,
         limit: Int,
         cursor: String?,
     ): ResponseEntity<RunPage> {
-        val tenant = tenants.current().toString()
-        val page =
-            try {
-                transactions.inTransaction {
-                    val view = listRuns.execute(tenant, entityRef, periodRef, limit, cursor)
-                    RunPage(items = view.items.map(::run), nextCursor = view.nextCursor)
-                }
-            } catch (e: IllegalArgumentException) {
-                return refusal(ClosedErrorCode.CONTRACT_VIOLATION, e.message ?: "invalid request")
-            }
-        return ResponseEntity.ok(page)
+        val caller = viewer()
+        val visible = !caller.entitySetCurrent || caller.covers(EntityRef(entityRef))
+        if (!visible) return refusal(ClosedErrorCode.NOT_FOUND, "No such entity.")
+        requireView(caller, entityRef)
+        return runPage(entityRef, periodRef, limit, cursor)
     }
 
+    private fun runPage(
+        entityRef: String,
+        periodRef: String,
+        limit: Int,
+        cursor: String?,
+    ): ResponseEntity<RunPage> {
+        val tenant = tenants.current().toString()
+        return try {
+            transactions.inTransaction {
+                val view = listRuns.execute(tenant, entityRef, periodRef, limit, cursor)
+                ResponseEntity.ok(RunPage(items = view.items.map(::run), nextCursor = view.nextCursor))
+            }
+        } catch (e: IllegalArgumentException) {
+            refusal(ClosedErrorCode.CONTRACT_VIOLATION, e.message ?: "invalid request")
+        }
+    }
+
+    /** `getRun` (INV-T-28613, INV-AC-28612): the order of [listRuns], with the run's entity read first. */
     override fun getRun(runId: UUID): ResponseEntity<Run> {
+        val caller = viewer()
         val tenant = tenants.current().toString()
         val snapshot =
-            transactions.inTransaction { getRun.execute(tenant, runId.toString()) }
+            transactions
+                .inTransaction { getRun.execute(tenant, runId.toString()) }
+                ?.takeIf { !caller.entitySetCurrent || caller.covers(EntityRef(it.run.entityRef)) }
                 ?: return refusal(ClosedErrorCode.NOT_FOUND, "No such run.")
+        requireView(caller, snapshot.run.entityRef)
         return ResponseEntity.ok(run(snapshot.run))
+    }
+
+    /** The person of a read: a machine principal is 403 with no decision, no end-user principal is 401. */
+    private fun viewer(): EndUserPrincipal {
+        val request = requests.getObject()
+        val machine = request.getAttribute(MachineTokenFilter.PRINCIPAL_ATTRIBUTE)
+        if (machine != null) throw AttestationRefusal(AttestationRefusalCode.ACCESS_DENIED)
+        return caller()
+    }
+
+    /** One decision of [RECONCILIATION_VIEW_PERMISSION] on [entityRef]; a deny throws the 403. */
+    private fun requireView(
+        caller: EndUserPrincipal,
+        entityRef: String,
+    ) {
+        if (!readAuthority.decide(
+                Principal(caller.actor, PrincipalKind.HUMAN),
+                RECONCILIATION_VIEW_PERMISSION,
+                entityRef,
+            )
+        ) {
+            throw AttestationRefusal(AttestationRefusalCode.ACCESS_DENIED)
+        }
     }
 
     /**
@@ -298,3 +346,6 @@ open class RunsController(
             .body(envelope) as ResponseEntity<T>
     }
 }
+
+/** The scoped READ key of `listRuns` and `getRun` in the reconciliation contract (INV-Q-10027). */
+const val RECONCILIATION_VIEW_PERMISSION = "reconciliation.view"

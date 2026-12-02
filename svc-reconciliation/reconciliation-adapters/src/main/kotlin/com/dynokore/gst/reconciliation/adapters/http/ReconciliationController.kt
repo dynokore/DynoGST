@@ -66,15 +66,39 @@ open class ReconciliationController(
     private val requests: ObjectProvider<HttpServletRequest>,
     private val audit: AuditWriter,
 ) : ReconciliationApi {
+    /**
+     * `getReconciliation` (INV-T-28613, INV-AC-28612). The principal is the verified MACHINE principal of
+     * [MachineTokenFilter.PRINCIPAL_ATTRIBUTE]; without it, or of another kind, the answer is 401 with no decision
+     * (a bound end-user principal is never a fallback). Then exactly one decision of
+     * [GET_RECONCILIATION_PERMISSION] on the path entity; a refusal is 403 and the use case is not called.
+     * `periodRef` is no input of the decision.
+     */
     override fun getReconciliation(
         entityRef: String,
         periodRef: String,
     ): ResponseEntity<Reconciliation> {
-        val tenant = tenants.current().toString()
-        val view = transactions.inTransaction { getReconciliation.execute(tenant, entityRef, periodRef) }
-        val correlation = CorrelationContext.currentCorrelationId()?.value ?: "http:${UUID.randomUUID()}"
-        return ReconciliationResponses.answer(view, entityRef, periodRef, retryAfter, correlation)
+        val principal = machinePrincipal()
+        return when {
+            principal == null -> {
+                exportRefusal(ExportRefusal.UNAUTHENTICATED)
+            }
+
+            !readAuthority.decide(principal, GET_RECONCILIATION_PERMISSION, entityRef) -> {
+                exportRefusal(ExportRefusal.ACCESS_DENIED)
+            }
+
+            else -> {
+                val tenant = tenants.current().toString()
+                val view = transactions.inTransaction { getReconciliation.execute(tenant, entityRef, periodRef) }
+                val correlation = CorrelationContext.currentCorrelationId()?.value ?: "http:${UUID.randomUUID()}"
+                ReconciliationResponses.answer(view, entityRef, periodRef, retryAfter, correlation)
+            }
+        }
     }
+
+    private fun machinePrincipal(): Principal? =
+        (requests.getObject().getAttribute(MachineTokenFilter.PRINCIPAL_ATTRIBUTE) as? Principal)
+            ?.takeIf { it.kind == PrincipalKind.MACHINE }
 
     /**
      * `listIntraTenantPairs` (INV-T-28557, INV-REQ-740, INV-AC-28556). The principal is the verified MACHINE principal
@@ -88,9 +112,7 @@ open class ReconciliationController(
         limit: Int,
         cursor: String?,
     ): ResponseEntity<IntraTenantPairPage> {
-        val principal =
-            (requests.getObject().getAttribute(MachineTokenFilter.PRINCIPAL_ATTRIBUTE) as? Principal)
-                ?.takeIf { it.kind == PrincipalKind.MACHINE }
+        val principal = machinePrincipal()
         return when {
             principal == null -> {
                 exportRefusal(ExportRefusal.UNAUTHENTICATED)
@@ -263,3 +285,6 @@ open class ReconciliationController(
 
 /** The `x-operation.permission` of `listIntraTenantPairs` in the reconciliation contract (INV-Q-10027). */
 const val LIST_INTRA_TENANT_PAIRS_PERMISSION = "machine.reconciliation.read"
+
+/** The `x-operation.permission` of `getReconciliation` in the reconciliation contract (INV-Q-10027). */
+const val GET_RECONCILIATION_PERMISSION = "machine.reconciliation.read"
