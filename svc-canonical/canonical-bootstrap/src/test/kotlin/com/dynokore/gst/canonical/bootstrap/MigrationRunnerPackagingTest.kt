@@ -7,10 +7,7 @@ import java.io.ByteArrayInputStream
 import java.util.jar.JarInputStream
 import java.util.zip.ZipFile
 
-/**
- * Packaging proof for the migration Job launch path (INV-T-31131): the boot jar holds the runner and
- * Flyway's Spring Boot module.
- */
+/** Packaging proof for the migration Job launch path (INV-T-31131): the boot jar holds the runner and Flyway's Boot module. */
 class MigrationRunnerPackagingTest {
     private val launcher = "org/springframework/boot/loader/launch/PropertiesLauncher.class"
     private val runnerClasses =
