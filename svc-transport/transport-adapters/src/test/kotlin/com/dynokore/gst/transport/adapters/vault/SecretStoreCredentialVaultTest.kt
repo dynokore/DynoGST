@@ -24,7 +24,7 @@ class SecretStoreCredentialVaultTest {
         ref: String,
         content: String,
     ) {
-        val file = dir.resolve(ref)
+        val file = dir.resolve("ap").resolve(ref)
         Files.createDirectories(file.parent)
         Files.writeString(file, content)
     }
@@ -33,36 +33,36 @@ class SecretStoreCredentialVaultTest {
     fun `holds answers a boolean and never the value`(
         @TempDir dir: Path,
     ) {
-        put(dir, "vault/c2", value)
+        put(dir, "c2", value)
         val vault = vault(dir)
-        vault.holds(CredentialRef("vault/c2")) shouldBe true
-        vault.holds(CredentialRef("vault/c3")) shouldBe false
-        vault.holds(CredentialRef("vault/c2 ")) shouldBe false
-        vault.holds(CredentialRef("Vault/c2")) shouldBe false
+        vault.holds(CredentialRef("c2")) shouldBe true
+        vault.holds(CredentialRef("c3")) shouldBe false
+        vault.holds(CredentialRef("c2 ")) shouldBe false
+        vault.holds(CredentialRef("C2")) shouldBe false
     }
 
     @Test
     fun `read gives the value by reference at call time, nothing is kept between calls`(
         @TempDir dir: Path,
     ) {
-        put(dir, "vault/c2", value)
+        put(dir, "c2", value)
         val vault = vault(dir)
-        String(checkNotNull(vault.read(CredentialRef("vault/c2"))).reveal()) shouldBe value
+        String(checkNotNull(vault.read(CredentialRef("c2"))).reveal()) shouldBe value
         // the vault changes behind the adapter: the next call sees it, so nothing was cached
-        put(dir, "vault/c2", "rotated-value")
-        String(checkNotNull(vault.read(CredentialRef("vault/c2"))).reveal()) shouldBe "rotated-value"
-        Files.delete(dir.resolve("vault/c2"))
-        vault.read(CredentialRef("vault/c2")) shouldBe null
-        vault.holds(CredentialRef("vault/c2")) shouldBe false
+        put(dir, "c2", "rotated-value")
+        String(checkNotNull(vault.read(CredentialRef("c2"))).reveal()) shouldBe "rotated-value"
+        Files.delete(dir.resolve("ap/c2"))
+        vault.read(CredentialRef("c2")) shouldBe null
+        vault.holds(CredentialRef("c2")) shouldBe false
     }
 
     @Test
     fun `no secret value is returned by holds, printed by a secret or kept in a field of the adapter`(
         @TempDir dir: Path,
     ) {
-        put(dir, "vault/c2", value)
+        put(dir, "c2", value)
         val vault = vault(dir)
-        val secret = checkNotNull(vault.read(CredentialRef("vault/c2")))
+        val secret = checkNotNull(vault.read(CredentialRef("c2")))
         secret.toString() shouldNotContain value
         "$secret" shouldNotContain value
         // the adapter holds only the store: no String, CharArray or Secret field that could keep a value
@@ -73,10 +73,10 @@ class SecretStoreCredentialVaultTest {
     fun `a reference that escapes the mount or is missing is held by nothing and its message holds no value`(
         @TempDir dir: Path,
     ) {
-        put(dir, "vault/c2", value)
+        put(dir, "c2", value)
         val vault = vault(dir)
-        vault.holds(CredentialRef("../vault/c2")) shouldBe false
-        vault.read(CredentialRef("vault/../../etc/passwd")) shouldBe null
-        vault.read(CredentialRef("vault")) shouldBe null
+        vault.holds(CredentialRef("../c2")) shouldBe false
+        vault.read(CredentialRef("../../etc/passwd")) shouldBe null
+        vault.read(CredentialRef("ap")) shouldBe null
     }
 }

@@ -22,7 +22,7 @@ import java.time.Clock
  */
 @Configuration(proxyBeanMethods = false)
 class CredentialConfiguration {
-    /** The initial reference of a configured adapter is `ap/<adapterId>`, as its connection record carried before. */
+    /** The initial reference of a configured adapter is its adapter identifier; the vault reads `ap/<adapterId>`. */
     @Bean
     fun credentialStates(
         dsl: DSLContext,
@@ -33,7 +33,7 @@ class CredentialConfiguration {
     ): JooqAdapterCredentialStates {
         val configured = properties.adapters.map { it.id }.toSet()
         return JooqAdapterCredentialStates(dsl, runner, tenants, clock) { adapter ->
-            CredentialRef("ap/${adapter.value}").takeIf { adapter.value in configured }
+            CredentialRef(adapter.value).takeIf { adapter.value in configured }
         }
     }
 

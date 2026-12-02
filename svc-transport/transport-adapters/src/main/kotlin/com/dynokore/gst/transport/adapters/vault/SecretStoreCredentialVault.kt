@@ -12,8 +12,10 @@ import com.dynokore.platform.serviceruntime.binding.SecretStore
  * vault SDK). Every call reads by reference at call time and keeps nothing: [holds] reads and drops the value and
  * answers a boolean, [read] hands the value to the caller in a redacting [Secret]. No value is stored, logged or put
  * in a message.
- * The credential reference is the `SecretRef` of the secret. A reference that is not a valid `SecretRef` (blank or
- * traversing) is held by nothing.
+ * The credential reference is a name (INV-REQ-834 behaviour 4): the whole text matches [NAME], with no trimming and no
+ * case change, and the secret is the file `ap/<name>` of the mount. Any other text (a path, a dot start, a trailing
+ * space or line feed) is held by nothing and the store is not called (OWASP ASVS path handling; NIST SP 800-53 SI-10).
+ * This is the only place that builds a `SecretRef` from an AP credential reference for reading.
  */
 class SecretStoreCredentialVault(
     private val secrets: SecretStore,
@@ -23,11 +25,20 @@ class SecretStoreCredentialVault(
     override fun read(ref: CredentialRef): Secret? = lookup(ref)?.let { Secret(it.reveal().toCharArray()) }
 
     private fun lookup(ref: CredentialRef) =
-        try {
-            secrets.read(SecretRef(ref.value))
-        } catch (_: SecretNotFound) {
+        if (!NAME.matches(ref.value)) {
             null
-        } catch (_: IllegalArgumentException) {
-            null
+        } else {
+            try {
+                secrets.read(SecretRef("$DIRECTORY/${ref.value}"))
+            } catch (_: SecretNotFound) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         }
 }
+
+private const val DIRECTORY = "ap"
+
+// matches() needs the whole text, so a final line feed fails it
+private val NAME = Regex("^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$")

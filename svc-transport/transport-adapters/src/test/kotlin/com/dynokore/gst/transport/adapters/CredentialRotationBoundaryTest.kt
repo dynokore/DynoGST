@@ -100,7 +100,7 @@ class CredentialRotationBoundaryTest {
                     }
             }
         val states =
-            JooqAdapterCredentialStates(dsl, runner, repositoryTenants, clock) { CredentialRef("ap/${it.value}") }
+            JooqAdapterCredentialStates(dsl, runner, repositoryTenants, clock) { CredentialRef(it.value) }
         val log = JooqCredentialRotationLog(dsl, runner, repositoryTenants)
 
         fun connect(adapter: String) =
@@ -150,7 +150,7 @@ class CredentialRotationBoundaryTest {
         new: String,
         user: String,
     ) {
-        val result = outcome(adapter, new, "ap/$adapter")
+        val result = outcome(adapter, new, adapter)
         s.runner.inTransaction {
             s.states.save(
                 result.adapter,
@@ -169,16 +169,16 @@ class CredentialRotationBoundaryTest {
         val b = UUID.randomUUID().let { Session(it, it, clock) }
         a.connect(adapter)
         b.connect(adapter)
-        rotate(a, adapter, "vault/a-1", "user-a")
+        rotate(a, adapter, "a-1", "user-a")
         val before = a.snapshot(adapter)
         before.first.size shouldBe 1
         before.second.size shouldBe 1
 
-        rotate(b, adapter, "vault/b-1", "user-b")
+        rotate(b, adapter, "b-1", "user-b")
         a.snapshot(adapter) shouldBe before
-        b.snapshot(adapter).first.single() shouldContain "vault/b-1"
-        a.states.currentRef(AdapterId(adapter)).value shouldBe "vault/a-1"
-        b.states.currentRef(AdapterId(adapter)).value shouldBe "vault/b-1"
+        b.snapshot(adapter).first.single() shouldContain "b-1"
+        a.states.currentRef(AdapterId(adapter)).value shouldBe "a-1"
+        b.states.currentRef(AdapterId(adapter)).value shouldBe "b-1"
     }
 
     @Test
@@ -186,19 +186,19 @@ class CredentialRotationBoundaryTest {
         val adapter = adapterId()
         val a = UUID.randomUUID().let { Session(it, it, clock) }
         a.connect(adapter)
-        rotate(a, adapter, "vault/a-1", "user-a")
-        a.states.currentRef(AdapterId(adapter)).value shouldBe "vault/a-1"
+        rotate(a, adapter, "a-1", "user-a")
+        a.states.currentRef(AdapterId(adapter)).value shouldBe "a-1"
 
         // the database session is bound to A while the repository tenant is B: only the predicate on tenant_id can
         // tell the rows apart, because forced row level security shows this session the rows of A
         val b = Session(a.bound, UUID.randomUUID(), clock)
-        b.states.currentRef(AdapterId(adapter)).value shouldBe "ap/$adapter"
-        b.states.load(AdapterId(adapter)) shouldBe AdapterCredentialState(CredentialRef("ap/$adapter"))
-        b.log.find(AdapterId(adapter), CredentialRef("vault/a-1")) shouldBe null
-        b.log.rotatedAt(AdapterId(adapter), CredentialRef("vault/a-1")) shouldBe null
+        b.states.currentRef(AdapterId(adapter)).value shouldBe adapter
+        b.states.load(AdapterId(adapter)) shouldBe AdapterCredentialState(CredentialRef(adapter))
+        b.log.find(AdapterId(adapter), CredentialRef("a-1")) shouldBe null
+        b.log.rotatedAt(AdapterId(adapter), CredentialRef("a-1")) shouldBe null
         // the same session, repository tenant A, does read it
-        Session(a.bound, a.bound, clock).log.find(AdapterId(adapter), CredentialRef("vault/a-1")) shouldBe
-            outcome(adapter, "vault/a-1", "ap/$adapter").copy(overlapEnd = clock.instant().plusSeconds(3600))
+        Session(a.bound, a.bound, clock).log.find(AdapterId(adapter), CredentialRef("a-1")) shouldBe
+            outcome(adapter, "a-1", adapter).copy(overlapEnd = clock.instant().plusSeconds(3600))
     }
 
     @Test
@@ -206,10 +206,10 @@ class CredentialRotationBoundaryTest {
         val adapter = adapterId()
         val a = UUID.randomUUID().let { Session(it, it, clock) }
         a.connect(adapter)
-        rotate(a, adapter, "vault/a-1", "user-a")
+        rotate(a, adapter, "a-1", "user-a")
         val before = a.snapshot(adapter)
         val b = Session(a.bound, UUID.randomUUID(), clock)
-        shouldThrow<Exception> { rotate(b, adapter, "vault/b-1", "user-b") }
+        shouldThrow<Exception> { rotate(b, adapter, "b-1", "user-b") }
         a.snapshot(adapter) shouldBe before
     }
 
@@ -240,8 +240,8 @@ class CredentialRotationBoundaryTest {
         val tenant = UUID.randomUUID()
         val s = Session(tenant, tenant, clock)
         s.connect(adapter)
-        if (preRotated) rotate(s, adapter, "vault/c2", "user-x")
-        val vault = CountingVault(setOf("vault/c2", "vault/c3"))
+        if (preRotated) rotate(s, adapter, "c2", "user-x")
+        val vault = CountingVault(setOf("c2", "c3"))
         val before = s.snapshot(adapter)
         val result =
             RotateCredential(s.states, vault, s.log, clock)
@@ -265,7 +265,7 @@ class CredentialRotationBoundaryTest {
 
     @Test
     fun `UNKNOWN_REFERENCE answers 422 SUB-026, not 400, 404, SRT-001 or SRT-005, and changes nothing`() {
-        val (answer, _, reads) = refusal(Duration.ofHours(1), "vault/absent")
+        val (answer, _, reads) = refusal(Duration.ofHours(1), "absent")
         answer.shouldBe(422, "SUB-026")
         answer.body shouldNotContain "SRT-001"
         answer.body shouldNotContain "SRT-005"
@@ -275,7 +275,7 @@ class CredentialRotationBoundaryTest {
     @Test
     fun `SAME_AS_CURRENT answers 422 SUB-027, not 409 or SRT-008, and changes nothing`() {
         // the initial reference of a connection with no row is its current one
-        val (answer, _, reads) = refusal(Duration.ofHours(1), "ap/{adapter}")
+        val (answer, _, reads) = refusal(Duration.ofHours(1), "{adapter}")
         answer.shouldBe(422, "SUB-027")
         answer.body shouldNotContain "SRT-008"
         reads shouldBe 0
@@ -283,7 +283,7 @@ class CredentialRotationBoundaryTest {
 
     @Test
     fun `ROTATION_IN_PROGRESS answers 409 SUB-028, not SRT-008, SRT-007 or 422, and changes nothing`() {
-        val (answer, _, reads) = refusal(Duration.ofHours(1), "vault/c3", preRotated = true)
+        val (answer, _, reads) = refusal(Duration.ofHours(1), "c3", preRotated = true)
         answer.shouldBe(409, "SUB-028")
         answer.body shouldNotContain "SRT-008"
         answer.body shouldNotContain "SRT-007"
@@ -292,12 +292,12 @@ class CredentialRotationBoundaryTest {
 
     @Test
     fun `NO_WINDOW answers 500 SRT-010 with no detail text, not 400, and changes nothing`() {
-        val (answer, _, reads) = refusal(null, "vault/c2")
+        val (answer, _, reads) = refusal(null, "c2")
         answer.shouldBe(500, "SRT-010")
         answer.body shouldNotContain "\"detail\""
         reads shouldBe 0
-        refusal(Duration.ZERO, "vault/c2").first.shouldBe(500, "SRT-010")
-        refusal(Duration.ofSeconds(-1), "vault/c2").first.shouldBe(500, "SRT-010")
+        refusal(Duration.ZERO, "c2").first.shouldBe(500, "SRT-010")
+        refusal(Duration.ofSeconds(-1), "c2").first.shouldBe(500, "SRT-010")
     }
 
     @Test

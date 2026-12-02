@@ -114,9 +114,9 @@ class CredentialRotationHttpTest {
             return header
         }
 
-        /** The vault holds [ref] (a reference that is a path under the mount root) with [SECRET_VALUE]. */
+        /** The vault holds the credential named [ref] (the file `ap/<ref>` of the mount) with [SECRET_VALUE]. */
         fun hold(ref: String) {
-            val file = vault.resolve(ref)
+            val file = vault.resolve("ap").resolve(ref)
             Files.createDirectories(file.parent)
             Files.writeString(file, SECRET_VALUE)
         }
@@ -221,7 +221,7 @@ class CredentialRotationHttpTest {
                     .selectFrom(AP_CREDENTIAL_STATE)
                     .where(AP_CREDENTIAL_STATE.ADAPTER_ID.eq(adapter))
                     .fetchOne()
-            row?.let { checkNotNull(it.currentRef) to it.previousRef } ?: ("ap/$adapter" to null)
+            row?.let { checkNotNull(it.currentRef) to it.previousRef } ?: ("$adapter" to null)
         }
 
     private fun Running.rotations(
@@ -241,34 +241,34 @@ class CredentialRotationHttpTest {
         val tenant = r.tenantWithConnections()
         val primary = r.harness.primary.value
         val permitted = r.user(tenant, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)
-        r.hold("vault/cred-c2")
-        r.state(tenant, primary) shouldBe ("ap/$primary" to null)
+        r.hold("cred-c2")
+        r.state(tenant, primary) shouldBe ("$primary" to null)
 
         val key = UUID.randomUUID().toString()
-        val first = r.rotate(primary, "vault/cred-c2", permitted, key)
+        val first = r.rotate(primary, "cred-c2", permitted, key)
         first.status shouldBe 200
         first.field("adapterRef").asString() shouldBe primary
-        first.field("credentialId").asString() shouldBe "vault/cred-c2"
+        first.field("credentialId").asString() shouldBe "cred-c2"
         first.field("overlapActive").asBoolean() shouldBe true
         first.field("rotatedAt").isNull shouldBe false
-        r.state(tenant, primary) shouldBe ("vault/cred-c2" to "ap/$primary")
+        r.state(tenant, primary) shouldBe ("cred-c2" to "$primary")
         r.rotations(tenant, primary) shouldBe 1
 
-        val again = r.rotate(primary, "vault/cred-c2", permitted, key)
+        val again = r.rotate(primary, "cred-c2", permitted, key)
         again.status shouldBe 200
         again.body shouldBe first.body
         // the same reference under another key returns the original outcome and starts no second window
-        val other = r.rotate(primary, "vault/cred-c2", permitted)
+        val other = r.rotate(primary, "cred-c2", permitted)
         other.status shouldBe 200
         other.field("rotatedAt").asString() shouldBe first.field("rotatedAt").asString()
-        r.state(tenant, primary) shouldBe ("vault/cred-c2" to "ap/$primary")
+        r.state(tenant, primary) shouldBe ("cred-c2" to "$primary")
         r.rotations(tenant, primary) shouldBe 1
 
         // denied: nothing changes
-        r.hold("vault/cred-c3")
-        r.rotate(primary, "vault/cred-c3", r.user(tenant)).status shouldBe 403
-        r.rotate(primary, "vault/cred-c3", null).status shouldBe 401
-        r.state(tenant, primary) shouldBe ("vault/cred-c2" to "ap/$primary")
+        r.hold("cred-c3")
+        r.rotate(primary, "cred-c3", r.user(tenant)).status shouldBe 403
+        r.rotate(primary, "cred-c3", null).status shouldBe 401
+        r.state(tenant, primary) shouldBe ("cred-c2" to "$primary")
         r.rotations(tenant, primary) shouldBe 1
         // no secret value in the answer or in any column of the two tables
         first.body shouldNotContain SECRET_VALUE
@@ -287,7 +287,7 @@ class CredentialRotationHttpTest {
     ) = run(dir, "transport.ap.rotation-overlap=24h") { r ->
         val tenant = r.tenantWithConnections()
         val primary = r.harness.primary.value
-        r.hold("vault/cred-c2")
+        r.hold("cred-c2")
         val lookAlikes =
             listOf(
                 RouteCaller.ADAPTER_CONFIGURE_PERMISSION,
@@ -299,8 +299,8 @@ class CredentialRotationHttpTest {
                 "ap-credential.*",
                 "ap-credential",
             )
-        for (key in lookAlikes) r.rotate(primary, "vault/cred-c2", r.user(tenant, key)).status shouldBe 403
-        r.state(tenant, primary) shouldBe ("ap/$primary" to null)
+        for (key in lookAlikes) r.rotate(primary, "cred-c2", r.user(tenant, key)).status shouldBe 403
+        r.state(tenant, primary) shouldBe ("$primary" to null)
         r.rotations(tenant, primary) shouldBe 0
         // and the key opens no other operation
         val manageOnly = r.user(tenant, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)
@@ -313,12 +313,12 @@ class CredentialRotationHttpTest {
     ) = run(dir) { r ->
         val tenant = r.tenantWithConnections()
         val primary = r.harness.primary.value
-        r.hold("vault/cred-c2")
-        val answer = r.rotate(primary, "vault/cred-c2", r.user(tenant, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION))
+        r.hold("cred-c2")
+        val answer = r.rotate(primary, "cred-c2", r.user(tenant, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION))
         answer.status shouldBe 500
         answer.body shouldContain "/SRT-010\""
         answer.body shouldNotContain "detail"
-        r.state(tenant, primary) shouldBe ("ap/$primary" to null)
+        r.state(tenant, primary) shouldBe ("$primary" to null)
         r.rotations(tenant, primary) shouldBe 0
     }
 
@@ -329,18 +329,18 @@ class CredentialRotationHttpTest {
         val tenant = r.tenantWithConnections()
         val primary = r.harness.primary.value
         val user = r.user(tenant, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)
-        r.expectRefusal(r.rotate(primary, "vault/absent", user), 422, "SUB-026")
-        r.expectRefusal(r.rotate(primary, "ap/$primary", user), 422, "SUB-027")
+        r.expectRefusal(r.rotate(primary, "absent", user), 422, "SUB-026")
+        r.expectRefusal(r.rotate(primary, "$primary", user), 422, "SUB-027")
         r.rotate(primary, " ", user).status shouldBe 400
-        r.rotate("nope", "vault/absent", user).status shouldBe 404
-        r.state(tenant, primary) shouldBe ("ap/$primary" to null)
+        r.rotate("nope", "absent", user).status shouldBe 404
+        r.state(tenant, primary) shouldBe ("$primary" to null)
         r.rotations(tenant, primary) shouldBe 0
         // a window that is still open refuses a second rotation
-        r.hold("vault/cred-c2")
-        r.hold("vault/cred-c3")
-        r.rotate(primary, "vault/cred-c2", user).status shouldBe 200
-        r.expectRefusal(r.rotate(primary, "vault/cred-c3", user), 409, "SUB-028")
-        r.state(tenant, primary) shouldBe ("vault/cred-c2" to "ap/$primary")
+        r.hold("cred-c2")
+        r.hold("cred-c3")
+        r.rotate(primary, "cred-c2", user).status shouldBe 200
+        r.expectRefusal(r.rotate(primary, "cred-c3", user), 409, "SUB-028")
+        r.state(tenant, primary) shouldBe ("cred-c2" to "$primary")
     }
 
     @Test
@@ -348,11 +348,11 @@ class CredentialRotationHttpTest {
         @TempDir dir: Path,
     ) = run(dir, "transport.ap.rotation-overlap=24h") { r ->
         val primary = r.harness.primary.value
-        r.hold("vault/cred-c2")
+        r.hold("cred-c2")
         val tenant = UUID.randomUUID()
         val stranger = r.user(tenant, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)
-        r.rotate(primary, "vault/cred-c2", stranger).status shouldBe 404
-        r.state(tenant, primary) shouldBe ("ap/$primary" to null)
+        r.rotate(primary, "cred-c2", stranger).status shouldBe 404
+        r.state(tenant, primary) shouldBe ("$primary" to null)
         r.rotations(tenant, primary) shouldBe 0
     }
 
@@ -363,10 +363,10 @@ class CredentialRotationHttpTest {
         val a = r.tenantWithConnections()
         val b = r.tenantWithConnections()
         val primary = r.harness.primary.value
-        r.hold("vault/cred-c2")
-        r.rotate(primary, "vault/cred-c2", r.user(a, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)).status shouldBe 200
-        r.state(a, primary) shouldBe ("vault/cred-c2" to "ap/$primary")
-        r.state(b, primary) shouldBe ("ap/$primary" to null)
+        r.hold("cred-c2")
+        r.rotate(primary, "cred-c2", r.user(a, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)).status shouldBe 200
+        r.state(a, primary) shouldBe ("cred-c2" to "$primary")
+        r.state(b, primary) shouldBe ("$primary" to null)
         r.rotations(b, primary) shouldBe 0
     }
 
@@ -383,25 +383,25 @@ class CredentialRotationHttpTest {
         val (primary, secondary) = r.harness.primary.value to r.harness.secondary.value
         val configure = r.user(tenant, RouteCaller.ADAPTER_CONFIGURE_PERMISSION)
         val manage = r.user(tenant, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)
-        r.hold("vault/cred-c2")
+        r.hold("cred-c2")
 
         // before any rotation the record carries the initial reference of the adapter
         r.post("$ADAPTERS/$primary/connection-tests", null, configure).status shouldBe 200
         ReportedCredentials.records.last() shouldBe (primary to r.state(tenant, primary).first)
-        ReportedCredentials.records.last().second shouldBe "ap/$primary"
+        ReportedCredentials.records.last().second shouldBe "$primary"
 
         // after a rotation of the other adapter it carries that adapter's new reference (the breaker of each adapter is
         // its own, so its first failed test is a state change that publishes)
-        r.rotate(secondary, "vault/cred-c2", manage).status shouldBe 200
+        r.rotate(secondary, "cred-c2", manage).status shouldBe 200
         r.post("$ADAPTERS/$secondary/connection-tests", null, configure).status shouldBe 200
         val reported = ReportedCredentials.records.last()
         reported.first shouldBe secondary
         // equality with the current reference of the row; the previous reference and another adapter's are look-alikes
         reported.second shouldBe r.state(tenant, secondary).first
-        reported.second shouldBe "vault/cred-c2"
-        (reported.second == "ap/$secondary") shouldBe false
+        reported.second shouldBe "cred-c2"
+        (reported.second == "$secondary") shouldBe false
         (reported.second == r.state(tenant, primary).first) shouldBe false
-        r.state(tenant, primary).first shouldBe "ap/$primary"
+        r.state(tenant, primary).first shouldBe "$primary"
     }
 
     private companion object {

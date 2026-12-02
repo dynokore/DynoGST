@@ -147,7 +147,7 @@ class SyncEdgeCallerTest {
             CONNECTION_TEST to CallerChecks.Reach(FORBIDDEN, ""),
             // built (INV-T-18676): the end user of this test holds no `ap-credential.manage` grant, so the handler
             // answers 403 and records nothing
-            ROTATE to CallerChecks.Reach(FORBIDDEN, """{"credentialId":"vault/c2"}"""),
+            ROTATE to CallerChecks.Reach(FORBIDDEN, """{"credentialId":"c2"}"""),
             // built (INV-T-4982): a named caller reaches the handler once; the end user of this test holds no
             // `vp-49.set` grant, so the handler itself answers 403 and records nothing
             ROUTE to CallerChecks.Reach(FORBIDDEN, """{"acknowledgementRoute":"POLLING"}"""),
