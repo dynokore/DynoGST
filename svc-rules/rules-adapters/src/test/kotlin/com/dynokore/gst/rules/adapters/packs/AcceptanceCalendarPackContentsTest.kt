@@ -68,8 +68,10 @@ class AcceptanceCalendarPackContentsTest {
         refused("$valid {}", "$")
         refused("[]", "$")
         refused("", "$")
-        refused("{\"calendars\":[],\"calendars\":[]}", "$")
-        refused("{\"calendars\":[{\"family\":\"PINT_SG\",\"family\":\"PINT_SG\"}]}", "$")
+        // each repeats a member whose last value alone would be valid, so only the duplicate itself is refused
+        refused("{\"calendars\":[${calendar()}],\"calendars\":[${calendar()}]}", "calendars")
+        refused(doc(calendar(extra = "\"family\":\"PINT_SG\"")), "family")
+        refused(doc(calendar(entries = "[${entry(extra = "\"version\":\"R1\"")}]")), "version")
     }
 
     @Test
