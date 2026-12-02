@@ -186,6 +186,7 @@ class PeriodGenerationTest {
 
     @Test
     fun `the production profile binds the calendar pack port and refuses the initial frequency with no pack`() {
+        clearPackReplicas() // pack rows are platform rows shared by every tenant (INV-T-30675)
         BoundaryFixture
             .runner()
             .withPropertyValues("spring.profiles.active=prod")
