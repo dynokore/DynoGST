@@ -2,8 +2,8 @@ package com.dynokore.gst.tenancy.bootstrap
 
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackDecoder
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackStagedHandler
+import com.dynokore.gst.tenancy.adapters.calendar.PerTenantPackRecompute
 import com.dynokore.gst.tenancy.application.period.CalendarPackReplica
-import com.dynokore.gst.tenancy.application.period.PackActivationRecompute
 import com.dynokore.gst.tenancy.syncedge.EntityFactsIdentity
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
@@ -42,7 +42,7 @@ class PackDeltaHttpTest {
                 context.getBean(CalendarPackReplica::class.java),
                 ObjectMapper(),
                 context.getBean(CalendarPackDecoder::class.java),
-                effects = context.getBean(PackActivationRecompute::class.java),
+                effects = context.getBean(PerTenantPackRecompute::class.java),
             )
         (env.tenants as PlatformTenantBinding).bindPlatform("svc:tenancy-svc/test") {
             env.inTx { handler.handle(platformEnvelope(CalendarPackStagedHandler.STAGED, staged)) }
@@ -69,6 +69,7 @@ class PackDeltaHttpTest {
                 env.withEntity { tenant, entity ->
                     PeriodEnv(env).actAs(entity, "tax.approver")
                     clearPackReplicas()
+                    clearPeriodRecords()
                     stage(env)
                     EntityFactsIdentity.principal =
                         EndUserPrincipal("user-a", tenant, setOf(EntityRef(entity.entityRef)))

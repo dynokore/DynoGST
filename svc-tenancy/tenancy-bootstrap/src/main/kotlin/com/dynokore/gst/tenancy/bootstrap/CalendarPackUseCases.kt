@@ -4,11 +4,11 @@ import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackActivatedHandler
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackDecoder
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackStagedHandler
 import com.dynokore.gst.tenancy.adapters.calendar.ConsumedCalendarEvents
+import com.dynokore.gst.tenancy.adapters.calendar.PerTenantPackRecompute
 import com.dynokore.gst.tenancy.adapters.election.ConsumedElectionEvents
 import com.dynokore.gst.tenancy.adapters.persistence.JooqCalendarPackReplica
 import com.dynokore.gst.tenancy.adapters.persistence.JooqCalendarPackSource
 import com.dynokore.gst.tenancy.application.period.CalendarPackReplica
-import com.dynokore.gst.tenancy.application.period.PackActivationRecompute
 import com.dynokore.platform.outboxandqueue.InboxConsumer
 import org.jooq.DSLContext
 import org.springframework.context.annotation.Bean
@@ -43,7 +43,7 @@ class CalendarPackUseCases {
         mapper: ObjectMapper,
         decoder: CalendarPackDecoder,
         deps: ConsumerDependencies,
-        effects: PackActivationRecompute,
+        effects: PerTenantPackRecompute,
     ): InboxConsumer =
         deps.consumer(
             ConsumedCalendarEvents.STAGED_CONSUMER,
@@ -56,7 +56,7 @@ class CalendarPackUseCases {
         replica: CalendarPackReplica,
         mapper: ObjectMapper,
         deps: ConsumerDependencies,
-        effects: PackActivationRecompute,
+        effects: PerTenantPackRecompute,
     ): InboxConsumer =
         deps.consumer(
             ConsumedCalendarEvents.ACTIVATED_CONSUMER,

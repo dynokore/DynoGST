@@ -321,6 +321,17 @@ internal class ElectionEnv(
 }
 
 /**
+ * The pack rows are platform rows, so a pack event now recomputes the periods of every tenant: the period records
+ * other tests left in the shared database would move too. A test that counts the events of its own entity starts
+ * from no period record (INV-T-30675).
+ */
+internal fun clearPeriodRecords() {
+    BoundaryFixture.asSuperuser { c ->
+        c.createStatement().use { s -> s.execute("truncate tenancy.period_record cascade") }
+    }
+}
+
+/**
  * The pack replica rows are platform rows shared by every tenant (INV-T-30675), so a test starts from empty tables:
  * the superuser clears them (the runtime login can no longer write them).
  */

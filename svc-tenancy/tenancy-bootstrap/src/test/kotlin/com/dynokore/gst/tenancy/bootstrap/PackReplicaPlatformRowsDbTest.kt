@@ -4,6 +4,7 @@ import com.dynokore.gst.tenancy.adapters.election.ConsumedElectionEvents
 import com.dynokore.gst.tenancy.adapters.persistence.JooqCalendarPackSource
 import com.dynokore.gst.tenancy.application.election.ScopePackStore
 import com.dynokore.gst.tenancy.application.period.StagedCalendarPacks
+import com.dynokore.gst.tenancy.contract.model.EntityResponse
 import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.CorrelationId
 import com.dynokore.platform.outboxandqueue.EntityRef
@@ -429,6 +430,148 @@ class PackReplicaPlatformRowsDbTest {
                     "tenancy.calendar_pack_activation",
                 ),
             )
+    }
+
+    // ---- the fan-out of the pack-activation consumers (INV-T-30675 item 4) --------------------------------------
+
+    private val pinnedContents =
+        calendarContents.replace("\"safetyMargin\"", "\"pinnedRule\":\"NEXT_WORKING_DAY\",\"safetyMargin\"")
+
+    private fun stagedCalendar(
+        version: String,
+        contents: String,
+    ) = "{\"packIdentifier\":\"$CALENDAR_ID\",\"packType\":\"calendar\",\"version\":\"$version\"," +
+        "\"effectiveFrom\":\"2026-01-01\",\"minEngineVersion\":\"1.0.0\"," +
+        "\"artefact\":{\"manifest\":{},\"checksums\":{},\"signature\":\"s\",\"contents\":$contents}}"
+
+    private fun activatedCalendar(
+        version: String,
+        from: String,
+    ) = "{\"packIdentifier\":\"$CALENDAR_ID\",\"version\":\"$version\",\"effectiveFrom\":\"$from\"}"
+
+    private fun Scenario.publish(
+        type: String,
+        topic: String,
+        data: String,
+    ) = log.add(topic, json.write(platformEnvelope(type, CALENDAR_ID, data)))
+
+    private fun Scenario.publishStaged(data: String) =
+        publish(ConsumedElectionEvents.RULE_PACK_STAGED, ConsumedElectionEvents.RULE_PACK_STAGED_TOPIC, data)
+
+    private fun Scenario.publishActivation(data: String) =
+        publish(ConsumedElectionEvents.RULE_PACK_ACTIVATED, ConsumedElectionEvents.RULE_PACK_ACTIVATED_TOPIC, data)
+
+    private fun Scenario.pollCalendarConsumers() =
+        listOf("calendarPackStagedConsumer", "calendarPackActivatedConsumer").forEach {
+            env.context.getBean(it, InboxConsumer::class.java).pollOnce()
+        }
+
+    /** The due date of the Q3 period of the entity, read by the superuser (no binding involved). */
+    private fun q3Due(entity: EntityResponse): String =
+        BoundaryFixture.asSuperuser { c ->
+            c
+                .prepareStatement(
+                    "select p.due_date::text from tenancy.period_record p join tenancy.entity e " +
+                        "on e.tenant_id = p.tenant_id and e.id = p.entity_id " +
+                        "where e.ref = ? and p.period_start = date '2026-07-01' and p.record_state = 'IN_FORCE'",
+                ).use { st ->
+                    st.setString(1, entity.entityRef)
+                    st.executeQuery().use { rs ->
+                        check(rs.next()) { "no Q3 period for ${entity.entityRef}" }
+                        rs.getString(1)
+                    }
+                }
+        }
+
+    /** Two customer tenants with one quarterly entity each, packs 2026.1 in force, 2026.2 (pins the rule) staged. */
+    private fun twoTenants(block: (Scenario, EntityResponse, EntityResponse, CertificationEnv) -> Unit) {
+        val log = TopicLog()
+        BoundaryFixture
+            .runner()
+            .withPropertyValues("spring.profiles.active=prod")
+            .withBean(com.dynokore.platform.outboxandqueue.EventLogReader::class.java, { log })
+            .run { context ->
+                context.startupFailure?.let { throw it }
+                clearPackReplicas()
+                clearPeriodRecords()
+                val env = ProfileEnv(context)
+                val certification = CertificationEnv(env, log)
+                val period = PeriodEnv(env)
+                env.withEntity { t1, e1 ->
+                    env.withEntity { t2, e2 ->
+                        val s = Scenario(env, log, t1, t2)
+                        s.publishStaged(stagedCalendar("2026.1", calendarContents))
+                        s.publishActivation(activatedCalendar("2026.1", "2026-01-01"))
+                        s.publishStaged(stagedCalendar("2026.2", pinnedContents))
+                        s.pollCalendarConsumers()
+                        listOf(t1 to e1, t2 to e2).forEach { (tenant, entity) ->
+                            env.inTenant(tenant) {
+                                period.register(entity, "2026-01-01")
+                                period.change(entity, Freq.QUARTERLY, "2026-01-01")
+                            }
+                        }
+                        block(s, e1, e2, certification)
+                    }
+                }
+            }
+    }
+
+    @Test
+    fun `INV-AC-30674 one platform RulePackActivated moves two tenants due dates and marks both stale`() {
+        twoTenants { s, e1, e2, certification ->
+            s.env.inTenant(s.t1) { certification.passed(e1) }
+            s.env.inTenant(s.t2) { certification.passed(e2) }
+            assertThat(listOf(q3Due(e1), q3Due(e2))).containsExactly("2026-10-31", "2026-10-31")
+            assertThat(listOf(certification.state(e1), certification.state(e2))).containsOnly("CURRENT" to null)
+            val activation = activatedCalendar("2026.2", "2026-10-01")
+            s.publishActivation(activation)
+            s.pollCalendarConsumers()
+            certification.poll("certificationRulePackActivatedConsumer")
+            // Saturday 31 Oct 2026 moves to the next working day under the activated pack
+            assertThat(listOf(q3Due(e1), q3Due(e2))).containsExactly("2026-11-02", "2026-11-02")
+            assertThat(certification.state(e1)).isEqualTo("STALE" to "NEW_PACK")
+            assertThat(certification.state(e2)).isEqualTo("STALE" to "NEW_PACK")
+        }
+    }
+
+    @Test
+    fun `INV-AC-30674 during the fan-out a tenant sees only its own periods`() {
+        twoTenants { s, e1, e2, _ ->
+            val context = s.env.context
+            val tenants = context.getBean(com.dynokore.platform.tenancykernel.TenantContext::class.java)
+            val periods = context.getBean(com.dynokore.gst.tenancy.application.period.PeriodRecordStore::class.java)
+            val seen = java.util.concurrent.CopyOnWriteArrayList<Pair<TenantId, List<String>>>()
+            val spy =
+                object : com.dynokore.gst.tenancy.application.period.PeriodRecordStore by periods {
+                    override fun entityRefsWithRecords(): List<String> =
+                        periods.entityRefsWithRecords().also { seen += tenants.current() to it }
+                }
+            val delegate =
+                com.dynokore.gst.tenancy.application.period.PackActivationRecompute(
+                    context.getBean(com.dynokore.gst.tenancy.application.period.CalendarPackReplica::class.java),
+                    spy,
+                    context.getBean(com.dynokore.gst.tenancy.application.period.DueDateRecomputation::class.java),
+                    context.getBean(StagedCalendarPacks::class.java),
+                    context.getBean(com.dynokore.gst.tenancy.application.period.CalendarPackSource::class.java),
+                )
+            val fanOut =
+                com.dynokore.gst.tenancy.adapters.calendar.PerTenantPackRecompute(
+                    delegate,
+                    context.getBean(org.jooq.DSLContext::class.java),
+                    tenants,
+                    tenants as com.dynokore.platform.tenancykernel.PlatformTenantBinding,
+                    context.getBean(com.dynokore.platform.tenancykernel.TransactionRunner::class.java),
+                    "svc:tenancy-svc/test",
+                )
+            s.publishActivation(activatedCalendar("2026.2", "2026-10-01"))
+            s.pollCalendarConsumers()
+            seen.clear()
+            fanOut.onActivated(CALENDAR_ID, "2026.2", LocalDate.parse("2026-10-01"))
+            val byTenant = seen.groupBy({ it.first }, { it.second })
+            assertThat(byTenant[s.t1]).describedAs("tenant 1 unit of work").containsExactly(listOf(e1.entityRef))
+            assertThat(byTenant[s.t2]).describedAs("tenant 2 unit of work").containsExactly(listOf(e2.entityRef))
+            assertThat(byTenant[TenantId.PLATFORM]).describedAs("no read under the platform binding").isNull()
+        }
     }
 
     private companion object {

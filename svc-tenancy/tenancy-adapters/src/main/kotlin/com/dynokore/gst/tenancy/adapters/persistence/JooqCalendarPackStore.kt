@@ -119,7 +119,13 @@ class JooqCalendarPackSource(
             .and(CALENDAR_PACK_VERSION.PACK_IDENTIFIER.eq(CALENDAR_PACK_ACTIVATION.PACK_IDENTIFIER))
             .and(CALENDAR_PACK_VERSION.PACK_VERSION.eq(CALENDAR_PACK_ACTIVATION.PACK_VERSION))
             .where(CALENDAR_PACK_ACTIVATION.TENANT_ID.eq(TenantId.PLATFORM.value))
-            .fetch()
+            // the registry keeps the first registered of equal dates: a fixed order (first recorded first) so the
+            // resolution never depends on the physical row order
+            .orderBy(
+                CALENDAR_PACK_ACTIVATION.RECORDED_AT,
+                CALENDAR_PACK_ACTIVATION.PACK_IDENTIFIER,
+                CALENDAR_PACK_ACTIVATION.PACK_VERSION,
+            ).fetch()
 
     private fun Record.manifest() =
         PackManifest(

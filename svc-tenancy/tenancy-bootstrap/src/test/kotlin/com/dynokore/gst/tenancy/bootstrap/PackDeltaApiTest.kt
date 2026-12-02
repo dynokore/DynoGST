@@ -6,6 +6,7 @@ import com.dynokore.gst.catalogue.RolePermissions
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackActivatedHandler
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackDecoder
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackStagedHandler
+import com.dynokore.gst.tenancy.adapters.calendar.PerTenantPackRecompute
 import com.dynokore.gst.tenancy.adapters.http.ApiRefusal
 import com.dynokore.gst.tenancy.adapters.http.PackDeltaCursor
 import com.dynokore.gst.tenancy.adapters.http.PeriodListCursor
@@ -17,7 +18,6 @@ import com.dynokore.gst.tenancy.application.election.CallerSource
 import com.dynokore.gst.tenancy.application.period.CalendarPackReplica
 import com.dynokore.gst.tenancy.application.period.ConfirmPeriods
 import com.dynokore.gst.tenancy.application.period.ListPeriodRecords
-import com.dynokore.gst.tenancy.application.period.PackActivationRecompute
 import com.dynokore.gst.tenancy.application.period.PackDeltaPreview
 import com.dynokore.gst.tenancy.application.period.PeriodAccess
 import com.dynokore.gst.tenancy.application.period.RecordExtension
@@ -82,7 +82,7 @@ class PackDeltaApiTest {
         context: AssertableWebApplicationContext,
     ) {
         private val replica = context.getBean(CalendarPackReplica::class.java)
-        private val effects = context.getBean(PackActivationRecompute::class.java)
+        private val effects = context.getBean(PerTenantPackRecompute::class.java)
         private val stagedHandler: EventHandler =
             CalendarPackStagedHandler(
                 replica,
@@ -113,6 +113,7 @@ class PackDeltaApiTest {
             .run { context: AssertableWebApplicationContext ->
                 context.startupFailure?.let { throw it }
                 clearPackReplicas()
+                clearPeriodRecords()
                 val env = ProfileEnv(context)
                 env.withEntity { tenant, entity ->
                     val period = PeriodEnv(env)

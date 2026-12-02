@@ -3,11 +3,11 @@ package com.dynokore.gst.tenancy.bootstrap
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackActivatedHandler
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackDecoder
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackStagedHandler
+import com.dynokore.gst.tenancy.adapters.calendar.PerTenantPackRecompute
 import com.dynokore.gst.tenancy.adapters.http.ConstraintRefusal
 import com.dynokore.gst.tenancy.adapters.persistence.JooqCalendarPackSource
 import com.dynokore.gst.tenancy.application.period.CalendarPackReplica
 import com.dynokore.gst.tenancy.application.period.CalendarPackSource
-import com.dynokore.gst.tenancy.application.period.PackActivationRecompute
 import com.dynokore.gst.tenancy.application.period.PackDeltaPreview
 import com.dynokore.platform.outboxandqueue.CausationId
 import com.dynokore.platform.outboxandqueue.CorrelationId
@@ -100,13 +100,13 @@ class CalendarPackBindingTest {
                 replica,
                 mapper,
                 decoder,
-                effects = context.getBean(PackActivationRecompute::class.java),
+                effects = context.getBean(PerTenantPackRecompute::class.java),
             )
         private val activatedHandler: EventHandler =
             CalendarPackActivatedHandler(
                 replica,
                 mapper,
-                effects = context.getBean(PackActivationRecompute::class.java),
+                effects = context.getBean(PerTenantPackRecompute::class.java),
             )
 
         fun stage(data: String) = deliver(stagedHandler, CalendarPackStagedHandler.STAGED, data)
@@ -129,6 +129,7 @@ class CalendarPackBindingTest {
             .run { context: AssertableWebApplicationContext ->
                 context.startupFailure?.let { throw it }
                 clearPackReplicas()
+                clearPeriodRecords()
                 val env = ProfileEnv(context)
                 env.withEntity { tenant, entity -> block(PeriodEnv(env), Feed(env, tenant, context), entity) }
             }

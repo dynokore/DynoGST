@@ -3,6 +3,7 @@ package com.dynokore.gst.tenancy.bootstrap
 import com.dynokore.gst.tenancy.adapters.calendar.CalendarPackDecoder
 import com.dynokore.gst.tenancy.adapters.calendar.ConsumedPeriodEvents
 import com.dynokore.gst.tenancy.adapters.calendar.NonBusinessDayPolicyHandler
+import com.dynokore.gst.tenancy.adapters.calendar.PerTenantPackRecompute
 import com.dynokore.gst.tenancy.adapters.calendar.PeriodFilingStatusHandler
 import com.dynokore.gst.tenancy.adapters.events.PeriodEventsOutbox
 import com.dynokore.gst.tenancy.adapters.http.PackDeltaCursor
@@ -31,6 +32,7 @@ import com.dynokore.gst.tenancy.application.structure.StructureStore
 import com.dynokore.platform.outboxandqueue.InboxConsumer
 import com.dynokore.platform.outboxandqueue.OutboxWriter
 import com.dynokore.platform.serviceruntime.binding.SecretStore
+import com.dynokore.platform.tenancykernel.PlatformTenantBinding
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
@@ -125,6 +127,16 @@ class PeriodCalendarUseCases {
         packs: ObjectProvider<CalendarPackSource>,
     ): PackActivationRecompute =
         PackActivationRecompute(replica, periods, recomputation, staged, selectedCalendarSource(packs))
+
+    /** The pack-activation recompute fanned out per tenant: pack events arrive under the platform tenant (INV-T-30675). */
+    @Bean
+    fun perTenantPackRecompute(
+        delegate: PackActivationRecompute,
+        dsl: DSLContext,
+        tenants: TenantContext,
+        tx: TransactionRunner,
+    ): PerTenantPackRecompute =
+        PerTenantPackRecompute(delegate, dsl, tenants, tenants as PlatformTenantBinding, tx, "svc:tenancy-svc")
 
     @Bean
     fun packDeltaPreview(

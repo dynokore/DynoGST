@@ -1,7 +1,6 @@
 package com.dynokore.gst.tenancy.adapters.calendar
 
 import com.dynokore.gst.tenancy.application.period.CalendarPackReplica
-import com.dynokore.gst.tenancy.application.period.PackActivationRecompute
 import com.dynokore.gst.tenancy.application.period.StagedCalendarPack
 import com.dynokore.platform.outboxandqueue.ContractViolation
 import com.dynokore.platform.outboxandqueue.Envelope
@@ -33,7 +32,7 @@ class CalendarPackStagedHandler(
     private val mapper: ObjectMapper,
     private val decoder: CalendarPackDecoder,
     private val now: () -> Instant = Instant::now,
-    private val effects: PackActivationRecompute? = null,
+    private val effects: PerTenantPackRecompute? = null,
 ) : EventHandler {
     override fun handle(event: Envelope): HandleOutcome {
         require(event.type == STAGED) { "unexpected ${event.type}" }
@@ -50,7 +49,7 @@ class CalendarPackStagedHandler(
                 data.text("minEngineVersion"),
                 event.dataJson,
             )
-        val stored = replica.stage(pack, now())
+        val stored = effects?.committed { replica.stage(pack, now()) } ?: replica.stage(pack, now())
         // an activation delivered before this staging recomputed nothing: run the same idempotent check (INV-Q-16814)
         effects?.onStaged(pack.packIdentifier, pack.version)
         return if (stored) HandleOutcome.APPLIED else HandleOutcome.IGNORED
@@ -72,7 +71,7 @@ class CalendarPackActivatedHandler(
     private val replica: CalendarPackReplica,
     private val mapper: ObjectMapper,
     private val now: () -> Instant = Instant::now,
-    private val effects: PackActivationRecompute? = null,
+    private val effects: PerTenantPackRecompute? = null,
 ) : EventHandler {
     override fun handle(event: Envelope): HandleOutcome {
         require(event.type == ACTIVATED) { "unexpected ${event.type}" }
@@ -85,7 +84,9 @@ class CalendarPackActivatedHandler(
             }
         val identifier = data.text("packIdentifier")
         val version = data.text("version")
-        val stored = replica.activate(identifier, version, effective, now())
+        val stored =
+            effects?.committed { replica.activate(identifier, version, effective, now()) }
+                ?: replica.activate(identifier, version, effective, now())
         effects?.onActivated(identifier, version, effective)
         return if (stored) HandleOutcome.APPLIED else HandleOutcome.IGNORED
     }
