@@ -79,7 +79,7 @@ class JacksonNetDerivedVersionsTest {
         val subs: List<S>,
     )
 
-    /** [netCode] is the tax code the net derivation gives the adjustment lines, where it differs from the stored one. */
+    /** [netCode]: the tax code of the adjustment lines where it differs from the stored one. */
     private class Note(
         val uuid: UUID,
         val version: Int,
@@ -161,7 +161,7 @@ class JacksonNetDerivedVersionsTest {
 
     /**
      * Builds the version of [orig] (at [baseVersion]) netted with [notes] and returns its validated canonical document.
-     * The lookup stub knows only the exact pairs of the original and of each note and throws [AssertionError] otherwise.
+     * The lookup stub knows only the exact pairs of the original and of each note; any other pair throws.
      */
     private fun build(
         orig: Doc,
