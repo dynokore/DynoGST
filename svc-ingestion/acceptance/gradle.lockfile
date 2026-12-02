@@ -212,6 +212,7 @@ org.springframework.boot:spring-boot-actuator-autoconfigure:4.1.1=testRuntimeCla
 org.springframework.boot:spring-boot-actuator:4.1.1=testRuntimeClasspath
 org.springframework.boot:spring-boot-autoconfigure:4.1.1=testCompileClasspath,testRuntimeClasspath
 org.springframework.boot:spring-boot-dependencies:4.1.1=testCompileClasspath,testRuntimeClasspath
+org.springframework.boot:spring-boot-flyway:4.1.1=testRuntimeClasspath
 org.springframework.boot:spring-boot-health:4.1.1=testRuntimeClasspath
 org.springframework.boot:spring-boot-http-converter:4.1.1=testCompileClasspath,testRuntimeClasspath
 org.springframework.boot:spring-boot-jackson:4.1.1=testCompileClasspath,testRuntimeClasspath
