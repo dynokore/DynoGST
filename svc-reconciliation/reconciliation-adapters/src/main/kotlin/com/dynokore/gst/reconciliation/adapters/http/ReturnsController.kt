@@ -10,6 +10,7 @@ import com.dynokore.gst.reconciliation.contract.model.UploadGstReturnRequest
 import com.dynokore.gst.reconciliation.domain.returns.RefusalReason
 import com.dynokore.gst.reconciliation.domain.returns.ReturnForm
 import com.dynokore.gst.reconciliation.domain.returns.ReturnUpload
+import com.dynokore.platform.auditlog.AuditEntry
 import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
@@ -18,6 +19,7 @@ import com.dynokore.platform.serviceruntime.logging.CorrelationContext
 import com.dynokore.platform.serviceruntime.replica.Principal
 import com.dynokore.platform.serviceruntime.replica.PrincipalKind
 import com.dynokore.platform.tenancykernel.TenantContext
+import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.beans.factory.ObjectProvider
@@ -43,7 +45,8 @@ import java.util.UUID
  * the standard error envelope. Deny by default (OWASP ASVS V4.1, V4.2; NIST SP 800-53 AC-3).
  *
  * A created or replayed upload writes one audit entry in the transaction of the use case (INV-T-30199, INV-REQ-2588):
- * a failed write propagates, so nothing commits.
+ * a failed write propagates, so nothing commits. A refused or failed call writes one `uploadGstReturn.refused` entry
+ * (INV-T-30376), see [recordRefused].
  */
 @RestController
 open class ReturnsController(
@@ -54,6 +57,7 @@ open class ReturnsController(
     private val requests: ObjectProvider<HttpServletRequest>,
     private val audit: AuditWriter,
 ) : ReturnsApi {
+    @Suppress("TooGenericExceptionCaught") // any failure of the block is audited and rethrown unchanged
     override fun uploadGstReturn(
         entityRef: String,
         periodRef: String,
@@ -64,24 +68,19 @@ open class ReturnsController(
         val tenant = tenantId.toString()
         val actor = checkNotNull(tenants.currentActor()?.takeIf { it.isNotBlank() }) { "no acting user is bound" }
         val request = uploadGstReturnRequest
+        val call = RefusedCall(tenantId, actor, entityRef, periodRef, request.version)
         val result =
-            transactions.inTransaction {
-                upload
-                    .execute(
-                        tenant = tenant,
-                        entityRef = entityRef,
-                        periodRef = periodRef,
-                        upload = returnUpload(request),
-                        boxes = request.boxes.associate { it.box to it.amount },
-                        filingReference = request.filingReference,
-                        preparer = request.preparer,
-                        uploadedBy = actor,
-                    ).also { outcome ->
-                        uploadAuditEntry(actor, entityRef, periodRef, outcome)?.let {
-                            audit.record(it, auditContext(tenantId, entityRef, "$entityRef:$periodRef"))
-                        }
-                    }
+            try {
+                runUpload(call, tenant, request)
+            } catch (failure: Exception) {
+                val reason = failure.javaClass.simpleName
+                recordRefused(call, reason, failure)
+                throw failure
             }
+        if (result is UploadResult.Refused) {
+            val reason = refusalCode(result.reason)
+            recordRefused(call, reason, null)
+        }
         return when (result) {
             is UploadResult.Created -> {
                 ResponseEntity.status(HttpStatus.CREATED).body(record(entityRef, periodRef, result.stored))
@@ -96,6 +95,77 @@ open class ReturnsController(
             }
         }
     }
+
+    private fun runUpload(
+        call: RefusedCall,
+        tenant: String,
+        request: UploadGstReturnRequest,
+    ): UploadResult =
+        transactions.inTransaction {
+            upload
+                .execute(
+                    tenant = tenant,
+                    entityRef = call.entityRef,
+                    periodRef = call.periodRef,
+                    upload = returnUpload(request),
+                    boxes = request.boxes.associate { it.box to it.amount },
+                    filingReference = request.filingReference,
+                    preparer = request.preparer,
+                    uploadedBy = call.actor,
+                ).also { outcome ->
+                    uploadAuditEntry(call.actor, call.entityRef, call.periodRef, outcome)?.let {
+                        audit.record(
+                            it,
+                            auditContext(call.tenantId, call.entityRef, "${call.entityRef}:${call.periodRef}"),
+                        )
+                    }
+                }
+        }
+
+    /**
+     * The `uploadGstReturn.refused` entry of a refused or failed call (INV-T-30376, INV-REQ-587; NIST SP 800-53 AU-2,
+     * AU-12), in a transaction of its own after the refused work has ended, so a rollback never takes it. The reason is
+     * the code the controller answers, or the simple class name of the exception, never its message. A failed write
+     * propagates, so the call does not succeed; the exception that caused the refusal stays as suppressed.
+     */
+    @Suppress("TooGenericExceptionCaught") // a failed write of any kind fails the call
+    private fun recordRefused(
+        call: RefusedCall,
+        reason: String,
+        cause: Exception?,
+    ) {
+        try {
+            transactions.inTransaction {
+                audit.record(
+                    AuditEntry(
+                        call.actor,
+                        "uploadGstReturn.refused",
+                        uploadAuditScope(call.entityRef, call.periodRef, call.version),
+                        reason,
+                        null,
+                    ),
+                    auditContext(call.tenantId, call.entityRef, "${call.entityRef}:${call.periodRef}"),
+                )
+            }
+        } catch (writeFailure: Exception) {
+            cause?.let { writeFailure.addSuppressed(it) }
+            throw writeFailure
+        }
+    }
+
+    private class RefusedCall(
+        val tenantId: TenantId,
+        val actor: String,
+        val entityRef: String,
+        val periodRef: String,
+        val version: Int,
+    )
+
+    private fun refusalCode(reason: RefusalReason): String =
+        when (reason) {
+            RefusalReason.MISSING_FILING_ACKNOWLEDGEMENT -> MISSING_ACKNOWLEDGEMENT_CODE
+            RefusalReason.VERSION_LOWER_THAN_RECORDED -> ClosedErrorCode.STALE_AGGREGATE.code
+        }
 
     /** The answer of a request that is not allowed to upload on [entityRef], or null after exactly one allow. */
     private fun refusalOf(entityRef: String): ResponseEntity<GstReturnRecord>? {

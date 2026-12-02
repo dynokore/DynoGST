@@ -456,13 +456,19 @@ class OperationAuditEntryDbTest : RunStoreDbFixture() {
     }
 
     @Test
-    fun `INV-AC-30198 (c) an upload without acknowledgement or of a lower version writes no entry`() {
+    fun `INV-AC-30198 (c) an upload without acknowledgement or of a lower version writes no upload entry`() {
         val t = UUID.randomUUID()
+
+        fun uploads() = audits(t).count { it.text("action") == "uploadGstReturn" }
+
+        fun refused() = audits(t).count { it.text("action") == "uploadGstReturn.refused" }
         upload(t, 2, ack = null).statusCode.value() shouldBe 422
-        audits(t).size shouldBe 0
+        uploads() shouldBe 0
+        refused() shouldBe 1
         upload(t, 2).statusCode.value() shouldBe 201
         upload(t, 1).statusCode.value() shouldBe 409
-        audits(t).size shouldBe 1
+        uploads() shouldBe 1
+        refused() shouldBe 2
     }
 
     @Test
