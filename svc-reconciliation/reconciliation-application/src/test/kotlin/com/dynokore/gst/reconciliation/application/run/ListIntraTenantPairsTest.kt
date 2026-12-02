@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.util.Base64
 
+@Suppress("LargeClass") // one class per use case; the cases share the fixtures
 class ListIntraTenantPairsTest {
     private data class Row(
         val tenant: String,
@@ -86,7 +87,7 @@ class ListIntraTenantPairsTest {
         entity: String = "E1",
         limit: Int? = null,
         cursor: String? = null,
-    ) = ListIntraTenantPairs(FakeReader(rows.toList())).execute(TENANT, entity, PERIOD, limit, cursor)
+    ) = ListIntraTenantPairs(FakeReader(rows.toList())).execute(TENANT, entity, PERIOD, limit, cursor, everyone)
 
     private fun sideOf(
         entity: String,
@@ -196,7 +197,7 @@ class ListIntraTenantPairsTest {
         assertUnpairedAlone(sale(), otherPeriod)
         val reader = FakeReader(listOf(sale(), otherTenant))
 
-        ListIntraTenantPairs(reader).execute(TENANT, "E1", PERIOD, null, null)
+        ListIntraTenantPairs(reader).execute(TENANT, "E1", PERIOD, null, null, everyone)
 
         reader.tenants shouldBe listOf(TENANT)
     }
@@ -319,7 +320,8 @@ class ListIntraTenantPairsTest {
     @Test
     fun `INV-AC-28554 a reader answer that breaks the port contract fails the read`() {
         fun readOf(vararg documents: StoredPairDocument) =
-            ListIntraTenantPairs { _, _, _, _, _ -> documents.toList() }.execute(TENANT, "E1", PERIOD, null, null)
+            ListIntraTenantPairs { _, _, _, _, _ -> documents.toList() }
+                .execute(TENANT, "E1", PERIOD, null, null, everyone)
         val own = sale().record
         val good = StoredPairDocument(doc(1), listOf(own))
 
@@ -375,9 +377,9 @@ class ListIntraTenantPairsTest {
         val reader = FakeReader(rows)
         val list = ListIntraTenantPairs(reader)
 
-        val first = list.execute(TENANT, "E1", PERIOD, null, null)
-        val largest = list.execute(TENANT, "E1", PERIOD, 500, null)
-        val rest = list.execute(TENANT, "E1", PERIOD, 500, largest.nextCursor)
+        val first = list.execute(TENANT, "E1", PERIOD, null, null, everyone)
+        val largest = list.execute(TENANT, "E1", PERIOD, 500, null, everyone)
+        val rest = list.execute(TENANT, "E1", PERIOD, 500, largest.nextCursor, everyone)
 
         first.unpaired.size shouldBe 100
         first.nextCursor shouldNotBe null
@@ -386,7 +388,7 @@ class ListIntraTenantPairsTest {
         rest.nextCursor shouldBe null
         reader.counts shouldBe listOf(102, 502, 502)
         listOf(0, -1, 501, Int.MAX_VALUE).forEach {
-            shouldThrow<IllegalArgumentException> { list.execute(TENANT, "E1", PERIOD, it, null) }
+            shouldThrow<IllegalArgumentException> { list.execute(TENANT, "E1", PERIOD, it, null, everyone) }
         }
         reader.counts.size shouldBe 3
     }
@@ -417,11 +419,11 @@ class ListIntraTenantPairsTest {
             Triple(TENANT + "E", "1", PERIOD),
             Triple(TENANT, "E1P", "1"),
         ).forEach { (tenant, entity, period) ->
-            shouldThrow<IllegalArgumentException> { list.execute(tenant, entity, period, null, cursor) }
+            shouldThrow<IllegalArgumentException> { list.execute(tenant, entity, period, null, cursor, everyone) }
         }
         reader.counts.shouldBeEmpty()
 
-        list.execute(TENANT, "E1", PERIOD, null, cursor)
+        list.execute(TENANT, "E1", PERIOD, null, cursor, everyone)
         reader.counts.size shouldBe 1
     }
 
@@ -434,7 +436,7 @@ class ListIntraTenantPairsTest {
         val minted = checkNotNull(view(sale(), sale(n = 2), limit = 1).nextCursor)
         val bound = String(Base64.getUrlDecoder().decode(minted.substringBefore('.')))
         ListIntraTenantPairs(FakeReader(emptyList()))
-            .execute(TENANT, "E1", PERIOD, null, cursorOf(bound, doc(1), "E1", ""))
+            .execute(TENANT, "E1", PERIOD, null, cursorOf(bound, doc(1), "E1", ""), everyone)
             .nextCursor shouldBe null
         listOf(
             "",
@@ -450,11 +452,157 @@ class ListIntraTenantPairsTest {
             cursorOf(bound, doc(1), "", ""),
         ).forEach {
             shouldThrow<IllegalArgumentException> {
-                ListIntraTenantPairs(reader).execute(TENANT, "E1", PERIOD, null, it)
+                ListIntraTenantPairs(reader).execute(TENANT, "E1", PERIOD, null, it, everyone)
             }
         }
         reader.counts.shouldBeEmpty()
     }
+
+    private class Asked(
+        private val visible: Set<String>,
+    ) : PairEntityVisibility {
+        val questions = mutableListOf<String>()
+
+        override fun isVisible(entityRef: String): Boolean {
+            questions += entityRef
+            return entityRef in visible
+        }
+    }
+
+    private fun viewFor(
+        visible: Set<String>,
+        vararg rows: Row,
+        limit: Int? = null,
+        cursor: String? = null,
+    ) = ListIntraTenantPairs(FakeReader(rows.toList())).execute(TENANT, "E1", PERIOD, limit, cursor, Asked(visible))
+
+    private fun others(view: IntraTenantPairsView) = view.items.map { it.purchase.entityRef }
+
+    @Test
+    fun `INV-AC-29928 a visible and a hidden counterpart of two documents list only the visible pair`() {
+        val result = viewFor(setOf("E2"), sale(), purchase(), sale(n = 2), purchase(entity = "E3", n = 2))
+
+        others(result) shouldBe listOf("E2")
+        result.unpaired.shouldBeEmpty()
+        result.nextCursor shouldBe null
+    }
+
+    @Test
+    fun `INV-AC-29928 one record with a visible and a hidden counterpart appears only in the visible pair`() {
+        val result = viewFor(setOf("E2"), sale(), purchase(), purchase(entity = "E3"))
+
+        others(result) shouldBe listOf("E2")
+        result.unpaired.shouldBeEmpty()
+        val hidden = viewFor(emptySet(), sale(), purchase(), purchase(entity = "E3"))
+        hidden.items.shouldBeEmpty()
+        hidden.unpaired.shouldBeEmpty()
+    }
+
+    @Test
+    fun `INV-AC-29928 a hidden counterpart whose figures differ is neither paired nor unpaired`() {
+        val differing = purchase(version(1, lines = listOf(line(1, net = "5.00", tax = "0.45"))), entity = "E3")
+        val result = viewFor(setOf("E2"), sale(), purchase(), differing)
+
+        others(result) shouldBe listOf("E2")
+        result.unpaired.shouldBeEmpty()
+    }
+
+    @Test
+    fun `INV-AC-29928 unpaired records of the requested entity are unchanged`() {
+        val result =
+            viewFor(
+                emptySet(),
+                sale(),
+                purchase(entity = "E3"),
+                sale(version(1, seller = "other"), n = 2),
+                purchase(n = 3, entity = "E1"),
+            )
+
+        result.items.shouldBeEmpty()
+        result.unpaired.map { it.docUuid to it.side } shouldBe
+            listOf(doc(2) to UnpairedSide.SUPPLY, doc(3) to UnpairedSide.PURCHASE)
+    }
+
+    private fun walk(
+        limit: Int,
+        visible: Set<String>,
+        vararg rows: Row,
+    ): List<IntraTenantPairsView> {
+        val reader = FakeReader(rows.toList())
+        val list = ListIntraTenantPairs(reader)
+        val pages = mutableListOf<IntraTenantPairsView>()
+        var cursor: String? = null
+        do {
+            val page = list.execute(TENANT, "E1", PERIOD, limit, cursor, Asked(visible))
+            pages += page
+            cursor = page.nextCursor
+        } while (cursor != null && pages.size < 100)
+        return pages
+    }
+
+    private fun silentThenVisible() =
+        arrayOf(sale(n = 1), purchase(n = 1)) +
+            (2..8).flatMap { listOf(sale(n = it), purchase(entity = "E9", n = it)) } +
+            (9..10).flatMap { listOf(sale(n = it), purchase(n = it)) }
+
+    @Test
+    fun `INV-AC-29928 silent documents are skipped, every page is full, nothing is lost or repeated`() {
+        listOf(1, 2).forEach { limit ->
+            val pages = walk(limit, setOf("E2"), *silentThenVisible())
+            val listed = pages.flatMap { it.items }.map { it.docUuid }
+            listed shouldBe listOf(doc(1), doc(9), doc(10))
+
+            pages.dropLast(1).forEach { (it.items.size + it.unpaired.size) shouldBe limit }
+            pages.last().nextCursor shouldBe null
+        }
+    }
+
+    @Test
+    fun `INV-AC-29928 a last page followed only by hidden documents carries no next cursor`() {
+        val hidden = (2..3).flatMap { listOf(sale(n = it), purchase(entity = "E9", n = it)) }
+        val page = viewFor(setOf("E2"), sale(n = 1), purchase(n = 1), *hidden.toTypedArray(), limit = 1)
+
+        others(page) shouldBe listOf("E2")
+        page.nextCursor shouldBe null
+    }
+
+    @Test
+    fun `INV-AC-29928 the next cursor encodes the last listed entry and no entity of a left-out pair`() {
+        val rows = silentThenVisible()
+        val first = viewFor(setOf("E2"), *rows, limit = 1)
+        val parts = checkNotNull(first.nextCursor).split(".").map { String(Base64.getUrlDecoder().decode(it)) }
+
+        parts.drop(1) shouldBe listOf(doc(1), "E1", "E2")
+    }
+
+    @Test
+    fun `INV-AC-29928 each distinct other entity is asked once and the requested entity never`() {
+        val asked = Asked(setOf("E2"))
+        val rows = listOf(sale(), purchase(), sale(n = 2), purchase(n = 2), purchase(entity = "E3", n = 2))
+        ListIntraTenantPairs(FakeReader(rows))
+            .execute(TENANT, "E1", PERIOD, null, null, asked)
+
+        asked.questions.sorted() shouldBe listOf("E2", "E3")
+    }
+
+    @Test
+    fun `INV-AC-29928 a throwing visibility fails the whole read`() {
+        shouldThrow<IllegalStateException> {
+            ListIntraTenantPairs(FakeReader(listOf(sale(), purchase())))
+                .execute(TENANT, "E1", PERIOD, null, null) { error("decision failed") }
+        }
+    }
+
+    @Test
+    fun `INV-AC-29928 two look-alike entity refs are answered separately`() {
+        val result = viewFor(setOf("E2"), sale(), purchase(), purchase(entity = "E2x"))
+
+        others(result) shouldBe listOf("E2")
+        val other = viewFor(setOf("E2x"), sale(), purchase(), purchase(entity = "E2x"))
+        others(other) shouldBe listOf("E2x")
+    }
+
+    private val everyone = PairEntityVisibility { true }
 
     private companion object {
         const val TENANT = "T1"

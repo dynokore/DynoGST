@@ -1,5 +1,6 @@
 package com.dynokore.gst.reconciliation.adapters
 
+import com.dynokore.gst.reconciliation.adapters.http.AuthorityReplicaReconciliationReadAuthority
 import com.dynokore.gst.reconciliation.adapters.http.PendingRetryAfter
 import com.dynokore.gst.reconciliation.adapters.http.ReconciliationController
 import com.dynokore.gst.reconciliation.adapters.http.ReconciliationReadAuthority
@@ -22,10 +23,16 @@ import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipalBindingFilter
 import com.dynokore.platform.serviceruntime.identity.MachineTokenFilter
+import com.dynokore.platform.serviceruntime.replica.AuthorityDecision
+import com.dynokore.platform.serviceruntime.replica.AuthorizationRequest
+import com.dynokore.platform.serviceruntime.replica.DecisionReason
+import com.dynokore.platform.serviceruntime.replica.DecisionSource
 import com.dynokore.platform.serviceruntime.replica.MachineEntityCoverage
 import com.dynokore.platform.serviceruntime.replica.MachinePrincipalFixtures
 import com.dynokore.platform.serviceruntime.replica.Principal
 import com.dynokore.platform.serviceruntime.replica.PrincipalKind
+import com.dynokore.platform.serviceruntime.resilience.Deadline
+import com.dynokore.platform.serviceruntime.resilience.http.CurrentDeadline
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunner
@@ -39,6 +46,7 @@ import org.springframework.http.ResponseEntity
 import java.lang.reflect.Proxy
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.util.UUID
 
 /** INV-AC-28556 (INV-T-28557, INV-REQ-740): `listIntraTenantPairs` of [ReconciliationController], fakes only. */
@@ -72,7 +80,9 @@ class IntraTenantPairsAuthorityTest {
             allow
         }
 
-    private val reader =
+    private val reader = readerOf("E2")
+
+    private fun readerOf(vararg purchasers: String) =
         PairingRecordsReader { _, _, _, _, _ ->
             reads++
 
@@ -87,10 +97,8 @@ class IntraTenantPairsAuthorityTest {
             listOf(
                 StoredPairDocument(
                     doc,
-                    listOf(
-                        StoredPairRecord("E1", Direction.SALE, listOf(version("100.00"))),
-                        StoredPairRecord("E2", Direction.PURCHASE, listOf(version("90.00"))),
-                    ),
+                    listOf(StoredPairRecord("E1", Direction.SALE, listOf(version("100.00")))) +
+                        purchasers.map { StoredPairRecord(it, Direction.PURCHASE, listOf(version("90.00"))) },
                 ),
             )
         }
@@ -120,7 +128,11 @@ class IntraTenantPairsAuthorityTest {
             if (method.name == "getAttribute") attributes[args?.get(0)] else null
         } as HttpServletRequest
 
-    private fun call(attributes: Map<String, Any?>): ResponseEntity<IntraTenantPairPage> {
+    private fun call(
+        attributes: Map<String, Any?>,
+        pairReader: PairingRecordsReader = reader,
+        readAuthority: ReconciliationReadAuthority = authority,
+    ): ResponseEntity<IntraTenantPairPage> {
         val beans = DefaultListableBeanFactory()
         beans.registerSingleton("request", request(attributes))
         val unused =
@@ -141,8 +153,8 @@ class IntraTenantPairsAuthorityTest {
                 PendingRetryAfter(1),
                 AnnotateVariance(unused, annotations as RunAnnotations, { _, _ -> error("unused") }, Clock.systemUTC()),
                 GetRun(unused),
-                ListIntraTenantPairs(reader),
-                authority,
+                ListIntraTenantPairs(pairReader),
+                readAuthority,
                 beans.getBeanProvider(HttpServletRequest::class.java),
                 DiscardingAuditWriter,
             )
@@ -174,10 +186,10 @@ class IntraTenantPairsAuthorityTest {
         val response = call(mapOf(MachineTokenFilter.PRINCIPAL_ATTRIBUTE to principal))
 
         response.statusCode.value() shouldBe 200
-        asks.size shouldBe 1
-        (asks.single().principal === principal) shouldBe true
-        asks.single().key shouldBe key
-        asks.single().entityRef shouldBe "E1"
+        // The path decision first, then one decision per other entity of a pair.
+        asks.map { it.entityRef } shouldBe listOf("E1", "E2")
+        asks.forEach { (it.principal === principal) shouldBe true }
+        asks.forEach { it.key shouldBe key }
         reads shouldBe 1
         val page = response.body!!
         page.items.single().docUuid shouldBe UUID.fromString(doc)
@@ -187,6 +199,41 @@ class IntraTenantPairsAuthorityTest {
         page.items
             .single()
             .purchase.entityRef shouldBe "E2"
+    }
+
+    @Test
+    fun `INV-AC-29928 only the pair of an allowed other entity is returned, each decision with the key`() {
+        val principal = machine()
+        val recorded = mutableListOf<AuthorizationRequest>()
+        val port =
+            AuthorityReplicaReconciliationReadAuthority(
+                { request, _ ->
+                    recorded += request
+                    when (request.entityRef) {
+                        "E3" -> AuthorityDecision(false, DecisionSource.LOCAL, DecisionReason.NO_GRANT)
+                        "E4" -> AuthorityDecision(true, DecisionSource.DEGRADED, DecisionReason.GRANTED)
+                        "E5" -> error("replica down")
+                        else -> AuthorityDecision(true, DecisionSource.LOCAL, DecisionReason.GRANTED)
+                    }
+                },
+                tenants,
+            )
+        val response =
+            CurrentDeadline.callWith(Deadline.after(Duration.ofSeconds(2), Clock.systemUTC())) {
+                call(
+                    mapOf(MachineTokenFilter.PRINCIPAL_ATTRIBUTE to principal),
+                    readerOf("E2", "E3", "E4", "E5"),
+                    port,
+                )
+            }
+
+        response.statusCode.value() shouldBe 200
+        val page = response.body!!
+        page.items.map { it.purchase.entityRef } shouldBe listOf("E2")
+        page.unpaired shouldBe emptyList()
+        recorded.map { it.entityRef } shouldBe listOf("E1", "E2", "E3", "E4", "E5")
+        recorded.forEach { it.action shouldBe key }
+        recorded.forEach { (it.principal === principal) shouldBe true }
     }
 
     @Test

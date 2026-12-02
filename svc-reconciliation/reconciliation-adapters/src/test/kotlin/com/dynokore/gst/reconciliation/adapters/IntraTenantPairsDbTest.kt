@@ -103,7 +103,7 @@ class IntraTenantPairsDbTest : RunStoreDbFixture() {
         asTenant(tenant) {
             session.runner.inTransaction {
                 ListIntraTenantPairs(JooqIntraTenantPairs(session.dsl()))
-                    .execute(tenant.toString(), entity, PERIOD, limit, cursor)
+                    .execute(tenant.toString(), entity, PERIOD, limit, cursor) { true }
             }
         }
 
