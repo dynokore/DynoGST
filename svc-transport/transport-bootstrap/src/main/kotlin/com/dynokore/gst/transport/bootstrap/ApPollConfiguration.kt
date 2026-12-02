@@ -110,9 +110,17 @@ class ApPollJobs(
     private val pollLog: ApPollLog,
     private val clock: Clock,
 ) : SmartLifecycle {
-    private val interval: Duration? = properties.pollInterval
-    private val adapters: List<AdapterId> =
-        properties.adapters.filter { it.notifications == NotificationMode.POLLING }.map { AdapterId(it.id) }
+    private val intervals: Map<AdapterId, Duration> =
+        properties.adapters
+            .filter { it.notifications == NotificationMode.POLLING }
+            .associate {
+                AdapterId(it.id) to
+                    checkNotNull(properties.effectiveInterval(it)) { "transport.ap.poll-interval is required" }
+            }
+    private val adapters: List<AdapterId> = intervals.keys.toList()
+
+    /** The firing period of each job by job name: the effective interval of its adapter. */
+    val firingPeriods: Map<String, Duration> = intervals.mapKeys { jobName(it.key) }
 
     /** The job names, in adapter order. */
     val jobNames: List<String> = adapters.map { jobName(it) }
@@ -122,7 +130,7 @@ class ApPollJobs(
 
     init {
         adapters.forEach { adapter ->
-            val every = checkNotNull(interval) { "transport.ap.poll-interval is required" }
+            val every = intervals.getValue(adapter)
             val definition =
                 JobDefinition(
                     jobName(adapter),
@@ -145,11 +153,13 @@ class ApPollJobs(
 
     override fun start() {
         if (scheduler != null || adapters.isEmpty()) return
-        val every = checkNotNull(interval).toMillis()
         checkNotNull(runtime).announce()
         scheduler =
             Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("ap-poll").factory()).also {
-                it.scheduleWithFixedDelay({ jobNames.forEach(::fire) }, every, every, TimeUnit.MILLISECONDS)
+                firingPeriods.forEach { (job, period) ->
+                    val every = period.toMillis()
+                    it.scheduleWithFixedDelay({ fire(job) }, every, every, TimeUnit.MILLISECONDS)
+                }
             }
     }
 

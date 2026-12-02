@@ -33,9 +33,17 @@ data class ApProperties(
         require(rotationOverlap == null || !(rotationOverlap.isZero || rotationOverlap.isNegative)) {
             "transport.ap.rotation-overlap must be longer than zero"
         }
+        adapters.forEachIndexed { i, a ->
+            require(a.pollInterval == null || a.notifications == NotificationMode.POLLING) {
+                "${ownProperty(i)} is only allowed on an adapter with notifications POLLING"
+            }
+        }
         val polling = adapters.filter { it.notifications == NotificationMode.POLLING }
-        require(pollInterval != null || polling.isEmpty()) {
-            "transport.ap.poll-interval is required when an adapter has notifications POLLING"
+        adapters.forEachIndexed { i, a ->
+            require(a.notifications != NotificationMode.POLLING || a.pollInterval != null || pollInterval != null) {
+                "transport.ap.poll-interval is required when an adapter has notifications POLLING " +
+                    "(or ${ownProperty(i)} on adapter '${a.id}')"
+            }
         }
         // the ids are checked in order, so the first bad one is the one named, before any job is registered
         polling.forEach {
@@ -43,14 +51,26 @@ data class ApProperties(
                 "transport.ap.adapters id '${it.id}' of a POLLING adapter must match ${POLL_ID.pattern}"
             }
         }
-        if (pollInterval != null && polling.isNotEmpty()) {
-            val lease = JobDefinition.DEFAULT_LOCK_AT_LEAST_FOR
-            require(pollInterval > lease) {
-                "transport.ap.poll-interval $pollInterval must be longer than the job lease $lease"
+        adapters.forEachIndexed { i, a ->
+            if (a.notifications == NotificationMode.POLLING) {
+                val own = a.pollInterval != null
+                val name = if (own) ownProperty(i) else "transport.ap.poll-interval"
+                val every = checkNotNull(a.pollInterval ?: pollInterval)
+                val lease = JobDefinition.DEFAULT_LOCK_AT_LEAST_FOR
+                require(every > lease) { "$name $every must be longer than the job lease $lease" }
+                try {
+                    ApPollSchedule.cron(every)
+                } catch (e: IllegalArgumentException) {
+                    throw IllegalArgumentException(e.message.orEmpty().replace("transport.ap.poll-interval", name), e)
+                }
             }
-            ApPollSchedule.cron(pollInterval)
         }
     }
+
+    /** The interval at which [adapter] is polled: its own `poll-interval`, else `transport.ap.poll-interval`. */
+    fun effectiveInterval(adapter: Adapter): Duration? = adapter.pollInterval ?: pollInterval
+
+    private fun ownProperty(index: Int) = "transport.ap.adapters[$index].poll-interval"
 
     /**
      * One adapter: its id in the attempt log, the path segment the AP names it by and how its notifications arrive.
@@ -61,6 +81,8 @@ data class ApProperties(
         val id: String,
         val path: String,
         val notifications: NotificationMode = NotificationMode.CALLBACK,
+        /** The interval of this POLLING adapter; unset uses `transport.ap.poll-interval`; refused on CALLBACK. */
+        val pollInterval: Duration? = null,
     )
 
     private companion object {
