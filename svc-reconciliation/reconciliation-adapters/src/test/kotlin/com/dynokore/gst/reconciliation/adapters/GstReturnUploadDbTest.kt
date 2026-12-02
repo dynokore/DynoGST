@@ -21,21 +21,29 @@ import com.dynokore.platform.outboxandqueue.JdbcWorkQueue
 import com.dynokore.platform.outboxandqueue.LaneLimits
 import com.dynokore.platform.outboxandqueue.LaneRateLimiter
 import com.dynokore.platform.outboxandqueue.TenantScope
+import com.dynokore.platform.serviceruntime.identity.MachineTokenFilter
+import com.dynokore.platform.serviceruntime.replica.MachineEntityCoverage
+import com.dynokore.platform.serviceruntime.replica.MachinePrincipalFixtures
+import com.dynokore.platform.serviceruntime.replica.Principal
 import com.dynokore.platform.tenancykernel.BindingKeySource
 import com.dynokore.platform.tenancykernel.TenantContextImpl
 import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunnerImpl
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import jakarta.servlet.http.HttpServletRequest
 import org.jooq.DSLContext
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.postgresql.ds.PGSimpleDataSource
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import org.springframework.http.ResponseEntity
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.lang.reflect.Proxy
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.sql.SQLException
@@ -134,7 +142,15 @@ class GstReturnUploadDbTest {
 
         fun count(table: String) = dsl().fetchCount(DSL.table(DSL.name("reconciliation", table)))
 
-        val controller = ReturnsController(useCase, runner, tenants, DiscardingAuditWriter)
+        val controller =
+            ReturnsController(
+                useCase,
+                runner,
+                tenants,
+                { _, _, _ -> true },
+                machineRequests(machinePrincipal()),
+                DiscardingAuditWriter,
+            )
 
         fun <T> asUser(
             tenant: UUID,
@@ -452,3 +468,32 @@ class GstReturnUploadDbTest {
         returns(t1).size shouldBe 2
     }
 }
+
+/** A request carrying one verified MACHINE principal, and an authority that always allows (INV-T-29698). */
+internal fun machineRequests(principal: Principal): ObjectProvider<HttpServletRequest> {
+    val beans = DefaultListableBeanFactory()
+    beans.registerSingleton(
+        "request",
+        Proxy.newProxyInstance(
+            ReturnsController::class.java.classLoader,
+            arrayOf(HttpServletRequest::class.java),
+        ) { _, method, args ->
+            if (method.name == "getAttribute" &&
+                args?.get(0) == MachineTokenFilter.PRINCIPAL_ATTRIBUTE
+            ) {
+                principal
+            } else {
+                null
+            }
+        } as HttpServletRequest,
+    )
+    return beans.getBeanProvider(HttpServletRequest::class.java)
+}
+
+internal fun machinePrincipal(): Principal =
+    MachinePrincipalFixtures.machine(
+        "p1",
+        TenantId(UUID.fromString("00000000-0000-0000-0000-0000000000a1")),
+        MachineEntityCoverage.Entity("E1"),
+        "filing-workflow",
+    )

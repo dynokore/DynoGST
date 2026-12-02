@@ -219,6 +219,8 @@ class OperationAuditEntryDbTest : RunStoreDbFixture() {
             UploadGstReturn(records, publisher, trigger, clock),
             session.runner,
             session.tenants,
+            { _, _, _ -> true },
+            machineRequests(machinePrincipal()),
             writer,
         )
     }

@@ -13,9 +13,14 @@ import com.dynokore.gst.reconciliation.domain.returns.ReturnUpload
 import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
+import com.dynokore.platform.serviceruntime.identity.MachineTokenFilter
 import com.dynokore.platform.serviceruntime.logging.CorrelationContext
+import com.dynokore.platform.serviceruntime.replica.Principal
+import com.dynokore.platform.serviceruntime.replica.PrincipalKind
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TransactionRunner
+import jakarta.servlet.http.HttpServletRequest
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -31,7 +36,11 @@ import java.util.UUID
  *
  * The acting user ID is the actor the platform bound with the tenant of the verified principal
  * ([TenantContext.currentActor], the `sub` of the token), never a role and never the free-text preparer. Who may
- * upload is decided by the generated permission check of the operation, not here.
+ * upload is decided here, per request, on the entity of the path (INV-T-29698, INV-AC-29695): the principal is the
+ * verified MACHINE [Principal] of [MachineTokenFilter.PRINCIPAL_ATTRIBUTE]; without it the answer is 401 with no
+ * decision (a bound end-user principal is never a fallback). Then exactly one decision of
+ * [UPLOAD_GST_RETURN_PERMISSION] on the path entity, before the transaction and the use case; a refusal is 403 through
+ * the standard error envelope. Deny by default (OWASP ASVS V4.1, V4.2; NIST SP 800-53 AC-3).
  *
  * A created or replayed upload writes one audit entry in the transaction of the use case (INV-T-30199, INV-REQ-2588):
  * a failed write propagates, so nothing commits.
@@ -41,6 +50,8 @@ open class ReturnsController(
     private val upload: UploadGstReturn,
     private val transactions: TransactionRunner,
     private val tenants: TenantContext,
+    private val readAuthority: ReconciliationReadAuthority,
+    private val requests: ObjectProvider<HttpServletRequest>,
     private val audit: AuditWriter,
 ) : ReturnsApi {
     override fun uploadGstReturn(
@@ -48,6 +59,7 @@ open class ReturnsController(
         periodRef: String,
         uploadGstReturnRequest: UploadGstReturnRequest,
     ): ResponseEntity<GstReturnRecord> {
+        refusalOf(entityRef)?.let { return it }
         val tenantId = tenants.current()
         val tenant = tenantId.toString()
         val actor = checkNotNull(tenants.currentActor()?.takeIf { it.isNotBlank() }) { "no acting user is bound" }
@@ -82,6 +94,24 @@ open class ReturnsController(
             is UploadResult.Refused -> {
                 refusal(result.reason)
             }
+        }
+    }
+
+    /** The answer of a request that is not allowed to upload on [entityRef], or null after exactly one allow. */
+    private fun refusalOf(entityRef: String): ResponseEntity<GstReturnRecord>? {
+        val principal =
+            (requests.getObject().getAttribute(MachineTokenFilter.PRINCIPAL_ATTRIBUTE) as? Principal)
+                ?.takeIf { it.kind == PrincipalKind.MACHINE }
+        return when {
+            principal == null -> exportRefusal(ExportRefusal.UNAUTHENTICATED)
+
+            !readAuthority.decide(
+                principal,
+                UPLOAD_GST_RETURN_PERMISSION,
+                entityRef,
+            ) -> exportRefusal(ExportRefusal.ACCESS_DENIED)
+
+            else -> null
         }
     }
 
@@ -162,3 +192,6 @@ open class ReturnsController(
         const val UNPROCESSABLE = 422
     }
 }
+
+/** The permission key the contract names for `uploadGstReturn` (x-principal `filing-workflow`, scope entity+period). */
+const val UPLOAD_GST_RETURN_PERMISSION = "machine.gst-return-figures.upload"
