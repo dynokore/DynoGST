@@ -331,6 +331,7 @@ class CredentialRotationHttpTest {
         val user = r.user(tenant, RouteCaller.AP_CREDENTIAL_MANAGE_PERMISSION)
         r.expectRefusal(r.rotate(primary, "absent", user), 422, "SUB-026")
         r.expectRefusal(r.rotate(primary, "$primary", user), 422, "SUB-027")
+        r.expectRefusal(r.rotate(primary, "ap/$primary", user), 422, "SUB-026")
         r.rotate(primary, " ", user).status shouldBe 400
         r.rotate("nope", "absent", user).status shouldBe 404
         r.state(tenant, primary) shouldBe ("$primary" to null)

@@ -493,6 +493,7 @@ class AdministrationAuditEntryDbTest {
         @TempDir dir: Path,
     ) = run(dir) { r ->
         val (tenant, primary, user) = r.prepared()
+        r.rotate(primary, "ap/$primary", user).status shouldBe 422
         r.rotate(primary, "$primary", user).status shouldBe 422
         r.rotate(primary, "absent", user).status shouldBe 422
         r.rotate(primary, "cred-c2", r.user(tenant)).status shouldBe 403
