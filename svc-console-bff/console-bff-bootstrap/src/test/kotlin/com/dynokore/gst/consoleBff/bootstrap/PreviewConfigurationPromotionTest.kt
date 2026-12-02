@@ -22,7 +22,13 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.springframework.boot.SpringApplication
+import org.springframework.boot.env.YamlPropertySourceLoader
 import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.core.env.ConfigurableEnvironment
+import org.springframework.core.env.MapPropertySource
+import org.springframework.core.env.PropertySource
+import org.springframework.core.env.StandardEnvironment
+import org.springframework.core.io.ClassPathResource
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.net.InetSocketAddress
@@ -348,5 +354,58 @@ class PreviewConfigurationPromotionTest {
         }
         rules.calls shouldBe emptyList()
         masterdata.calls shouldBe emptyList()
+    }
+}
+
+/** The packaged `application.yaml` form of the two owner URLs of previewConfigurationPromotion (no default). */
+class PromotionOwnerUrlConfigTest {
+    private val placeholder = Regex("""^\$\{[A-Z][A-Z0-9_]*}$""")
+
+    private fun packaged(): PropertySource<*> =
+        YamlPropertySourceLoader()
+            .load("packaged", ClassPathResource("application.yaml"))
+            .single()
+
+    private fun raw(key: String): String? = packaged().getProperty(key)?.toString()
+
+    /** An environment holding only the packaged file and the given variables; the host environment is not consulted. */
+    private fun environment(vararg variables: Pair<String, String>): ConfigurableEnvironment {
+        val env = StandardEnvironment()
+        env.propertySources.toList().forEach { env.propertySources.remove(it.name) }
+        env.propertySources.addFirst(packaged())
+        env.propertySources.addFirst(
+            MapPropertySource("variables", mapOf(*variables)),
+        )
+        return env
+    }
+
+    @Test
+    fun `INV-AC-14239 the packaged owner URL keys are environment placeholders with no default`() {
+        raw("console.rules-svc-url") shouldBe "\${CONSOLE_RULES_SVC_URL}"
+        raw("console.masterdata-svc-url") shouldBe "\${CONSOLE_MASTERDATA_SVC_URL}"
+        for (key in listOf("console.rules-svc-url", "console.masterdata-svc-url", "console.payload-svc-url")) {
+            (placeholder.matches(raw(key).orEmpty())) shouldBe true
+        }
+    }
+
+    @Test
+    fun `INV-AC-14239 the owner URL properties equal the environment variables when set`() {
+        val env =
+            environment(
+                "CONSOLE_RULES_SVC_URL" to "http://r.example:1",
+                "CONSOLE_MASTERDATA_SVC_URL" to "http://m.example:2",
+            )
+        env.getRequiredProperty("console.rules-svc-url") shouldBe "http://r.example:1"
+        env.getRequiredProperty("console.masterdata-svc-url") shouldBe "http://m.example:2"
+    }
+
+    @Test
+    fun `INV-AC-14239 an unset owner URL variable fails as an unresolvable placeholder`() {
+        val env = environment()
+        for (key in listOf("console.rules-svc-url", "console.masterdata-svc-url")) {
+            val failure = runCatching { env.getRequiredProperty(key) }.exceptionOrNull()
+            (failure is IllegalArgumentException) shouldBe true
+            failure!!.message!! shouldContain "Could not resolve placeholder"
+        }
     }
 }
