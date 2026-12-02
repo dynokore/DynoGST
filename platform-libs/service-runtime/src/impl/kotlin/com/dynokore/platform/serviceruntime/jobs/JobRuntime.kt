@@ -198,6 +198,22 @@ class JobRuntime(
 
     override fun resume(request: JobCommandRequest): JobCommandOutcome<JobPauseState> = pauseCommands.resume(request)
 
+    override fun recordReplay(
+        request: JobCommandRequest,
+        command: JobCommand,
+    ) {
+        val job = checkNotNull(jobs[request.job]) { "a stored replay of an unregistered job" }.job
+        val entity = request.entity
+        // the target as JobPauseRules.authorise derives it, without a permission decision: the first call decided it
+        val target =
+            if (entity == null || job.entityScope == JobEntityScope.PLATFORM) {
+                JobTarget.Whole
+            } else {
+                JobTarget.Entity(scope.tenants.current(), entity)
+            }
+        scopes.inTenant(target, request.actor) { core.records.recordAudit(request, command, job, target, null) }
+    }
+
     companion object {
         val DEFAULT_RETENTION: Duration = Duration.ofDays(30)
         const val ABANDONED = "abandoned"

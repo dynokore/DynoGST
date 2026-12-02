@@ -103,6 +103,8 @@ internal class JobPauseCommands(
             }
 
             open.until == until -> {
+                // a repeat records one entry with no prior state (INV-REQ-2588)
+                core.records.recordAudit(request, JobCommand.PAUSE, job, target, null)
                 JobCommandOutcome.Done(JobPauseState(job.name, target, true, until, open.pausedAt), created = false)
             }
 
@@ -141,6 +143,8 @@ internal class JobPauseCommands(
             val open = core.pauses.livePause(job, target, plan.now, plan.bound)
             val outcome =
                 if (open == null) {
+                    // INV-API-3023: each call writes an AuditEntryRecorded, also one that changes nothing
+                    core.records.recordAudit(request, JobCommand.RESUME, job, target, null)
                     JobCommandOutcome.Done(JobPauseState(job.name, target, false), created = false)
                 } else {
                     core.state.endPause(job, target, plan.now)

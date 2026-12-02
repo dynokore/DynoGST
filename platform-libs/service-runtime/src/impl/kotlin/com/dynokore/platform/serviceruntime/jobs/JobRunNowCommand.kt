@@ -94,6 +94,8 @@ internal class JobRunNowCommand(
         val target = plan.target
         val latest = core.state.latest(job, target, tick, JobTrigger.MANUAL)
         return if (latest != null && latest.status != JobRunStatus.FAILED) {
+            // a repeat records one entry with no prior state (INV-REQ-2588)
+            core.records.recordAudit(request, JobCommand.RUN_NOW, job, target, null)
             core.records.runState(job, target, tick, latest, repeat = true) to false
         } else {
             val attempt = (latest?.attempt ?: 0) + 1

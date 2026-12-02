@@ -35,6 +35,14 @@ interface DeclaredOperation<C, S, R> {
     /** b5: whether an immutable audit entry records it. */
     val audited: Boolean
 
+    /**
+     * Whether a successful repeat also writes an audit entry (INV-REQ-2588, the repeats ruling). True exactly when
+     * the [operationId] is listed in `catalogue/audited-operations.tsv` of platform-contracts; declared, never
+     * defaulted, because the shared runner has no catalogue to read. [OperationRegistry.declare] refuses true
+     * with [audited] false.
+     */
+    val auditsRepeats: Boolean
+
     /** b2: true when [actor] holds the operation's role within the command's scope (INV-REQ-859). */
     fun permits(
         actor: String,
@@ -69,7 +77,11 @@ interface DeclaredOperation<C, S, R> {
         state: S,
     ): R
 
-    /** b5: the audit entry of a performance; required when [audited]. */
+    /**
+     * b5: the audit entry of a performance; required when [audited]. It is also asked on a repeat, with the earlier
+     * result as [result], when [audited] and [auditsRepeats] are both true; the runner then records the entry with
+     * no prior state, whatever [OperationAudit.priorStateJson] holds here.
+     */
     fun audit(
         command: C,
         state: S,
@@ -83,7 +95,11 @@ sealed interface OperationOutcome<out R> {
         val result: R,
     ) : OperationOutcome<R>
 
-    /** A repeat with the same key: the earlier result, no second effect and no second audit entry (b7). */
+    /**
+     * A repeat with the same key: the earlier result and no second effect (b7). It writes one audit entry with no
+     * prior state when the operation is [DeclaredOperation.audited] and [DeclaredOperation.auditsRepeats]
+     * (INV-REQ-2588), and none otherwise.
+     */
     data class Repeated<R>(
         val result: R,
     ) : OperationOutcome<R>
@@ -119,6 +135,9 @@ class OperationRegistry {
     @Synchronized
     fun declare(operation: DeclaredOperation<*, *, *>) {
         require(operation.operationId.isNotBlank()) { "an operation has an operation id" }
+        require(!operation.auditsRepeats || operation.audited) {
+            "operation ${operation.operationId} audits repeats but is not audited"
+        }
         require(declared.putIfAbsent(operation.operationId, operation) == null) {
             "operation ${operation.operationId} is already declared"
         }

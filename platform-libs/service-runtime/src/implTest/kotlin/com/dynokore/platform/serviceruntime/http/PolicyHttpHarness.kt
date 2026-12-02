@@ -78,9 +78,11 @@ class PolicyHttpHarness(
                 "$SCHEMA.config_setting" to TableClass.TENANT,
                 "$SCHEMA.config_relaxation_acknowledgement" to TableClass.TENANT,
                 "$SCHEMA.config_installation_setting" to TableClass.PLATFORM_SCOPED,
+                "$SCHEMA.outbox" to TableClass.TENANT,
             ),
         )
     private val app = db.login(OutboxPostgresFixture.APP, OutboxPostgresFixture.APP_PASSWORD)
+    private val admin = db.login(fixture.adminUser(), fixture.adminPassword())
     val tenants = db.tenants
     val dsl: DSLContext = app.dsl
     private val tx = app.runner
@@ -116,6 +118,13 @@ class PolicyHttpHarness(
             constraints = constraints,
             permission = permission,
         )
+
+    /** The audit entries of [tenant] (the platform tenant's for an INSTALLATION value), oldest first. */
+    fun audits(tenant: TenantId): List<Map<String, Any?>> =
+        admin
+            .rowsOf("$SCHEMA.outbox", listOf(tenant), "type" to AUDIT)
+            .filter { TenantId(it["tenant_id"] as java.util.UUID) == tenant }
+            .sortedBy { (it["seq"] as Number).toLong() }
 
     /** Rows of config-resolver's settings table for [tenant] (nothing stored means zero). */
     fun settings(tenant: java.util.UUID): Long =
@@ -153,7 +162,7 @@ class PolicyHttpHarness(
     companion object {
         const val SCHEMA = "submission"
         const val SERVICE = "policy-test-svc"
-        private const val AUDIT = "com.dynokore.gst.platform.AuditEntryRecorded.v1"
+        const val AUDIT = "com.dynokore.gst.platform.AuditEntryRecorded.v1"
 
         val CATALOGUE =
             EventCatalogue(
@@ -191,7 +200,23 @@ class RecordingWriter(
     /** Applied to the delegate's [PolicyChange] (a test pins the prior the library returns). */
     @Volatile var change: (PolicyChange) -> PolicyChange = { it }
 
+    /** Run before the delegate on every stored replay (throw to fail the audit write). */
+    @Volatile var onReplay: () -> Unit = {}
+    val replays = CopyOnWriteArrayList<Any>()
+
     val calls: Int get() = sets.size + acknowledgements.size
+
+    override fun recordReplay(command: SetPolicyCommand) {
+        replays += command
+        onReplay()
+        delegate.recordReplay(command)
+    }
+
+    override fun recordReplay(command: AcknowledgeRelaxationCommand) {
+        replays += command
+        onReplay()
+        delegate.recordReplay(command)
+    }
 
     override fun setPolicy(command: SetPolicyCommand): PolicyChange {
         sets += command

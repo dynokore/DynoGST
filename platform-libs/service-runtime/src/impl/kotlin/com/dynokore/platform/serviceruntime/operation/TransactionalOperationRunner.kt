@@ -13,7 +13,8 @@ import org.jooq.impl.SQLDataType
  * caller has bound the tenant (ARC-21). Order: the role and scope check (b2, CS-23); then in one transaction
  * (ARC-05) a transaction-scoped lock on (operation id, repeat key), so two concurrent commands with the same key
  * run one after the other and the second sees the first's committed state (INV-REQ-1010); the repeat check
- * against state (b7: a repeat returns the earlier result and records nothing), the
+ * against state (b7: a repeat returns the earlier result; it records one audit entry with no prior state only for
+ * an operation that is audited and declares `auditsRepeats`, INV-REQ-2588), the
  * preconditions against state (b3: an unmet one refuses and changes nothing), the effect (b4) and, for an
  * audited operation, its audit entry in the same transaction (b5, INV-REQ-1226 b4), so an audit write that
  * fails rolls the effect back.
@@ -38,6 +39,17 @@ class TransactionalOperationRunner(
             val unmet = if (prior == null) operation.unmetPrecondition(command, state) else null
             when {
                 prior != null -> {
+                    if (operation.audited && operation.auditsRepeats) {
+                        val entry =
+                            checkNotNull(operation.audit(command, state, prior)) {
+                                "${operation.operationId} audits repeats but recorded no audit entry"
+                            }
+                        // a repeat has no prior state, whatever the declaration returned (INV-REQ-2588)
+                        audit.record(
+                            AuditEntry(actor, operation.operationId, entry.scope, entry.reason, null),
+                            entry.context,
+                        )
+                    }
                     OperationOutcome.Repeated(prior)
                 }
 

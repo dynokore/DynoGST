@@ -188,6 +188,19 @@ interface PolicyWriter {
     fun acknowledgeControlRelaxation(command: AcknowledgeRelaxationCommand): RelaxationStatus
 
     /**
+     * Records the audit entry of a stored replay of [command] (INV-REQ-2588, INV-AC-30818): the action, scope text,
+     * event context and reason rule of the first call, no prior state, in the caller's open transaction. It decides
+     * no permission, writes no state and no `PolicyChanged`. No default body, so an implementation cannot skip the
+     * entry silently.
+     *
+     * @throws UnknownVariationPoint for an unregistered key.
+     */
+    fun recordReplay(command: SetPolicyCommand)
+
+    /** As [recordReplay] for a stored replay of [acknowledgeControlRelaxation]. */
+    fun recordReplay(command: AcknowledgeRelaxationCommand)
+
+    /**
      * The validator a service uses for a per-object value it stores itself (VP-67, VP-69, VP-70; INV-Q-2934):
      * scope, options, shape, bounds and the owning service's constraints, without storing anything.
      *

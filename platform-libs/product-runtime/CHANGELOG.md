@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [3.0.15] - 2026-12-02
+### Changed
+- Version step only (G-DVS, INV-T-30819, INV-AC-30818): the published bytes change because the dependencies `service-runtime` steps to 15.5.0 and `config-resolver` to 6.4.0; no code change in this module.
+
 ## [3.0.14] - 2026-12-02
 ### Changed
 - `OperatorSessionKeysFeedHandler.MAX_KEYS` is 6, as the `service-runtime` contract schema allows (`maxItems` 6): the handler applies up to six key items (a current and a second key for each of OPERATOR_SESSION, MACHINE_ACCESS and LINK_SESSION) and refuses seven (INV-T-30933, INV-AC-30932). Consumers must take this version before access-svc publishes more than 4 keys; an older handler refuses 5 or 6 items as a `ContractViolation`.

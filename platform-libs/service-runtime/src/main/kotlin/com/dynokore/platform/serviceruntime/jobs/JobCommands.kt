@@ -131,7 +131,8 @@ data class JobPauseState(
 
 /**
  * runJobNow, pauseJob and resumeJob (INV-REQ-1138), served by service-runtime in each owning service.
- * Each call that changes something writes an `AuditEntryRecorded` in its transaction (INV-Q-2950).
+ * Each call writes an `AuditEntryRecorded` in its transaction (INV-Q-2950, INV-API-3023), a same-end pause, a
+ * resume with nothing paused and a repeated run-now included, with no prior state (INV-REQ-2588).
  */
 interface JobCommands {
     /**
@@ -160,4 +161,16 @@ interface JobCommands {
      * platform-level target (coordinator ruling INV-Q-4115). None by default, so such a caller is refused.
      */
     fun registered(): List<JobDefinition> = emptyList()
+
+    /**
+     * Records the audit entry of a stored replay of [command] (INV-REQ-2588, INV-AC-30818): one entry with no prior
+     * state, in a transaction bound to the target and actor as the command binds it, before the replay answers.
+     * The HTTP side calls it for a stored 2xx answer of runJobNow or pauseJob only; resumeJob is not a listed
+     * operation. It decides no permission and changes no state. No default body, so an implementation cannot skip
+     * the entry silently.
+     */
+    fun recordReplay(
+        request: JobCommandRequest,
+        command: JobCommand,
+    )
 }

@@ -98,6 +98,35 @@ class WritePathPostgresIT : WritePathBase() {
 
     @ParameterizedTest(name = "{displayName}[{0}]")
     @ValueSource(strings = ["postgres:16", "postgres:17", "postgres:18"])
+    fun `INV-AC-30818 a replay records one audit entry with the first call's action, scope and no prior state`(
+        image: String,
+    ) {
+        val r = Run(image)
+        val e1 = r.e1
+        r.put(set(DESPATCH, e1, ScopeLevel.ENTITY, one("CONTINUOUS")))
+        val cmd = set(DESPATCH, e1, ScopeLevel.ENTITY, one("DAILY_WINDOW"), from = nextMonth, reason = "cheaper")
+        r.put(cmd)
+        val first = r.events().last { it.kind == "audit" }
+        val settings = r.settings()
+        val events = r.events().size
+
+        r.h.inTenant(r.t) { r.h.writer().recordReplay(cmd) }
+
+        val after = r.events()
+        assertEquals(events + 1, after.size)
+        val replay = after.last()
+        assertEquals("audit", replay.kind)
+        assertEquals(first.entityRef, replay.entityRef)
+        assertTrue(replay.dataJson.contains("\"setPolicy\""), replay.dataJson)
+        assertTrue(replay.dataJson.contains("\"cheaper\""), replay.dataJson)
+        assertTrue(first.dataJson.contains("\"CONTINUOUS\""), first.dataJson)
+        assertTrue(replay.dataJson.contains("\"priorState\": null"), replay.dataJson)
+        assertTrue(!replay.dataJson.contains("CONTINUOUS"), replay.dataJson)
+        assertEquals(settings, r.settings())
+    }
+
+    @ParameterizedTest(name = "{displayName}[{0}]")
+    @ValueSource(strings = ["postgres:16", "postgres:17", "postgres:18"])
     fun `INV-Q-2940 INV-Q-3140 never retroactive, except a first value back to its floor`(image: String) {
         val r = Run(image)
         val june = LocalDate.of(2026, 6, 1)

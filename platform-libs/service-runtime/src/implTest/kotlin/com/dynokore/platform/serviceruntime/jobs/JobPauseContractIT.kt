@@ -19,6 +19,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.impl.DSL
 import org.jooq.impl.SQLDataType
@@ -135,11 +136,53 @@ class JobPauseContractIT : JobContractBase() {
         replica.runtime.fire(def.name)[e1] shouldBe FireResult.RAN
 
         val audits = h.events(AUDIT, "$SERVICE/${def.name}").map { it["data"].toString() }
-        audits shouldHaveSize 3
+        // changed assertion (INV-AC-30818): the same-end pause and the resume with nothing paused each add one entry,
+        // 3 -> 5; the replaced end time and the real resume move from index 1 and 2 to 2 and 3
+        audits shouldHaveSize 5
         audits[0] shouldContain """"action": "pauseJob""""
         audits[0] shouldContain "AP outage"
-        audits[1] shouldContain """"until": "$until""""
-        audits[2] shouldContain """"action": "resumeJob""""
+        audits[2] shouldContain """"until": "$until""""
+        audits[3] shouldContain """"action": "resumeJob""""
+        audits[1] shouldContain """"action": "pauseJob""""
+        audits[1] shouldNotContain "PAUSED"
+        audits[4] shouldContain """"action": "resumeJob""""
+        audits[4] shouldNotContain "PAUSED"
+    }
+
+    @ParameterizedTest(name = "{displayName}[{0}]")
+    @ValueSource(strings = ["postgres:17", "postgres:18"])
+    fun `INV-AC-30818 a same-end pause and a resume with nothing paused each add one entry with no prior state`(
+        image: String,
+    ) {
+        val h = harness(image)
+        val replica = h.replica("svc-1", MutableClock(START), authorizer)
+        val def = job("ac30818-pause")
+        replica.runtime.register(def, entities) { }
+        val until = START.plus(Duration.ofHours(3))
+        val aggregate = "$SERVICE/${def.name}"
+
+        replica.inA { resume(request(engineer, def.name, E1)) }
+        replica.inA { pause(request(engineer, def.name, E1, "AP outage"), until) }
+        val rowsBefore = h.rows("submission.job_pause", "job" to def.name)
+        val before = h.events(AUDIT, aggregate)
+        before shouldHaveSize 2
+
+        replica.inA { pause(request(engineer, def.name, E1, "again"), until) }
+        val afterPause = h.events(AUDIT, aggregate)
+        afterPause shouldHaveSize 3
+        afterPause.last()["data"].toString() shouldContain """"action": "pauseJob""""
+        afterPause.last()["data"].toString() shouldContain "again"
+        afterPause.last()["data"].toString() shouldContain "E-001"
+        afterPause.last()["data"].toString() shouldNotContain "PAUSED"
+        afterPause.last()["data"].toString() shouldNotContain "ACTIVE"
+
+        replica.inA { resume(request(engineer, def.name, E1)) }
+        replica.inA { resume(request(engineer, def.name, E1)) }
+        val afterResume = h.events(AUDIT, aggregate)
+        afterResume shouldHaveSize 5
+        afterResume.last()["data"].toString() shouldContain """"action": "resumeJob""""
+        afterResume.last()["data"].toString() shouldNotContain "PAUSED"
+        h.rows("submission.job_pause", "job" to def.name).size shouldBe rowsBefore.size
     }
 
     @ParameterizedTest(name = "{displayName}[{0}]")

@@ -17,6 +17,8 @@ import com.dynokore.platform.serviceruntime.jobs.MutableClock
 import com.dynokore.platform.tenancyjooq.TableClass
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.jooq.impl.DSL
 import org.jooq.impl.SQLDataType
 import org.junit.jupiter.api.AfterAll
@@ -72,6 +74,7 @@ class OperationContractIT {
     /** A fixture operation: an approver approves a DRAFT document once per key; audited and undoable. */
     private inner class ApproveDoc(
         override val audited: Boolean = true,
+        override val auditsRepeats: Boolean = true,
         private val auditOverride: OperationAudit? = null,
         private val lockRow: Boolean = true,
         private val afterLoad: () -> Unit = {},
@@ -187,7 +190,97 @@ class OperationContractIT {
         replica.asTenant(TENANT_A) { runner.run(op, "approver", Approve("d-once", key)) } shouldBe
             OperationOutcome.Repeated("APPROVED")
         state("d-once") shouldBe "APPROVED"
-        audits("d-once") shouldHaveSize 1
+        // changed assertion (INV-AC-30818): the listed fixture's repeat adds its one entry, 1 -> 2
+        audits("d-once") shouldHaveSize 2
+    }
+
+    @Test
+    fun `INV-AC-30818 a repeat of a listed fixture adds one audit entry with no prior state`() {
+        insert("d-rep")
+        val op = ApproveDoc()
+        val key = UUID.randomUUID()
+        replica.asTenant(TENANT_A) { runner.run(op, "approver", Approve("d-rep", key)) }
+        val first = audits("d-rep")
+        first shouldHaveSize 1
+        replica.asTenant(TENANT_A) { runner.run(op, "approver", Approve("d-rep", key)) } shouldBe
+            OperationOutcome.Repeated("APPROVED")
+        val all = audits("d-rep")
+        all shouldHaveSize 2
+        val firstData = first.single()["data"].toString()
+        val repeatData = all.last()["data"].toString()
+        // the declaration returns a prior state on both calls; the repeat keeps none
+        firstData shouldContain "\"state\": \"DRAFT\""
+        repeatData shouldNotContain "priorState"
+        repeatData shouldNotContain "APPROVED"
+        repeatData shouldContain "approver"
+        repeatData shouldContain "approveFixtureDoc"
+        repeatData shouldContain "fixture/d-rep"
+        state("d-rep") shouldBe "APPROVED"
+    }
+
+    @Test
+    fun `INV-AC-30818 a repeat of a fixture declared as not listed adds no audit entry`() {
+        insert("d-unlisted")
+        val op = ApproveDoc(auditsRepeats = false)
+        val key = UUID.randomUUID()
+        replica.asTenant(TENANT_A) { runner.run(op, "approver", Approve("d-unlisted", key)) }
+        replica.asTenant(TENANT_A) { runner.run(op, "approver", Approve("d-unlisted", key)) } shouldBe
+            OperationOutcome.Repeated("APPROVED")
+        audits("d-unlisted") shouldHaveSize 1
+    }
+
+    @Test
+    fun `INV-AC-30818 a repeat while the audit writer fails does not answer success`() {
+        insert("d-rep-fail")
+        val key = UUID.randomUUID()
+        val op = ApproveDoc()
+        replica.asTenant(TENANT_A) { runner.run(op, "approver", Approve("d-rep-fail", key)) }
+        val failing =
+            TransactionalOperationRunner(
+                replica.tx,
+                replica.dsl,
+                object : AuditWriter by OutboxAuditWriter(replica.outbox) {
+                    override fun record(
+                        entry: AuditEntry,
+                        context: EventContext,
+                    ) = error("audit store down")
+                },
+            )
+        assertThrows<IllegalStateException> {
+            replica.asTenant(TENANT_A) { failing.run(op, "approver", Approve("d-rep-fail", key)) }
+        }
+        audits("d-rep-fail") shouldHaveSize 1
+    }
+
+    @Test
+    fun `INV-AC-30818 a repeat of a listed operation that returns no entry is refused`() {
+        insert("d-rep-none")
+        val key = UUID.randomUUID()
+        replica.asTenant(TENANT_A) { runner.run(ApproveDoc(), "approver", Approve("d-rep-none", key)) }
+        val silent =
+            object : DeclaredOperation<Approve, Doc, String> by ApproveDoc() {
+                override fun audit(
+                    command: Approve,
+                    state: Doc,
+                    result: String,
+                ): OperationAudit? = null
+            }
+        assertThrows<IllegalStateException> {
+            replica.asTenant(TENANT_A) { runner.run(silent, "approver", Approve("d-rep-none", key)) }
+        }
+        audits("d-rep-none") shouldHaveSize 1
+    }
+
+    @Test
+    fun `INV-AC-30818 a refused call adds no audit entry`() {
+        insert("d-refused")
+        val op = ApproveDoc()
+        replica.asTenant(TENANT_A) { runner.run(op, "approver", Approve("d-refused", UUID.randomUUID())) }
+        replica.asTenant(TENANT_A) { runner.run(op, "approver", Approve("d-refused", UUID.randomUUID())) } shouldBe
+            OperationOutcome.PreconditionUnmet("DOC-STATE")
+        replica.asTenant(TENANT_A) { runner.run(op, "viewer", Approve("d-refused", UUID.randomUUID())) } shouldBe
+            OperationOutcome.NotPermitted
+        audits("d-refused") shouldHaveSize 1
     }
 
     @Test
@@ -218,7 +311,8 @@ class OperationContractIT {
         } finally {
             pool.shutdownNow()
         }
-        audits("d-race") shouldHaveSize 1
+        // changed assertion (INV-AC-30818): the repeating one of the two adds its entry, 1 -> 2
+        audits("d-race") shouldHaveSize 2
     }
 
     @Test
@@ -277,5 +371,14 @@ class OperationContractIT {
         registry.declare(ApproveDoc())
         assertThrows<IllegalArgumentException> { registry.declare(ApproveDoc()) }
         registry.reversibilities() shouldBe mapOf("approveFixtureDoc" to Reversibility.UNDOABLE)
+    }
+
+    @Test
+    fun `INV-AC-30818 a declaration that audits repeats but is not audited is refused`() {
+        assertThrows<IllegalArgumentException> {
+            OperationRegistry().declare(ApproveDoc(audited = false, auditsRepeats = true))
+        }
+        OperationRegistry().declare(ApproveDoc(audited = false, auditsRepeats = false))
+        OperationRegistry().declare(ApproveDoc(audited = true, auditsRepeats = false))
     }
 }

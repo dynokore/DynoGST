@@ -51,6 +51,8 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.jooq.impl.DSL
 import org.jooq.impl.SQLDataType
 import org.junit.jupiter.api.AfterAll
@@ -110,7 +112,95 @@ class JobCommandHttpIT : JobCommandHttpBase() {
         repeat.status shouldBe 200
         repeat.body.get("repeat").asBoolean() shouldBe true
         s.h.runs("http-run").filter { it["trigger"] == "MANUAL" } shouldHaveSize 1
-        s.h.events(JobsHarness.AUDIT, "submission-svc/http-run") shouldHaveSize 1
+        // changed assertion (INV-AC-30818): the stored replay and the repeat in the window add one entry each, 1 -> 3
+        s.h.events(JobsHarness.AUDIT, "submission-svc/http-run") shouldHaveSize 3
+    }
+
+    @ParameterizedTest(name = "{displayName}[{0}]")
+    @ValueSource(strings = ["postgres:17", "postgres:18"])
+    fun `INV-AC-30818 a stored replay of runJobNow and of pauseJob adds one entry, one of resumeJob adds none`(
+        image: String,
+    ) {
+        val s = Service(image)
+        s.replica.runtime.register(job("ac30818-http"), entities) { }
+        val aggregate = "submission-svc/ac30818-http"
+        val until = START.plus(Duration.ofHours(3))
+        val runKey = UUID.randomUUID().toString()
+        val pauseKey = UUID.randomUUID().toString()
+        val resumeKey = UUID.randomUUID().toString()
+        val runBody = """{"entityRef":"E-001","reason":"catch up"}"""
+        val pauseBody = """{"entityRef":"E-001","until":"$until","reason":"outage"}"""
+        val resumeBody = """{"entityRef":"E-001"}"""
+        val firstRun = s.post(runPath("ac30818-http"), runBody, runKey).conforms()
+        val firstPause = s.post(pausePath("ac30818-http"), pauseBody, pauseKey).conforms()
+        val firstResume = s.post(resumePath("ac30818-http"), resumeBody, resumeKey).conforms()
+        val runs = s.h.runs("ac30818-http")
+        val pauses = s.h.rows("submission.job_pause", "job" to "ac30818-http")
+        val keys = listOf(runKey, pauseKey, resumeKey).map { s.h.keyRows(it) }
+        s.h.events(JobsHarness.AUDIT, aggregate) shouldHaveSize 3
+
+        s.post(runPath("ac30818-http"), runBody, runKey).conforms().body shouldBe firstRun.body
+        val afterRun = s.h.events(JobsHarness.AUDIT, aggregate)
+        afterRun shouldHaveSize 4
+        val replayed = afterRun.last()["data"].toString()
+        replayed shouldContain "runJobNow"
+        replayed shouldContain engineer
+        replayed shouldContain "$aggregate/E-001"
+        replayed shouldContain "Idempotency-Key $runKey: catch up"
+        replayed shouldNotContain "pausesInForce"
+
+        s.post(pausePath("ac30818-http"), pauseBody, pauseKey).conforms().body shouldBe firstPause.body
+        val afterPause = s.h.events(JobsHarness.AUDIT, aggregate)
+        afterPause shouldHaveSize 5
+        afterPause.last()["data"].toString() shouldContain "pauseJob"
+        afterPause.last()["data"].toString() shouldContain "Idempotency-Key $pauseKey: outage"
+
+        s.post(resumePath("ac30818-http"), resumeBody, resumeKey).conforms().body shouldBe firstResume.body
+        s.h.events(JobsHarness.AUDIT, aggregate) shouldHaveSize 5
+
+        // no state row, run, other event or stored response changed
+        s.h.runs("ac30818-http") shouldBe runs
+        s.h.rows("submission.job_pause", "job" to "ac30818-http") shouldBe pauses
+        listOf(runKey, pauseKey, resumeKey).map { s.h.keyRows(it) } shouldBe keys
+    }
+
+    @ParameterizedTest(name = "{displayName}[{0}]")
+    @ValueSource(strings = ["postgres:17", "postgres:18"])
+    fun `INV-AC-30818 a replay of a stored refusal, an in-flight call and a different body add no entry`(
+        image: String,
+    ) {
+        val s = Service(image)
+        s.replica.runtime.register(job("ac30818-refused"), entities) { }
+        val aggregate = "submission-svc/ac30818-refused"
+        val key = UUID.randomUUID().toString()
+        val past = START.minus(Duration.ofHours(1))
+        val body = """{"entityRef":"E-001","until":"$past"}"""
+        s.post(pausePath("ac30818-refused"), body, key).coded("JOB-004", 422)
+        s.post(pausePath("ac30818-refused"), body, key).coded("JOB-004", 422)
+        s
+            .post(pausePath("ac30818-refused"), """{"entityRef":"E-001","until":"$past","reason":"x"}""", key)
+            .closed(ClosedErrorCode.DIFFERENT_REQUEST)
+        s.h.events(JobsHarness.AUDIT, aggregate) shouldHaveSize 0
+    }
+
+    @ParameterizedTest(name = "{displayName}[{0}]")
+    @ValueSource(strings = ["postgres:17", "postgres:18"])
+    fun `INV-AC-30818 a replay is not answered when its audit entry cannot be recorded`(image: String) {
+        val s =
+            Service(image) { inner ->
+                object : JobCommands by inner {
+                    override fun recordReplay(
+                        request: JobCommandRequest,
+                        command: JobCommand,
+                    ) = error("audit store down")
+                }
+            }
+        s.replica.runtime.register(job("ac30818-fail"), entities) { }
+        val key = UUID.randomUUID().toString()
+        val body = """{"entityRef":"E-001"}"""
+        s.post(runPath("ac30818-fail"), body, key).conforms().status shouldBe 202
+        s.post(runPath("ac30818-fail"), body, key).closed(ClosedErrorCode.INTERNAL_ERROR)
+        s.h.events(JobsHarness.AUDIT, "submission-svc/ac30818-fail") shouldHaveSize 1
     }
 
     @ParameterizedTest(name = "{displayName}[{0}]")

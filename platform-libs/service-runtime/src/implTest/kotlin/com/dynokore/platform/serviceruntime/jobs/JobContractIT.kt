@@ -136,10 +136,42 @@ class JobContractIT : JobContractBase() {
         transmitted shouldContainExactly listOf(e1)
         h.runs(def.name) shouldHaveSize 1
         h.events(JobPayloads.JOB_RUN_RECORDED, "$SERVICE/${def.name}") shouldHaveSize 1
-        h.events(AUDIT, "$SERVICE/${def.name}") shouldHaveSize 1
+        // changed assertion (INV-AC-30818): the two repeats add one entry each, 1 -> 3
+        h.events(AUDIT, "$SERVICE/${def.name}") shouldHaveSize 3
 
         // INV-Q-3039: the scheduled run of the same interval is keyed apart and still runs.
         first.runtime.fire(def.name)[e1] shouldBe FireResult.RAN
+    }
+
+    @ParameterizedTest(name = "{displayName}[{0}]")
+    @ValueSource(strings = ["postgres:17", "postgres:18"])
+    fun `INV-AC-30818 a repeated run-now adds one entry with no prior state, also where the scope is paused`(
+        image: String,
+    ) {
+        val h = harness(image)
+        val replica = h.replica("svc-1", MutableClock(START.plus(Duration.ofMinutes(12))), authorizer)
+        val def = job("ac30818-despatch")
+        replica.runtime.register(def, entities) { }
+        val aggregate = "$SERVICE/${def.name}"
+        replica.inA { pause(request(engineer, def.name, E1), START.plus(Duration.ofHours(3))) }
+
+        replica.inA { runNow(request(engineer, def.name, E1)) }
+        val first = h.events(AUDIT, aggregate)
+        first shouldHaveSize 2
+        first.last()["data"].toString() shouldContain "pausesInForce"
+        val runs = h.runs(def.name)
+
+        val again = replica.inA { runNow(request(engineer, def.name, E1)) }
+
+        again.shouldBeInstanceOf<JobCommandOutcome.Done<JobRunState>>().created shouldBe false
+        val after = h.events(AUDIT, aggregate)
+        after shouldHaveSize 3
+        val repeat = after.last()["data"].toString()
+        repeat shouldContain "runJobNow"
+        repeat shouldContain engineer
+        repeat shouldContain "E-001"
+        (repeat.contains("pausesInForce")) shouldBe false
+        h.runs(def.name) shouldBe runs
     }
 
     @ParameterizedTest(name = "{displayName}[{0}]")

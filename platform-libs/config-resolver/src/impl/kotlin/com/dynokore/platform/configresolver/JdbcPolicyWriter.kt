@@ -306,6 +306,34 @@ class JdbcPolicyWriter(
         )
     }
 
+    override fun recordReplay(command: SetPolicyCommand) {
+        val definition = checks.lookup(command.key)
+        val key = definition.key
+        val target = checks.targetOf(definition, command.scope, command.level)
+        // the first call refused a missing or blank reason (REASON_REQUIRED), so a stored replay has one
+        val reason = checkNotNull(command.reason?.takeIf { it.isNotBlank() }) { "$key: a stored replay has a reason" }
+        audit.record(
+            AuditEntry(command.actor.principal, SET_POLICY, target.scopeText, reason, null),
+            payloads.contextOf(key, target, command.correlation, command.causation),
+        )
+    }
+
+    override fun recordReplay(command: AcknowledgeRelaxationCommand) {
+        val definition = checks.lookup(command.key)
+        val target = checks.targetOf(definition, command.scope, command.level)
+        audit.record(
+            AuditEntry(
+                actor = command.actor.principal,
+                action = ACKNOWLEDGE_CONTROL_RELAXATION,
+                scope = target.scopeText,
+                // the reason rule of the first call (INV-AC-30793)
+                reason = command.reason?.takeIf { it.isNotBlank() } ?: command.causation.value,
+                priorStateJson = null,
+            ),
+            payloads.contextOf(definition.key, target, command.correlation, command.causation),
+        )
+    }
+
     private fun acknowledgementRow(
         command: AcknowledgeRelaxationCommand,
         target: SettingTarget,

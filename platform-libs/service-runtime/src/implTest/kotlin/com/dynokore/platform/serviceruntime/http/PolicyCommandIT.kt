@@ -1,7 +1,11 @@
 package com.dynokore.platform.serviceruntime.http
 
 import com.dynokore.platform.configresolver.ScopeLevel
+import com.dynokore.platform.tenancykernel.TenantId
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -344,5 +348,127 @@ class PolicyCommandIT : PolicyHttpBase() {
         complete.body.get("complete").asBoolean() shouldBe true
         complete.body.get("acknowledgements").size() shouldBe 2
         s.post(set, client(PolicyOp.SET, clientRelaxation), approver).ok()
+    }
+
+    private fun Service.audits(of: TenantId = tenant) = h.audits(of)
+
+    @OnPostgres
+    fun `INV-AC-30818 a replay of setPolicy and of acknowledgeControlRelaxation adds one entry, no prior state`(
+        image: String,
+    ) {
+        val s = Service(image)
+        val approver = s.user("approver", "E-1", roleSet = setOf("tax.approver"))
+        val set =
+            request(PolicyOp.SET, ScopeLevel.TENANT, s.tenant.toString(), selection = RequestFields(reason = "r1"))
+        val setKey = UUID.randomUUID().toString()
+        val admin = s.tenantUser()
+        val first = s.post(PolicyOp.SET.path("VP-12"), set, admin, setKey).ok()
+        val ack =
+            request(
+                PolicyOp.ACK,
+                ScopeLevel.ENTITY,
+                "E-1",
+                "E-1",
+                RequestFields(option = "NEXT_WORKING_DAY", asRole = "tax.approver", reason = "r2"),
+            )
+        val ackKey = UUID.randomUUID().toString()
+        val firstAck = s.post(PolicyOp.ACK.path("VP-62"), ack, approver, ackKey).ok()
+        val stored = s.stored()
+        val before = s.audits()
+        before shouldHaveSize 2
+        val calls = s.writer.calls
+
+        s.post(PolicyOp.SET.path("VP-12"), set, admin, setKey).ok().body shouldBe first.body
+        val afterSet = s.audits()
+        afterSet shouldHaveSize 3
+        val setEntry = afterSet.last()["data"].toString()
+        setEntry shouldContain "setPolicy"
+        setEntry shouldContain "\"u1\""
+        setEntry shouldContain "r1"
+        setEntry shouldNotContain "prior"
+
+        // the first call's scope text is the replay's
+        fun scopeOf(row: Map<String, Any?>) =
+            Regex("\"scope\":\\s*\"([^\"]*)\"").find(row["data"].toString())!!.groupValues[1]
+        scopeOf(afterSet.last()) shouldBe scopeOf(before.first())
+
+        s.post(PolicyOp.ACK.path("VP-62"), ack, approver, ackKey).ok().body shouldBe firstAck.body
+        val afterAck = s.audits()
+        afterAck shouldHaveSize 4
+        val ackEntry = afterAck.last()["data"].toString()
+        ackEntry shouldContain "acknowledgeControlRelaxation"
+        ackEntry shouldContain "approver"
+
+        // the reason rule of the first call: the same text as the first acknowledgement's entry
+        fun reasonOf(row: Map<String, Any?>) =
+            Regex("\"reason\":\\s*\"([^\"]*)\"").find(row["data"].toString())!!.groupValues[1]
+        reasonOf(afterAck.last()) shouldBe reasonOf(before[1])
+        ackEntry shouldNotContain "prior"
+        // no new call to the write paths, no setting row
+        s.writer.calls shouldBe calls
+        s.stored() shouldBe stored
+        s.writer.replays shouldHaveSize 2
+    }
+
+    @OnPostgres
+    fun `INV-AC-30818 a stored replay of setPolicy at INSTALLATION adds one entry under the platform tenant`(
+        image: String,
+    ) {
+        val s = Service(image)
+        val operator = s.operator("op-30818", setOf("platform.engineer"))
+        val body =
+            request(PolicyOp.SET, ScopeLevel.INSTALLATION, selection = RequestFields(option = "Y", reason = "inst"))
+        val key = UUID.randomUUID().toString()
+        val first = s.post(PolicyOp.SET.path("VP-72"), body, operator, key).ok()
+
+        fun mine() = s.audits(TenantId.PLATFORM).filter { it["data"].toString().contains("op-30818") }
+        mine() shouldHaveSize 1
+
+        s.post(PolicyOp.SET.path("VP-72"), body, operator, key).ok().body shouldBe first.body
+
+        val after = mine()
+        after shouldHaveSize 2
+        after.last()["data"].toString() shouldContain "setPolicy"
+        after.last()["data"].toString() shouldContain "inst"
+        after.last()["data"].toString() shouldNotContain "prior"
+    }
+
+    @OnPostgres
+    fun `INV-AC-30818 a replay of a stored refusal, an in-flight call and a different body add no entry`(
+        image: String,
+    ) {
+        val s = Service(image)
+        val token = s.tenantUser()
+        val path = PolicyOp.SET.path("VP-12")
+        val refusing =
+            request(PolicyOp.SET, ScopeLevel.TENANT, s.tenant.toString(), selection = RequestFields(reason = null))
+        val key = UUID.randomUUID().toString()
+        s.post(path, refusing, token, key).refused(PolicyErrorCode.REASON_REQUIRED)
+        s.post(path, refusing, token, key).refused(PolicyErrorCode.REASON_REQUIRED)
+        s
+            .post(
+                path,
+                request(PolicyOp.SET, ScopeLevel.TENANT, s.tenant.toString(), selection = RequestFields(option = "A")),
+                token,
+                key,
+            ).closed(ClosedErrorCode.DIFFERENT_REQUEST)
+        s.audits() shouldHaveSize 0
+        s.writer.replays shouldHaveSize 0
+    }
+
+    @OnPostgres
+    fun `INV-AC-30818 a policy replay is not answered when its audit entry cannot be recorded`(image: String) {
+        val s = Service(image)
+        val token = s.tenantUser()
+        val body = request(PolicyOp.SET, ScopeLevel.TENANT, s.tenant.toString())
+        val path = PolicyOp.SET.path("VP-12")
+        val key = UUID.randomUUID().toString()
+        s.post(path, body, token, key).ok()
+        s.writer.onReplay = { error("audit store down") }
+        s.post(path, body, token, key).closed(ClosedErrorCode.INTERNAL_ERROR)
+        s.audits() shouldHaveSize 1
+        s.writer.onReplay = {}
+        s.post(path, body, token, key).ok()
+        s.audits() shouldHaveSize 2
     }
 }

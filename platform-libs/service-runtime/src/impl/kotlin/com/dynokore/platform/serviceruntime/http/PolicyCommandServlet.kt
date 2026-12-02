@@ -127,15 +127,41 @@ class PolicyCommandServlet(
                 val outcome =
                     CommandHttp.bound(scope, principal) {
                         scope.transactions.inTransaction {
-                            idempotency.once(principal.tenant, principal.actor, admitted.parsed.key, fingerprint) {
-                                executeDecided(admitted.parsed, principal, correlation)
-                            }
+                            idempotency
+                                .once(principal.tenant, principal.actor, admitted.parsed.key, fingerprint) {
+                                    executeDecided(admitted.parsed, principal, correlation)
+                                }.also { recordReplay(it, admitted.parsed, principal, correlation) }
                         }
                     }
                 CommandHttp.answer(outcome, correlation)
             }
         }
     }
+
+    /**
+     * INV-REQ-2588: a stored 2xx replay writes one audit entry in the open transaction before it answers; a failing
+     * writer throws, so the stored answer is not returned. A stored refusal is no successful replay. No permission is
+     * decided and no state is written.
+     */
+    private fun recordReplay(
+        outcome: IdempotencyOutcome,
+        parsed: Parsed,
+        principal: EndUserPrincipal,
+        correlation: String,
+    ) {
+        if (outcome !is IdempotencyOutcome.Replay || outcome.response.status !in HTTP_OK_FIRST..HTTP_OK_LAST) return
+        val key = VariationPointKey(parsed.variationPoint.takeIf { KEY.matches(it) } ?: throw UnknownKey())
+        val scopeOf = parsed.policyScope(scope.tenants.current().takeUnless { it.isPlatform })
+        val context =
+            CommandContext(key, scopeOf, Actor(principal.actor), CorrelationId(correlation), causationOf(parsed))
+        if (parsed.acknowledge) {
+            writer.recordReplay(acknowledgeCommand(parsed, context))
+        } else {
+            writer.recordReplay(setCommand(parsed, context))
+        }
+    }
+
+    private fun causationOf(parsed: Parsed) = CausationId("idempotency-key:${parsed.key}")
 
     private fun admit(
         request: HttpServletRequest,
@@ -399,11 +425,13 @@ class PolicyCommandServlet(
             val key = VariationPointKey(parsed.variationPoint.takeIf { KEY.matches(it) } ?: throw UnknownKey())
             val scopeOf = parsed.policyScope(scope.tenants.current().takeUnless { it.isPlatform })
             val correlationId = CorrelationId(correlation)
-            val causation = CausationId("idempotency-key:${parsed.key}")
+            val context = CommandContext(key, scopeOf, actor, correlationId, causationOf(parsed))
             if (parsed.acknowledge) {
-                acknowledge(parsed, CommandContext(key, scopeOf, actor, correlationId, causation))
+                PolicyCommandResponses.relaxationResponse(
+                    writer.acknowledgeControlRelaxation(acknowledgeCommand(parsed, context)),
+                )
             } else {
-                set(parsed, CommandContext(key, scopeOf, actor, correlationId, causation))
+                PolicyCommandResponses.settingResponse(writer.setPolicy(setCommand(parsed, context)))
             }
         } catch (_: UnknownKey) {
             Problems.policy(PolicyErrorCode.UNKNOWN_VARIATION_POINT, correlation)
@@ -444,49 +472,41 @@ class PolicyCommandServlet(
         val causation: CausationId,
     )
 
-    private fun acknowledge(
+    private fun acknowledgeCommand(
         parsed: Parsed,
         context: CommandContext,
-    ): StoredResponse {
-        val command =
-            AcknowledgeRelaxationCommand(
-                context.key,
-                context.scopeOf,
-                parsed.level,
-                parsed.selected,
-                parsed.effectiveDate,
-                context.actor,
-                checkNotNull(parsed.asRole),
-                context.correlationId,
-                context.causation,
-                parsed.relaxation,
-                parsed.reason,
-            )
-        return PolicyCommandResponses.relaxationResponse(writer.acknowledgeControlRelaxation(command))
-    }
+    ) = AcknowledgeRelaxationCommand(
+        context.key,
+        context.scopeOf,
+        parsed.level,
+        parsed.selected,
+        parsed.effectiveDate,
+        context.actor,
+        checkNotNull(parsed.asRole),
+        context.correlationId,
+        context.causation,
+        parsed.relaxation,
+        parsed.reason,
+    )
 
-    private fun set(
+    private fun setCommand(
         parsed: Parsed,
         context: CommandContext,
-    ): StoredResponse {
-        val command =
-            SetPolicyCommand(
-                context.key,
-                context.scopeOf,
-                parsed.level,
-                parsed.selected,
-                parsed.effectiveDate,
-                parsed.reason,
-                context.actor,
-                context.correlationId,
-                context.causation,
-                parsed.source,
-                parsed.profileRef,
-                parsed.profileVersion,
-                parsed.relaxation,
-            )
-        return PolicyCommandResponses.settingResponse(writer.setPolicy(command))
-    }
+    ) = SetPolicyCommand(
+        context.key,
+        context.scopeOf,
+        parsed.level,
+        parsed.selected,
+        parsed.effectiveDate,
+        parsed.reason,
+        context.actor,
+        context.correlationId,
+        context.causation,
+        parsed.source,
+        parsed.profileRef,
+        parsed.profileVersion,
+        parsed.relaxation,
+    )
 
     /** A key the catalogue could never register (config-resolver keys are VP-nn or VP-nnn): not registered. */
     private class UnknownKey : RuntimeException()
@@ -508,6 +528,8 @@ class PolicyCommandServlet(
         private val KEY = Regex("^VP-[0-9]{2,3}$")
         private const val JSON = "application/json"
         private const val MAX_BODY = 64 * 1024
+        private const val HTTP_OK_FIRST = 200
+        private const val HTTP_OK_LAST = 299
         private const val MAX_REASON = 500
         private const val MAX_PROFILE_REF = 64
         private const val HTTP_ERRORS = 400

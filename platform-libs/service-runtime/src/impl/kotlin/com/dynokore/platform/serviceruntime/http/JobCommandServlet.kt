@@ -7,6 +7,8 @@ import com.dynokore.platform.outboxandqueue.TenantScope
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipalResolver
 import com.dynokore.platform.serviceruntime.identity.TokenIssuerUnavailableException
+import com.dynokore.platform.serviceruntime.jobs.JobCommand
+import com.dynokore.platform.serviceruntime.jobs.JobCommandJournal
 import com.dynokore.platform.serviceruntime.jobs.JobCommandOutcome
 import com.dynokore.platform.serviceruntime.jobs.JobCommandRequest
 import com.dynokore.platform.serviceruntime.jobs.JobCommands
@@ -128,10 +130,48 @@ class JobCommandServlet(
                     ) { recorder ->
                         execute(admitted.action, admitted.parsed, admitted.principal, correlation, recorder)
                     }
+                if (outcome is IdempotencyOutcome.Replay) recordReplay(admitted, outcome.response, correlation)
                 CommandHttp.answer(outcome, correlation)
             }
         }
     }
+
+    /**
+     * INV-REQ-2588: a stored 2xx replay of runJobNow or pauseJob writes one audit entry before it answers; a failing
+     * writer throws, so the stored answer is not returned. resumeJob is not a listed operation, and a stored
+     * refusal is no successful replay.
+     */
+    private fun recordReplay(
+        admitted: Admitted,
+        stored: StoredResponse,
+        correlation: String,
+    ) {
+        val command =
+            when (admitted.action) {
+                JobAction.RUN -> JobCommand.RUN_NOW
+                JobAction.PAUSE -> JobCommand.PAUSE
+                JobAction.RESUME -> return
+            }
+        if (stored.status !in HTTP_OK_FIRST..HTTP_OK_LAST) return
+        val request = commandRequest(admitted.parsed, admitted.principal, correlation, null)
+        CommandHttp.bound(scope, admitted.principal) { commands.recordReplay(request, command) }
+    }
+
+    private fun commandRequest(
+        parsed: ParsedJobCommand,
+        principal: EndUserPrincipal,
+        correlation: String,
+        journal: JobCommandJournal?,
+    ) = JobCommandRequest(
+        actor = principal.actor,
+        job = parsed.job,
+        entity = parsed.entity,
+        idempotencyKey = parsed.key,
+        reason = parsed.reason,
+        correlation = CorrelationId(correlation),
+        causation = CausationId("idempotency-key:${parsed.key}"),
+        journal = journal,
+    )
 
     private fun admit(
         request: HttpServletRequest,
@@ -187,16 +227,7 @@ class JobCommandServlet(
             }
         val command =
             try {
-                JobCommandRequest(
-                    actor = principal.actor,
-                    job = parsed.job,
-                    entity = parsed.entity,
-                    idempotencyKey = parsed.key,
-                    reason = parsed.reason,
-                    correlation = CorrelationId(correlation),
-                    causation = CausationId("idempotency-key:${parsed.key}"),
-                    journal = journal,
-                )
+                commandRequest(parsed, principal, correlation, journal)
             } catch (invalid: IllegalArgumentException) {
                 return Problems.contractViolation(invalid.message.orEmpty(), correlation)
             }
@@ -244,6 +275,8 @@ class JobCommandServlet(
         private val ROUTE = Regex("^/internal/v1/jobs/([^/]+)/(run|pause|resume)$")
         private const val JSON = "application/json"
         private const val MAX_BODY = 16 * 1024
+        private const val HTTP_OK_FIRST = 200
+        private const val HTTP_OK_LAST = 299
         private const val HTTP_ERRORS = 400
         private val log = LoggerFactory.getLogger(JobCommandServlet::class.java)
     }

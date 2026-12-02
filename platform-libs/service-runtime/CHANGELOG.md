@@ -6,6 +6,13 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.5.0] - 2026-12-02
+### Added
+- INV-T-30819 (INV-AC-30818, INV-REQ-2588): `DeclaredOperation.auditsRepeats` (no default; true exactly when the operationId is listed in `catalogue/audited-operations.tsv` of platform-contracts); `OperationRegistry.declare` refuses `auditsRepeats` with `audited` false. `JobCommands.recordReplay` (no default body). An implementer of either interface states the new member when it takes this version.
+
+### Changed
+- INV-T-30819 (INV-AC-30818, INV-REQ-2588): a successful repeat of an operation that is audited and declares `auditsRepeats` writes one audit entry with no prior state; a same-end pause, a resume with nothing paused and a repeated run-now each write one entry with no prior state; a stored 2xx replay of pauseJob, runJobNow, setPolicy and acknowledgeControlRelaxation writes one entry before it answers (resumeJob, not a listed operation, writes none). A failing audit writer fails the repeat or replay. Takes `config-resolver` 6.4.0.
+
 ## [15.4.1] - 2026-12-02
 ### Changed
 - Version step only (G-DVS, INV-T-31273, INV-AC-31271): the published bytes change because the dependency `outbox-and-queue` steps to 6.33.0; no code change in this module.
