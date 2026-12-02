@@ -27,7 +27,4 @@ class ResolveGroupConfiguration {
 
     @Bean
     fun resolveGroupProblemMapper() = ResolveGroupProblemMapper()
-
-    @Bean
-    fun resolveGroupJacksonModule() = ResolveGroupJacksonModule()
 }
