@@ -2,6 +2,7 @@ package com.dynokore.gst.reconciliation.adapters.http
 
 import com.dynokore.gst.catalogue.ErrorCode
 import com.dynokore.gst.reconciliation.application.run.GetReconciliation
+import com.dynokore.gst.reconciliation.application.run.GetRun
 import com.dynokore.gst.reconciliation.application.run.ListIntraTenantPairs
 import com.dynokore.gst.reconciliation.application.run.UnpairedSide
 import com.dynokore.gst.reconciliation.application.workpaper.AnnotateVariance
@@ -59,6 +60,7 @@ open class ReconciliationController(
     private val tenants: TenantContext,
     private val retryAfter: PendingRetryAfter,
     private val annotateVariance: AnnotateVariance,
+    private val getRun: GetRun,
     private val listIntraTenantPairs: ListIntraTenantPairs,
     private val readAuthority: ReconciliationReadAuthority,
     private val requests: ObjectProvider<HttpServletRequest>,

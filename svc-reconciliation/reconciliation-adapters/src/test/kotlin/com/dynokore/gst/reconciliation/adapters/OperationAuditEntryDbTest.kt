@@ -7,6 +7,7 @@ import com.dynokore.gst.reconciliation.adapters.http.AttestationRefusalCode
 import com.dynokore.gst.reconciliation.adapters.http.ExportAuthority
 import com.dynokore.gst.reconciliation.adapters.http.PendingRetryAfter
 import com.dynokore.gst.reconciliation.adapters.http.ReconciliationController
+import com.dynokore.gst.reconciliation.adapters.http.ReconciliationReadAuthority
 import com.dynokore.gst.reconciliation.adapters.http.ReturnsController
 import com.dynokore.gst.reconciliation.adapters.http.RunsController
 import com.dynokore.gst.reconciliation.adapters.http.WorkPaperViewAuthority
@@ -21,7 +22,9 @@ import com.dynokore.gst.reconciliation.application.returns.StoredReturn
 import com.dynokore.gst.reconciliation.application.returns.UploadGstReturn
 import com.dynokore.gst.reconciliation.application.run.GetReconciliation
 import com.dynokore.gst.reconciliation.application.run.GetRun
+import com.dynokore.gst.reconciliation.application.run.ListIntraTenantPairs
 import com.dynokore.gst.reconciliation.application.run.ListRuns
+import com.dynokore.gst.reconciliation.application.run.PairingRecordsReader
 import com.dynokore.gst.reconciliation.application.run.ReturnRecorded
 import com.dynokore.gst.reconciliation.application.run.RunItems
 import com.dynokore.gst.reconciliation.application.workpaper.AnnotateVariance
@@ -231,6 +234,9 @@ class OperationAuditEntryDbTest : RunStoreDbFixture() {
             PendingRetryAfter(1),
             AnnotateVariance(reader, annotations, attestations, clock),
             GetRun(reader),
+            ListIntraTenantPairs(PairingRecordsReader { _, _, _, _, _ -> error("this fixture never lists pairs") }),
+            ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides") },
+            DefaultListableBeanFactory().getBeanProvider(HttpServletRequest::class.java),
             writer,
         )
 

@@ -7,6 +7,7 @@ import com.dynokore.gst.reconciliation.adapters.persistence.JooqCompletedRuns
 import com.dynokore.gst.reconciliation.adapters.persistence.JooqReturnRecorded
 import com.dynokore.gst.reconciliation.adapters.persistence.JooqRunReader
 import com.dynokore.gst.reconciliation.application.run.GetReconciliation
+import com.dynokore.gst.reconciliation.application.run.GetRun
 import com.dynokore.gst.reconciliation.application.run.ListIntraTenantPairs
 import com.dynokore.gst.reconciliation.application.run.PairingRecordsReader
 import com.dynokore.gst.reconciliation.application.run.ReturnRecorded
@@ -134,6 +135,7 @@ class GetReconciliationEndpointTest : RunStoreDbFixture() {
             LazyRunAttestations { session.dsl() },
             Clock.systemUTC(),
         ),
+        GetRun(runs),
         ListIntraTenantPairs(PairingRecordsReader { _, _, _, _, _ -> error("this fixture never lists pairs") }),
         ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides") },
         DefaultListableBeanFactory().getBeanProvider(HttpServletRequest::class.java),

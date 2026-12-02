@@ -4,6 +4,7 @@ import com.dynokore.gst.reconciliation.adapters.http.PendingRetryAfter
 import com.dynokore.gst.reconciliation.adapters.http.ReconciliationController
 import com.dynokore.gst.reconciliation.adapters.http.ReconciliationReadAuthority
 import com.dynokore.gst.reconciliation.application.run.GetReconciliation
+import com.dynokore.gst.reconciliation.application.run.GetRun
 import com.dynokore.gst.reconciliation.application.run.ListIntraTenantPairs
 import com.dynokore.gst.reconciliation.application.run.PairingRecordsReader
 import com.dynokore.gst.reconciliation.application.run.RunReader
@@ -139,9 +140,11 @@ class IntraTenantPairsAuthorityTest {
                 tenants,
                 PendingRetryAfter(1),
                 AnnotateVariance(unused, annotations as RunAnnotations, { _, _ -> error("unused") }, Clock.systemUTC()),
+                GetRun(unused),
                 ListIntraTenantPairs(reader),
                 authority,
                 beans.getBeanProvider(HttpServletRequest::class.java),
+                DiscardingAuditWriter,
             )
         return controller.listIntraTenantPairs("E1", "2026-Q3", 100, null)
     }

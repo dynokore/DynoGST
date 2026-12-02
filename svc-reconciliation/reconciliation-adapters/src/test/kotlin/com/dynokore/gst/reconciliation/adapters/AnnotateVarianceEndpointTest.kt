@@ -6,6 +6,7 @@ import com.dynokore.gst.reconciliation.adapters.http.ReconciliationController
 import com.dynokore.gst.reconciliation.adapters.http.ReconciliationReadAuthority
 import com.dynokore.gst.reconciliation.adapters.persistence.JooqReturnRecorded
 import com.dynokore.gst.reconciliation.application.run.GetReconciliation
+import com.dynokore.gst.reconciliation.application.run.GetRun
 import com.dynokore.gst.reconciliation.application.run.ListIntraTenantPairs
 import com.dynokore.gst.reconciliation.application.run.PairingRecordsReader
 import com.dynokore.gst.reconciliation.application.run.ReturnRecorded
@@ -42,6 +43,7 @@ class AnnotateVarianceEndpointTest : RunStoreDbFixture() {
                 LazyRunAttestations { session.dsl() },
                 clock,
             ),
+            GetRun(reader),
             ListIntraTenantPairs(PairingRecordsReader { _, _, _, _, _ -> error("this fixture never lists pairs") }),
             ReconciliationReadAuthority { _, _, _ -> error("this fixture never decides") },
             DefaultListableBeanFactory().getBeanProvider(HttpServletRequest::class.java),
