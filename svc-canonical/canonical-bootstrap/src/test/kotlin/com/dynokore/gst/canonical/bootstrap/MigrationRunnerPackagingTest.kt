@@ -7,7 +7,10 @@ import java.io.ByteArrayInputStream
 import java.util.jar.JarInputStream
 import java.util.zip.ZipFile
 
-/** Packaging proof for the migration Job launch path (INV-T-31131): the boot jar holds the runner and Flyway's Boot module. */
+/**
+ * Packaging proof for the migration Job launch path (INV-T-31131): the boot jar holds the runner and
+ * Flyway's Spring Boot module.
+ */
 class MigrationRunnerPackagingTest {
     private val launcher = "org/springframework/boot/loader/launch/PropertiesLauncher.class"
     private val runnerClasses =
@@ -33,7 +36,12 @@ class MigrationRunnerPackagingTest {
     fun `INV-AC-31130 the boot jar holds the runner, PropertiesLauncher and Flyway's Spring Boot module`() {
         val path = checkNotNull(System.getProperty("gst.boot.jar")) { "gst.boot.jar is not set" }
         ZipFile(path).use { zip ->
-            val names = zip.entries().asSequence().map { it.name }.toList()
+            val names =
+                zip
+                    .entries()
+                    .asSequence()
+                    .map { it.name }
+                    .toList()
             assertEquals(1, names.count { it == launcher }, "PropertiesLauncher entry")
 
             fun one(regex: Regex): String {
