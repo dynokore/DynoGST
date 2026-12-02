@@ -40,3 +40,9 @@ openapi.yaml	/components/schemas/SampleCheckRecord/properties/result/type	equals
 openapi.yaml	/components/schemas/SampleCheckRecord/properties/result/x-extensible-enum	equals	["PASSED","FAILED"]	INV-REQ-1036
 openapi.yaml	/components/schemas/SampleCheckRecord/properties/result/enum	absent	-	INV-REQ-1036
 openapi.yaml	/components/schemas/SampleCheckRecord/required	equals	["checkId","entityRef","scenario","submissionType","sampleSha256","result","textFound","missingWording","checkedAt","checkedBy"]	INV-REQ-1036
+openapi.yaml	/paths/~1bff~1document-search/get/x-operation/kind	equals	"PERMISSION"	INV-REQ-871
+openapi.yaml	/paths/~1bff~1document-search/get/x-operation/permission	equals	"submission.view-status"	INV-REQ-871
+openapi.yaml	/paths/~1bff~1entities~1{entityRef}~1rendition-evidence/get/x-operation/kind	equals	"PERMISSION"	INV-REQ-1036
+openapi.yaml	/paths/~1bff~1entities~1{entityRef}~1rendition-evidence/get/x-operation/permission	equals	"rendition-evidence.view"	INV-REQ-1036
+openapi.yaml	/paths/~1bff~1entities~1{entityRef}~1rendition-sample-checks~1{checkId}~1content/get/x-operation/kind	equals	"PERMISSION"	INV-REQ-1036
+openapi.yaml	/paths/~1bff~1entities~1{entityRef}~1rendition-sample-checks~1{checkId}~1content/get/x-operation/permission	equals	"rendition-evidence.view"	INV-REQ-1036

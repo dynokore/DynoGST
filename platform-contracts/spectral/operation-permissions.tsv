@@ -40,6 +40,9 @@ console-bff	getPortfolio	period-readiness.view
 console-bff	getOverridePreview	exception.view
 console-bff	getPeriodOverridePreview	exception.view
 console-bff	getIntraTenantPairs	reconciliation.view
+console-bff	searchDocuments	submission.view-status
+console-bff	getEntityRenditionEvidence	rendition-evidence.view
+console-bff	getRenditionSampleContent	rendition-evidence.view
 reconciliation	projectBackfillEffect	backfill.approve
 reconciliation	getWorkPaper	work-paper.view
 reconciliation	listRuns	reconciliation.view
