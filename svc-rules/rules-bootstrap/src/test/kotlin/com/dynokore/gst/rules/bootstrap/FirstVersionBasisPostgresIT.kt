@@ -305,6 +305,27 @@ class FirstVersionBasisPostgresIT(
     }
 
     @Test
+    fun `INV-AC-31382 the arming guard excludes the version's own row and counts only another version`() {
+        fun refused(
+            type: String,
+            version: String,
+        ) = runtime.inTenant(TenantId.PLATFORM) {
+            fetchValue("select rules.first_version_arm_refused(?, ?)", type, version)
+        }
+        for (own in listOf("ARMED", "SUPERSEDED")) {
+            val type = type()
+            val version = approvedFirst(type)
+            setStatus(type, version, own)
+            refused(type, version) shouldBe false
+            val other = v()
+            seed(type, other, "STAGED", today.plusDays(40))
+            run(type, other, true)
+            setStatus(type, other, "APPROVED")
+            refused(type, other) shouldBe true
+        }
+    }
+
+    @Test
     fun `INV-AC-31382 the arming function arms when no other version is armed or when a run is not first version`() {
         val type = type()
         val version = approvedFirst(type)
