@@ -203,7 +203,7 @@ class BuildPayloadTest {
     fun `INV-AC-26067 both layers block and the one rejection names both packs and every decision`() {
         val decision =
             RejectionDecision("PAY-002", "R-1", listOf(DecisionPackVersion("SCH", "1")), emptyList())
-        val schematron = PackVersionFact("schematron", "SCH-4")
+        val schematron = PackVersionFact(BuildPayload.SCHEMATRON_PACK_TYPE, "SCH-4")
         build(
             layerOne = { _, _ ->
                 LayerOneResult(
