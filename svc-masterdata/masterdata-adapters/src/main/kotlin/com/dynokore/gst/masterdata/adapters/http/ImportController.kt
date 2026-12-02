@@ -14,6 +14,7 @@ import com.dynokore.gst.masterdata.application.imports.ReadImportRecord
 import com.dynokore.gst.masterdata.application.permission.MasterdataPermissions
 import com.dynokore.gst.masterdata.application.permission.TenantPermission
 import com.dynokore.gst.masterdata.contract.api.ImportApi
+import com.dynokore.gst.masterdata.contract.model.ApprovedScheme
 import com.dynokore.gst.masterdata.contract.model.CounterpartyDryRunRejectedRow
 import com.dynokore.gst.masterdata.contract.model.CounterpartyDryRunRequest
 import com.dynokore.gst.masterdata.contract.model.CounterpartyDryRunResult
@@ -34,6 +35,7 @@ import com.dynokore.gst.masterdata.contract.model.RateDryRunStatus
 import com.dynokore.gst.masterdata.contract.model.RejectedRow
 import com.dynokore.gst.masterdata.domain.counterparty.ImportAnalysis
 import com.dynokore.gst.masterdata.domain.counterparty.ImportRow
+import com.dynokore.gst.masterdata.domain.counterparty.SchemeInput
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.MasterdataErrorCode
 import com.dynokore.platform.tenancykernel.TenantContext
@@ -100,7 +102,16 @@ open class ImportController(
             dryRun.handle(
                 actor,
                 request.fileHash,
-                rows.map { ImportRow(it.counterpartyRef, it.uen, it.legalName, it.addressLine1, it.postalCode) },
+                rows.map {
+                    ImportRow(
+                        it.counterpartyRef,
+                        it.uen,
+                        it.legalName,
+                        it.addressLine1,
+                        it.postalCode,
+                        importSchemes(it.approvedSchemes),
+                    )
+                },
             )
         val status = dryRunStatus(answer.record)
         if (answer.finished) return ResponseEntity.ok(checkNotNull(status.result))
@@ -109,6 +120,25 @@ open class ImportController(
             "/internal/v1/masterdata/counterparties/import/dry-runs/${answer.record.dryRunId}",
             RETRY_AFTER_SECONDS,
         )
+    }
+
+    /**
+     * The items of one row. The count (10) is bounded once, by the contract (`@Size(max = 10)` on the validated
+     * operation). The limits of `SchemeStatus` (scheme 1 to 20 characters) and of the evidence reference (256) are
+     * checked here, so a row the apply would refuse is refused at the dry run (OWASP ASVS V5).
+     */
+    private fun importSchemes(items: List<ApprovedScheme>?): List<SchemeInput>? {
+        if (items != null) {
+            items.forEach {
+                if (it.scheme.isBlank() || it.scheme.length > MAX_SCHEME_LENGTH) {
+                    CounterpartyChangeMapping.invalid("a scheme is 1 to $MAX_SCHEME_LENGTH characters")
+                }
+                if ((it.evidenceRef?.length ?: 0) > MAX_EVIDENCE_LENGTH) {
+                    CounterpartyChangeMapping.invalid("an evidenceRef is at most $MAX_EVIDENCE_LENGTH characters")
+                }
+            }
+        }
+        return CounterpartyChangeMapping.schemes(items)
     }
 
     override fun getCounterpartyImportDryRun(dryRunId: String): ResponseEntity<CounterpartyDryRunStatus> {
@@ -284,6 +314,8 @@ open class ImportController(
 
     private companion object {
         const val MAX_ROWS = 5000
+        const val MAX_SCHEME_LENGTH = 20
+        const val MAX_EVIDENCE_LENGTH = 256
         const val RETRY_AFTER_SECONDS = 2L
     }
 }

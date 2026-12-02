@@ -15,6 +15,7 @@ import com.dynokore.gst.masterdata.domain.counterparty.ImportRow
 import com.dynokore.gst.masterdata.domain.counterparty.ImportTarget
 import com.dynokore.gst.masterdata.domain.counterparty.PartyRef
 import com.dynokore.gst.masterdata.domain.counterparty.RejectedImportRow
+import com.dynokore.gst.masterdata.domain.counterparty.SchemeInput
 import com.dynokore.platform.outboxandqueue.UuidV7
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
@@ -26,6 +27,7 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
@@ -136,6 +138,17 @@ class JooqDryRunStore(
             it.legalName?.let { v -> node.put("legalName", v) }
             it.addressLine1?.let { v -> node.put("addressLine1", v) }
             it.postalCode?.let { v -> node.put("postalCode", v) }
+            // absent keeps no key; an empty list is an empty array
+            it.approvedSchemes?.let { items ->
+                val schemes = node.putArray("approvedSchemes")
+                items.forEach { item ->
+                    val n = schemes.addObject()
+                    n.put("scheme", item.scheme)
+                    n.put("effectiveFrom", item.effectiveFrom.toString())
+                    item.effectiveTo?.let { v -> n.put("effectiveTo", v.toString()) }
+                    item.evidenceRef?.let { v -> n.put("evidenceRef", v) }
+                }
+            }
         }
         return array.toString()
     }
@@ -148,6 +161,14 @@ class JooqDryRunStore(
                 text(it, "legalName"),
                 text(it, "addressLine1"),
                 text(it, "postalCode"),
+                it.get("approvedSchemes")?.takeIf { a -> a.isArray }?.values()?.map { item ->
+                    SchemeInput(
+                        checkNotNull(text(item, "scheme")),
+                        LocalDate.parse(checkNotNull(text(item, "effectiveFrom"))),
+                        text(item, "effectiveTo")?.let(LocalDate::parse),
+                        text(item, "evidenceRef"),
+                    )
+                },
             )
         }
 

@@ -3,6 +3,7 @@ package com.dynokore.gst.masterdata.bootstrap
 import com.dynokore.gst.masterdata.application.gapreport.SweepStaleRecords
 import com.dynokore.gst.masterdata.application.imports.ImportRecordBytes
 import com.dynokore.gst.masterdata.application.imports.ReadImportRecord
+import com.dynokore.gst.masterdata.contract.model.ApprovedScheme
 import com.dynokore.gst.masterdata.contract.model.CounterpartyAddress
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -15,6 +16,7 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.security.MessageDigest
 import java.time.Duration
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -61,12 +63,14 @@ class ImportTest {
             .digest(seed.toByteArray())
             .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
 
+    @Suppress("LongParameterList") // the five row fields and the optional items
     private fun row(
         ref: String?,
         uen: String?,
         name: String? = "ACME",
         line1: String? = "1 Raffles Place",
         postal: String? = "048616",
+        schemes: String? = null,
     ): String {
         val node = json.createObjectNode()
         ref?.let { node.put("counterpartyRef", it) }
@@ -74,8 +78,25 @@ class ImportTest {
         name?.let { node.put("legalName", it) }
         line1?.let { node.put("addressLine1", it) }
         postal?.let { node.put("postalCode", it) }
+        schemes?.let { node.set("approvedSchemes", json.readTree(it)) }
         return node.toString()
     }
+
+    private fun item(
+        scheme: String,
+        from: String = FROM,
+        to: String? = TO,
+        evidence: String? = null,
+    ): String {
+        val node = json.createObjectNode()
+        node.put("scheme", scheme)
+        node.put("effectiveFrom", from)
+        to?.let { node.put("effectiveTo", it) }
+        evidence?.let { node.put("evidenceRef", it) }
+        return node.toString()
+    }
+
+    private fun items(vararg item: String) = "[${item.joinToString(",")}]"
 
     private fun dryBody(
         fileHash: String,
@@ -532,6 +553,124 @@ class ImportTest {
             .run { context -> assertThat(context).hasFailed() }
     }
 
+    private fun RegistryEnv.hold(
+        party: String,
+        uen: String,
+    ) = ce.write(
+        party,
+        ce.request(
+            "UEN" to uen,
+            name = "ACME",
+            address = ADDRESS,
+            schemes = listOf(ApprovedScheme("MES", LocalDate.parse(FROM), null, "EV-H")),
+        ),
+    )
+
+    @Suppress("LongMethod") // one scenario: dry run, read back, apply, then the stored and the resolved items
+    private fun RegistryEnv.schemesRoundTrip(
+        provided: String,
+        seed: Int,
+    ) {
+        val entity = entity()
+        val h = hash("schemes-$provided")
+        val (a, b, held1) = List(3) { unique("CTP") }
+        val held2 = unique("CTP")
+        val (ua, ub, u1) = List(3) { uen(seed + it) }
+        val u2 = uen(seed + 3)
+        hold(held1, u1)
+        hold(held2, u2)
+        val withEvidence = items(item("MES", evidence = "EV-A"))
+        val rows =
+            listOf(
+                row(a, ua, schemes = withEvidence),
+                row(b, ub, schemes = items(item("MES"))),
+                row(held1, u1),
+                row(held2, u2, schemes = "[]"),
+            )
+        val (answer, dry) = dryRun(h, rows)
+        assertThat(answer.status).isEqualTo(200)
+        val dryRunId = dry.get("dryRunId").asString()
+        val stored = json.readTree(call("GET", "$prefix/counterparties/import/dry-runs/$dryRunId").body)
+        val changed =
+            stored
+                .get("result")
+                .get("preview")
+                .get("changes")
+                .values()
+                .filter { it.get("field").asString() == "approvedSchemes" }
+                .map { it.get("uen").asString() }
+        assertThat(changed).containsExactlyInAnyOrder(ua, ub, u2)
+        val applied = call("POST", "$prefix/counterparties/import", body = importBody(entity, dryRunId, h, 4, provided))
+        assertThat(applied.status).isEqualTo(201)
+        val importId = json.readTree(applied.body).get("importId").asString()
+        val date = LocalDate.parse(IN_PERIOD)
+        assertThat(ce.resolve(entity, "UEN", ua, date).approvedSchemes)
+            .containsExactly(ApprovedScheme("MES", LocalDate.parse(FROM), LocalDate.parse(TO), "EV-A"))
+        assertThat(ce.resolve(entity, "UEN", ub, date).approvedSchemes)
+            .containsExactly(ApprovedScheme("MES", LocalDate.parse(FROM), LocalDate.parse(TO), importId))
+        assertThat(ce.resolve(entity, "UEN", u1, date).approvedSchemes)
+            .containsExactly(ApprovedScheme("MES", LocalDate.parse(FROM), null, "EV-H"))
+        assertThat(ce.resolve(entity, "UEN", u2, date).approvedSchemes).isNullOrEmpty()
+        assertThat(n("counterparty_scheme_status", "party_ref in ('$a','$b') and provided_by = '$provided'"))
+            .isEqualTo(2)
+        assertThat(n("counterparty_scheme_status", "party_ref in ('$a','$b') and provided_by <> '$provided'"))
+            .isZero()
+    }
+
+    @Test
+    fun `INV-AC-29510 an import MIGRATED stores the supplied items, keeps the held ones and clears on empty`() =
+        runRegistry { env -> env.schemesRoundTrip("MIGRATED", 400) }
+
+    @Test
+    fun `INV-AC-29510 the same import declared INTERNAL stores the items with INTERNAL provenance`() =
+        runRegistry { env -> env.schemesRoundTrip("INTERNAL", 410) }
+
+    @Test
+    fun `INV-AC-29510 a row with 10 items is accepted and one with 11 is 400 SRT-001 and stores no dry run`() =
+        runRegistry { env ->
+            val ten =
+                env.dryRun(
+                    hash("ten"),
+                    listOf(row("R-10", uen(430), schemes = items(*Array(10) { item("S$it") }))),
+                )
+            assertThat(ten.first.status).isEqualTo(200)
+            val stored = env.n("counterparty_import_dry_run")
+            val eleven = listOf(row("R-11", uen(431), schemes = items(*Array(11) { item("S$it") })))
+            val (answer, body) = env.dryRun(hash("eleven"), eleven)
+            assertThat(answer.status).isEqualTo(400)
+            assertThat(body.get("code").asString()).isEqualTo("SRT-001")
+            assertThat(env.n("counterparty_import_dry_run")).isEqualTo(stored)
+        }
+
+    @Test
+    fun `INV-AC-29510 a row with 11 items, a reversed period or a blank or too long value is 400 SRT-001`() =
+        runRegistry { env ->
+            val before = env.fingerprint()
+            val dryRuns = env.n("counterparty_import_dry_run")
+            val bad =
+                mapOf(
+                    "11 items" to items(*Array(11) { item("S$it") }),
+                    "reversed period" to items(item("MES", from = "2026-06-01", to = "2026-05-31")),
+                    "blank scheme" to items(item("  ")),
+                    "empty scheme" to items(item("")),
+                    "21 character scheme" to items(item("S".repeat(21))),
+                    "257 character evidence" to items(item("MES", evidence = "E".repeat(257))),
+                )
+            bad.forEach { (name, schemes) ->
+                val (answer, _) = env.dryRun(hash(name), listOf(row("R-$name", uen(420), schemes = schemes)))
+                assertThat(answer.status).describedAs(name).isEqualTo(400)
+                assertThat(answer.body).describedAs(name).contains("SRT-001")
+            }
+            // the limits themselves pass: 10 items, a 20 character scheme, a 256 character evidence
+            val edge = items(*Array(9) { item("S$it") }, item("S".repeat(20), evidence = "E".repeat(256)))
+            assertThat(env.dryRun(hash("edge"), listOf(row("R-edge", uen(421), schemes = edge))).first.status)
+                .isEqualTo(200)
+            assertThat(env.n("counterparty_import_dry_run"))
+                .describedAs("only the edge case is stored")
+                .isEqualTo(dryRuns + 1)
+            assertThat(env.fingerprint()).isEqualTo(before)
+        }
+
     private fun parseCsv(text: String): List<Map<String, String>> {
         val lines = text.trimEnd().split("\r\n")
         val header = lines.first().split(",")
@@ -646,6 +785,9 @@ class ImportTest {
         }
 
     private companion object {
+        const val FROM = "2026-01-01"
+        const val TO = "2026-12-31"
+        const val IN_PERIOD = "2026-06-01"
         const val LATE_MILLIS = 2500L
         const val POLLS = 60
         const val POLL_MILLIS = 250L

@@ -34,13 +34,16 @@ internal object CounterpartyChangeMapping {
                 PostalAddress(it.addressLine1.blankToNull(), it.addressLine2.blankToNull(), it.postalCode.blankToNull())
             },
         arcsGstChargeAgreed = arcsGstChargeAgreed,
-        approvedSchemes =
-            approvedSchemes?.map {
-                val end = it.effectiveTo
-                if (end != null && end.isBefore(it.effectiveFrom)) invalid("effectiveTo is before effectiveFrom")
-                SchemeInput(it.scheme, it.effectiveFrom, end, it.evidenceRef.blankToNull())
-            },
+        approvedSchemes = schemes(approvedSchemes),
     )
+
+    /** The items of an `approvedSchemes` property: null stays null (absent), a blank evidenceRef becomes null. */
+    fun schemes(items: List<ApprovedScheme>?): List<SchemeInput>? =
+        items?.map {
+            val end = it.effectiveTo
+            if (end != null && end.isBefore(it.effectiveFrom)) invalid("effectiveTo is before effectiveFrom")
+            SchemeInput(it.scheme, it.effectiveFrom, end, it.evidenceRef.blankToNull())
+        }
 
     fun evidence(evidenceRef: String): String {
         if (evidenceRef.isBlank()) invalid("evidenceRef must not be blank")
