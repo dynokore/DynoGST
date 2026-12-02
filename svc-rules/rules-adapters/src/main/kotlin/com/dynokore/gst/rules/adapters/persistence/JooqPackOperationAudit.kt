@@ -59,7 +59,6 @@ object PackCallBinding {
  * succeeded, so a failure of the writer rolls the change back (INV-REQ-1226). The registry row of the pack is locked
  * before the prior state is read, so two calls on one pack are serialised. No role name is recorded (INV-Q-10647).
  */
-@Suppress("TooManyFunctions") // one recorder for the pack operations of INV-REQ-2588, a before/record pair for each
 class JooqPackOperationAudit(
     private val dsl: DSLContext,
     private val tenants: TenantContext,
