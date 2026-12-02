@@ -27,7 +27,9 @@ import java.util.UUID
  * tenant, or, for an operator action with no tenant, tenancy-kernel's reserved `TenantId.PLATFORM` bound by
  * `PlatformTenantBinding` with `EntityRef.PLATFORM` (INV-Q-2927 option D). The returned [Envelope] is the one
  * the outbox writer would have stamped (type `AuditEntryRecorded`, no `docsequence`); nothing is published.
- * Any failure of the insert surfaces as [AuditWriteFailed].
+ * Any failure of the insert surfaces as [AuditWriteFailed]. Its table has no column for a calling system, so [record]
+ * refuses an entry whose [AuditEntry.callingSystem] is non-null with [AuditWriteFailed] and writes nothing
+ * (INV-REQ-587; nothing is dropped silently).
  *
  * It is also the [AuditStager] of such a service (coordinator ruling INV-Q-4277): [stage] builds the same row and
  * writes nothing, for a SECURITY DEFINER function that writes its own entry (`purge_audit_entries`,
@@ -57,6 +59,9 @@ class LocalAuditWriter(
         entry: AuditEntry,
         context: EventContext,
     ): Envelope {
+        if (entry.callingSystem != null) {
+            throw AuditWriteFailed(IllegalArgumentException("the audit table has no column for a calling system"))
+        }
         val staged = stage(entry, context)
         try {
             insert(staged)

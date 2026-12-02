@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [6.4.1] - 2026-12-02
+### Changed
+- Version step only (G-DVS, INV-T-30258, INV-AC-30257): the published bytes change because the dependency `audit-log` steps to 4.1.0; no code change in this module.
+
 ## [6.4.0] - 2026-12-02
 ### Added
 - INV-T-30819 (INV-AC-30818, INV-REQ-2588): `PolicyWriter.recordReplay` for `SetPolicyCommand` and for `AcknowledgeRelaxationCommand`, with no default body. It records the audit entry of a stored replay: the action, scope text, event context and reason rule of the first call, no prior state, in the caller's open transaction; it decides no permission and writes no state. `JdbcPolicyWriter` implements both. An implementer of `PolicyWriter` outside this module adds them when it takes this version.

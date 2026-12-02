@@ -6,6 +6,13 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-02
+### Added
+- INV-T-30258 (INV-AC-30257, INV-REQ-587): `AuditEntry.callingSystem: String? = null` as its last property; the `AuditEntryRecorded` payload carries the member `callingSystem` exactly when it is non-null.
+
+### Changed
+- INV-T-30258 (INV-AC-30257, INV-REQ-587): `LocalAuditWriter.record` throws `AuditWriteFailed` for an entry whose `callingSystem` is non-null (its table has no column) and writes nothing.
+
 ## [4.0.44] - 2026-12-01
 ### Changed
 - Version step only (G-DVS, INV-T-31273, INV-AC-31271): the published bytes change because the dependency `outbox-and-queue` steps to 6.33.0; no code change in this module.

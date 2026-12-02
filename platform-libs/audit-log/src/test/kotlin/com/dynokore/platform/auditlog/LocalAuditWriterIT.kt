@@ -230,6 +230,35 @@ class LocalAuditWriterIT {
         }
     }
 
+    @ParameterizedTest(name = "{displayName}[{0}]")
+    @ValueSource(strings = ["postgres:17", "postgres:18"])
+    fun `INV-AC-30257 LocalAuditWriter record refuses an entry that carries a calling system and writes no row`(
+        image: String,
+    ) {
+        ControlPlane(image).use { cp ->
+            val tenant = TenantId(UUID.randomUUID())
+            val context = cp.context(tenant, EntityRef("entity-1"))
+            assertThrows(AuditWriteFailed::class.java) {
+                cp.tenants.bind(tenant, "operator-3") {
+                    cp.boundary.inTransaction {
+                        cp.audit.record(
+                            cp.entry("grantRole").copy(callingSystem = "erp"),
+                            context,
+                        )
+                    }
+                }
+            }
+            assertEquals(0, cp.count("select count(*) from controlplane.audit_entry", tenant))
+            // without the member the same entry is written, and its payload has no callingSystem
+            val envelope =
+                cp.tenants.bind(tenant, "operator-3") {
+                    cp.boundary.inTransaction { cp.audit.record(cp.entry("grantRole"), context) }
+                }
+            assertTrue(!envelope.dataJson.contains("callingSystem"))
+            assertEquals(1, cp.count("select count(*) from controlplane.audit_entry", tenant))
+        }
+    }
+
     /**
      * The fixture `control-plane-svc`: its `controlplane` schema holds the audit table and one state table, all
      * provisioned as init SQL before the container starts ([revokeInsert]: the runtime login holds no INSERT grant).

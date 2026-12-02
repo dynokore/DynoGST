@@ -6,6 +6,13 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.6.0] - 2026-12-02
+### Added
+- INV-T-30258 (INV-AC-30257, INV-REQ-587): `Principal.callingSystem` (internal constructor only; outside equality, hashCode and toString), read from the claim `calling_system` of a `filing-workflow` machine token when it is a string of 1 to 64 characters, else null; the token verdict does not depend on it. `MachineTokenFilter` binds the verified principal for the filter chain in `CurrentMachinePrincipal`.
+
+### Changed
+- INV-T-30258 (INV-AC-30257, INV-REQ-587): the audit-writer decorator replaces `callingSystem` with the principal's value when a `filing-workflow` principal is bound and the entry's actor is its id, and throws `AuditWriteFailed` without calling the delegate when that value is null; otherwise it clears the member. `stage()` throws `AuditWriteFailed` in the matching case and otherwise clears the member. Takes `audit-log` 4.1.0.
+
 ## [15.5.0] - 2026-12-02
 ### Added
 - INV-T-30819 (INV-AC-30818, INV-REQ-2588): `DeclaredOperation.auditsRepeats` (no default; true exactly when the operationId is listed in `catalogue/audited-operations.tsv` of platform-contracts); `OperationRegistry.declare` refuses `auditsRepeats` with `audited` false. `JobCommands.recordReplay` (no default body). An implementer of either interface states the new member when it takes this version.

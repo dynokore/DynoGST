@@ -11,6 +11,9 @@ import com.dynokore.platform.tenancykernel.BlankText
  * @property scope the entity or resource the action concerns.
  * @property reason why it was taken; `null` when none was given (an override always has one).
  * @property priorStateJson the state before the change as a JSON object, or `null` when there is none to record.
+ * @property callingSystem the calling system of a filing-workflow principal (INV-REQ-587), written as the member
+ *   `callingSystem` exactly when non-null; the platform writer of service-runtime sets it from the verified token and
+ *   never keeps a caller's value, and [LocalAuditWriter] refuses an entry that carries one.
  */
 data class AuditEntry(
     val actor: String,
@@ -18,6 +21,7 @@ data class AuditEntry(
     val scope: String,
     val reason: String? = null,
     val priorStateJson: String? = null,
+    val callingSystem: String? = null,
 ) {
     init {
         require(BlankText.isActor(actor)) { "audit actor must not be blank or hold a control character" }

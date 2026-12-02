@@ -49,7 +49,8 @@ internal sealed interface MachineVerdict {
  * `certification` on a line whose additional principal is `certification`. A `certification` token also needs the
  * claim `environment` equal to `SANDBOX` (exact), on every line. The principal carries the claim `environment` of the
  * verified token: absent gives null, a string gives [StructureEnvironment.of], any other JSON value gives
- * [StructureEnvironment.UNKNOWN].
+ * [StructureEnvironment.UNKNOWN]. For `principal_type` `filing-workflow` (exact) the principal also carries `calling_system`
+ * when that claim is a string of 1 to 64 characters, else null; a missing or bad claim never changes the verdict.
  */
 internal class MachineTokenVerifier(
     private val authority: AuthorityReplica?,
@@ -97,9 +98,21 @@ internal class MachineTokenVerifier(
                 scope,
                 jti,
                 environmentOf(claims),
+                callingSystemOf(machineType, claims),
             ),
         )
     }
+
+    /** The claim `calling_system` of a `filing-workflow` token when it is a string of 1 to 64 characters, else null (INV-REQ-587). */
+    private fun callingSystemOf(
+        machineType: String,
+        claims: JWTClaimsSet,
+    ): String? =
+        if (machineType == FILING_WORKFLOW) {
+            (claims.claims[CALLING_SYSTEM] as? String)?.takeIf { it.length in 1..MAX_CALLING_SYSTEM }
+        } else {
+            null
+        }
 
     private fun environmentOf(claims: JWTClaimsSet): StructureEnvironment? {
         val value = claims.claims[ENVIRONMENT]
@@ -154,6 +167,9 @@ internal class MachineTokenVerifier(
         const val CERTIFICATION = "certification"
         const val SANDBOX = "SANDBOX"
         const val ENVIRONMENT = "environment"
+        const val FILING_WORKFLOW = "filing-workflow"
+        const val CALLING_SYSTEM = "calling_system"
+        const val MAX_CALLING_SYSTEM = 64
         val TENANT_SCOPES = setOf("ingest", "filing-workflow", "reporting", CERTIFICATION)
     }
 }

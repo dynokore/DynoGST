@@ -32,7 +32,7 @@ internal data class MachineOperation(
  * [MachineTokenVerifier] and never reaches the end-user resolver. A bad token is 401 SRT-003, a valid token of the
  * wrong scope or a certification token outside SANDBOX 403 SRT-004; the handler is then not called. A verified
  * [Principal] (kind MACHINE) is left in [PRINCIPAL_ATTRIBUTE] and the matched [OperationKey] in [OperationKey.ATTRIBUTE], and its tenant is bound to [TenantContext] for the
- * request when it has one. Any other request, `/v10/...` and `/internal/v1/...` included, passes untouched.
+ * request when it has one. The principal is also bound in [CurrentMachinePrincipal] for the filter chain. Any other request, `/v10/...` and `/internal/v1/...` included, passes untouched.
  */
 class MachineTokenFilter internal constructor(
     private val verifier: MachineTokenVerifier,
@@ -70,10 +70,12 @@ class MachineTokenFilter internal constructor(
                 http.setAttribute(PRINCIPAL_ATTRIBUTE, verdict.principal)
                 http.setAttribute(OperationKey.ATTRIBUTE, OperationKey(line.method, line.template, line.payload.scope))
                 val tenant = verdict.principal.tenant
-                if (tenant == null) {
-                    chain.doFilter(request, response)
-                } else {
-                    tenants.getObject().bind(tenant, verdict.principal.id) { chain.doFilter(request, response) }
+                CurrentMachinePrincipal.callWith(verdict.principal) {
+                    if (tenant == null) {
+                        chain.doFilter(request, response)
+                    } else {
+                        tenants.getObject().bind(tenant, verdict.principal.id) { chain.doFilter(request, response) }
+                    }
                 }
             }
         }

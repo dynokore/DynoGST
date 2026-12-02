@@ -43,6 +43,9 @@ private const val MACHINE_KEY_PREFIX = "machine."
  * opaque (role vocabulary stays out of this library, ARC-16): non-null exactly for kind [PrincipalKind.MACHINE], part
  * of equality. Its [environment] is the claim `environment` of that token (null when absent, and for every principal
  * of the public constructor); it is not part of equality either, and no decision of [AuthorityReplica] reads it.
+ * Its [callingSystem] is the claim `calling_system` of a `filing-workflow` token (INV-REQ-587), set only by the
+ * internal constructor, null otherwise; it is not part of equality, hashCode or toString either, and no access
+ * decision reads it: only the audit writer does.
  */
 class Principal internal constructor(
     val id: String,
@@ -53,6 +56,7 @@ class Principal internal constructor(
     val tokenId: String? = null,
     val machineType: String? = null,
     val environment: StructureEnvironment? = null,
+    val callingSystem: String? = null,
 ) {
     constructor(id: String, kind: PrincipalKind) : this(id, kind, null, null, null, null, null) {
         require(kind != PrincipalKind.MACHINE) { "a machine principal is made only by a verified machine access token" }
@@ -106,7 +110,18 @@ class Principal internal constructor(
             scope: String? = null,
             tokenId: String? = null,
             environment: StructureEnvironment? = null,
-        ) = Principal(id, PrincipalKind.MACHINE, tenant, coverage, scope, tokenId, machineType, environment)
+            callingSystem: String? = null,
+        ) = Principal(
+            id,
+            PrincipalKind.MACHINE,
+            tenant,
+            coverage,
+            scope,
+            tokenId,
+            machineType,
+            environment,
+            callingSystem,
+        )
     }
 }
 

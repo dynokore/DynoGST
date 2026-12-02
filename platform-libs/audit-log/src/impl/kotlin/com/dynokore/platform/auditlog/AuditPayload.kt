@@ -24,6 +24,7 @@ internal object AuditPayload {
         node.put("scope", entry.scope)
         entry.reason?.let { node.put("reason", it) }
         entry.priorStateJson?.let { node.set("priorState", priorState(it, mapper)) }
+        entry.callingSystem?.let { node.put("callingSystem", it) }
         return mapper.writeValueAsString(node)
     }
 
