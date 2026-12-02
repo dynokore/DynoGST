@@ -585,6 +585,82 @@ class PackReplicaPlatformRowsDbTest {
             )
     }
 
+    // ---- the read order of the activated versions (INV-T-30675, INV-Q-31765) ------------------------------------
+
+    /** One calendar version and its activation as platform rows, inserted by the superuser fixture. */
+    private data class ActivationFixture(
+        val identifier: String,
+        val version: String,
+        val recordedAt: String,
+    )
+
+    /** Inserts the fixtures in the given (physical) order, all with the same effective date; returns the version in force. */
+    private fun inForceAfterInserting(vararg rows: ActivationFixture): String? {
+        var resolved: String? = null
+        run { s ->
+            BoundaryFixture.asSuperuser { c ->
+                rows.forEach { r ->
+                    c
+                        .prepareStatement(
+                            "insert into $CALENDAR_VERSION_TABLE (tenant_id, pack_identifier, pack_version, " +
+                                "min_engine_version, payload, recorded_at) values (?::uuid, ?, ?, '1.0.0', ?, now())",
+                        ).use {
+                            it.setString(1, PLATFORM_ROWS.value.toString())
+                            it.setString(2, r.identifier)
+                            it.setString(3, r.version)
+                            it.setString(4, stagedCalendar(r.version, calendarContents))
+                            it.execute()
+                        }
+                    c
+                        .prepareStatement(
+                            "insert into $CALENDAR_ACTIVATION_TABLE (tenant_id, pack_identifier, pack_version, " +
+                                "effective_from, recorded_at) values (?::uuid, ?, ?, date '2026-01-01', ?::timestamptz)",
+                        ).use {
+                            it.setString(1, PLATFORM_ROWS.value.toString())
+                            it.setString(2, r.identifier)
+                            it.setString(3, r.version)
+                            it.setString(4, r.recordedAt)
+                            it.execute()
+                        }
+                }
+            }
+            resolved = read(s, s.t1).calendarVersion
+        }
+        return resolved
+    }
+
+    @Test
+    fun `INV-AC-30674 order case 1 equal dates resolve the activation with the earlier recorded_at`() {
+        // physical and key order are the wrong answer: the later recorded_at has the smaller label and is inserted first
+        assertThat(
+            inForceAfterInserting(
+                ActivationFixture("cal-a", "2026.1", "2026-02-01T00:00:00Z"),
+                ActivationFixture("cal-a", "2026.2", "2026-01-01T00:00:00Z"),
+            ),
+        ).isEqualTo("2026.2")
+    }
+
+    @Test
+    fun `INV-AC-30674 order case 2 equal recorded_at resolves the smaller pack_identifier`() {
+        // two different version labels: the same label under two identifiers fails closed in the registry
+        assertThat(
+            inForceAfterInserting(
+                ActivationFixture("cal-b", "2026.2", "2026-01-01T00:00:00Z"),
+                ActivationFixture("cal-a", "2026.1", "2026-01-01T00:00:00Z"),
+            ),
+        ).isEqualTo("2026.1")
+    }
+
+    @Test
+    fun `INV-AC-30674 order case 3 equal recorded_at and identifier resolves the smaller pack_version`() {
+        assertThat(
+            inForceAfterInserting(
+                ActivationFixture("cal-a", "2026.2", "2026-01-01T00:00:00Z"),
+                ActivationFixture("cal-a", "2026.1", "2026-01-01T00:00:00Z"),
+            ),
+        ).isEqualTo("2026.1")
+    }
+
     private fun strings(rs: java.sql.ResultSet): List<String> =
         generateSequence { if (rs.next()) rs.getString(1) else null }.toList()
 }
