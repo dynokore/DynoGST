@@ -2,6 +2,7 @@ package com.dynokore.gst.evidence.bootstrap
 
 import com.dynokore.gst.evidence.adapters.http.ChainPageCursor
 import com.dynokore.gst.evidence.adapters.http.LookupController
+import com.dynokore.gst.evidence.adapters.persistence.JooqPriorEvidenceChainReader
 import com.dynokore.gst.evidence.application.integrity.IntegrityStatusQueryHandler
 import com.dynokore.gst.evidence.application.integrity.IntegrityStore
 import com.dynokore.gst.evidence.application.lookup.DOC_VIEW_CONTENT
@@ -126,6 +127,7 @@ class DecisionTraceWiringTest {
                     dsl,
                     IntegrityStatusQueryHandler(unusedStore),
                     audited,
+                    JooqPriorEvidenceChainReader(dsl),
                 ),
                 configuration.reverseLookup(replica, dsl, IntegrityStatusQueryHandler(unusedStore), audited),
                 configuration.decisionTraceLookup(replica, dsl),

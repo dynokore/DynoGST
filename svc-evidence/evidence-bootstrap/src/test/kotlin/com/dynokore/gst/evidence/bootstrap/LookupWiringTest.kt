@@ -4,6 +4,7 @@ import com.dynokore.gst.evidence.adapters.http.LookupController
 import com.dynokore.gst.evidence.adapters.http.LookupRefusal
 import com.dynokore.gst.evidence.adapters.persistence.ChainWiring
 import com.dynokore.gst.evidence.adapters.persistence.JooqAcknowledgementLocatorStore
+import com.dynokore.gst.evidence.adapters.persistence.JooqPriorEvidenceChainReader
 import com.dynokore.gst.evidence.application.auditedread.AuditedReads
 import com.dynokore.gst.evidence.application.integrity.IntegrityFailureRow
 import com.dynokore.gst.evidence.application.integrity.IntegrityRunRow
@@ -201,6 +202,7 @@ class LookupWiringTest {
                 dsl(viaConfiguration),
                 IntegrityStatusQueryHandler(noIntegrity),
                 audited,
+                JooqPriorEvidenceChainReader(dsl(viaConfiguration)),
             )
         val handDsl = dsl(byHand)
         val manual =
@@ -236,6 +238,7 @@ class LookupWiringTest {
                 dsl(recorded),
                 IntegrityStatusQueryHandler(noIntegrity),
                 configuration.auditedReads(operations),
+                JooqPriorEvidenceChainReader(dsl(recorded)),
             )
         val controller =
             LookupController(
@@ -254,11 +257,7 @@ class LookupWiringTest {
             )
         // the locator is found and the reader finds no record: Incomplete, the 500 refusal, never an empty 200
         assertThatThrownBy {
-            controller.getAcknowledgementChain(
-                "A1",
-                100,
-                null,
-            )
+            controller.getAcknowledgementChain("A1", 100, null)
         }.isInstanceOf(LookupRefusal::class.java)
         assertThat(recorded.sql).hasSizeGreaterThan(1)
     }

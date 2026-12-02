@@ -4,6 +4,7 @@ import com.dynokore.gst.evidence.adapters.http.ChainPageCursor
 import com.dynokore.gst.evidence.adapters.http.LookupController
 import com.dynokore.gst.evidence.adapters.http.LookupRefusal
 import com.dynokore.gst.evidence.adapters.http.LookupRefusalAdvice
+import com.dynokore.gst.evidence.adapters.persistence.JooqPriorEvidenceChainReader
 import com.dynokore.gst.evidence.application.integrity.IntegrityStatusQueryHandler
 import com.dynokore.gst.evidence.application.integrity.IntegrityStore
 import com.dynokore.gst.evidence.application.lookup.ENQUIRY_LOOKUP_REVERSE
@@ -136,6 +137,7 @@ class ReverseLookupWiringTest {
                 dsl,
                 IntegrityStatusQueryHandler(unusedStore),
                 audited,
+                JooqPriorEvidenceChainReader(dsl),
             ),
             configuration.reverseLookup(replica, dsl, IntegrityStatusQueryHandler(unusedStore), audited),
             configuration.decisionTraceLookup(replica, dsl),

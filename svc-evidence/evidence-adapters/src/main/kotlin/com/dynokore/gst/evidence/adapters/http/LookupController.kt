@@ -356,7 +356,13 @@ open class LookupController(
         ackId = found.ackId,
         docUuid = found.docUuid,
         version = found.version,
-        imported = false,
+        imported = found.imported,
+        importedGaps =
+            if (found.imported) {
+                found.importedGaps.map { EvidenceChain.ImportedGaps.valueOf(it.name) }.toCollection(LinkedHashSet())
+            } else {
+                null
+            },
         reproduction =
             found.reproduction?.let {
                 ChainReproduction(it.mappingTableVersion, it.scopeRulesVersion, it.schematronVersion)

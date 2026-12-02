@@ -6,6 +6,7 @@ import com.dynokore.gst.evidence.adapters.persistence.ChainWiring
 import com.dynokore.gst.evidence.adapters.persistence.JooqAcknowledgementLocatorStore
 import com.dynokore.gst.evidence.adapters.persistence.JooqArtefactStore
 import com.dynokore.gst.evidence.adapters.persistence.JooqDecisionTraceReader
+import com.dynokore.gst.evidence.adapters.persistence.JooqPriorEvidenceChainReader
 import com.dynokore.gst.evidence.adapters.persistence.JooqSubmissionIndexReader
 import com.dynokore.gst.evidence.application.artefact.ListRenditionSampleChecks
 import com.dynokore.gst.evidence.application.artefact.SampleCheckCursors
@@ -45,11 +46,15 @@ class LookupConfiguration {
     fun auditedReads(operations: AuditedOperations): AuditedReads = AuditedReads(operations)
 
     @Bean
+    fun priorEvidenceChainReader(dsl: DSLContext): JooqPriorEvidenceChainReader = JooqPriorEvidenceChainReader(dsl)
+
+    @Bean
     fun acknowledgementChainLookup(
         replica: AuthorityReplica,
         dsl: DSLContext,
         integrityStatusQuery: IntegrityStatusQueryHandler,
         audited: AuditedReads,
+        priorEvidenceChainReader: PriorEvidenceChainReader,
     ): AcknowledgementChainLookup =
         AcknowledgementChainLookup(
             replica,
@@ -57,7 +62,7 @@ class LookupConfiguration {
             ChainWiring.chainRecordReader(dsl),
             integrityStatusQuery,
             audited,
-            PriorEvidenceChainReader { _, _ -> null },
+            priorEvidenceChainReader,
         )
 
     @Bean
