@@ -594,7 +594,7 @@ class PackReplicaPlatformRowsDbTest {
         val recordedAt: String,
     )
 
-    /** Inserts the fixtures in the given (physical) order, all with the same effective date; returns the version in force. */
+    /** Inserts the fixtures in the given order, all with one effective date; returns the version in force. */
     private fun inForceAfterInserting(vararg rows: ActivationFixture): String? {
         var resolved: String? = null
         run { s ->
@@ -614,7 +614,8 @@ class PackReplicaPlatformRowsDbTest {
                     c
                         .prepareStatement(
                             "insert into $CALENDAR_ACTIVATION_TABLE (tenant_id, pack_identifier, pack_version, " +
-                                "effective_from, recorded_at) values (?::uuid, ?, ?, date '2026-01-01', ?::timestamptz)",
+                                "effective_from, recorded_at) values (?::uuid, ?, ?, date '2026-01-01', " +
+                                "?::timestamptz)",
                         ).use {
                             it.setString(1, PLATFORM_ROWS.value.toString())
                             it.setString(2, r.identifier)
@@ -631,7 +632,7 @@ class PackReplicaPlatformRowsDbTest {
 
     @Test
     fun `INV-AC-30674 order case 1 earlier recorded_at wins`() {
-        // physical and key order are the wrong answer: the later recorded_at has the smaller label and is inserted first
+        // physical and key order are wrong: the later recorded_at has the smaller label, inserted first
         assertThat(
             inForceAfterInserting(
                 ActivationFixture("cal-a", "2026.1", "2026-02-01T00:00:00Z"),
