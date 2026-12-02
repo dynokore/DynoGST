@@ -3,9 +3,11 @@ package com.dynokore.gst.evidence.adapters
 import com.dynokore.gst.evidence.adapters.persistence.ChainWiring
 import com.dynokore.gst.evidence.adapters.persistence.JooqChainRecordReader
 import com.dynokore.gst.evidence.adapters.persistence.JooqLocatorStore
+import com.dynokore.gst.evidence.adapters.persistence.JooqReproductionVersionStore
 import com.dynokore.gst.evidence.adapters.persistence.JooqSealedPayloadSink
 import com.dynokore.gst.evidence.application.lookup.ChainItemKind
 import com.dynokore.gst.evidence.application.lookup.ChainRecords
+import com.dynokore.gst.evidence.application.reproduction.ReproductionVersionKind
 import com.dynokore.gst.evidence.domain.chain.DocumentLocator
 import com.dynokore.gst.evidence.domain.chain.RecordKind
 import com.dynokore.platform.evidencestore.JdbcEvidenceLedger
@@ -87,7 +89,111 @@ class ChainRecordReaderDbTest {
         version: Int,
     ) = tx(tenant) { dsl, t -> reader(dsl).read(t, ackId, doc, version) }
 
+    private fun record(
+        tenant: UUID,
+        kind: ReproductionVersionKind,
+        value: String,
+        digest: String = "",
+        version: Int = 2,
+        eventId: String = "R-$kind-$value",
+    ) = tx(tenant) { dsl, t ->
+        JooqReproductionVersionStore(dsl).insert(t, eventId, doc, version, kind, value, digest, at)
+    }
+
+    private fun hold(
+        tenant: UUID,
+        digest: String,
+        version: Int = 2,
+    ) = tx(tenant) { dsl, t ->
+        dsl.execute(
+            "insert into evidence.held_payload (tenant_id, doc_uuid, version, event_id, payload_bytes, " +
+                "payload_sha256, recorded_at) values (?, ?, ?, ?, ?, ?, now())",
+            t.value,
+            doc,
+            version,
+            "H$version",
+            "{}".toByteArray(),
+            digest,
+        )
+    }
+
+    /** A sealed, acknowledged version 2 ready to be read. */
+    private fun chain(tenant: UUID) {
+        locate(tenant)
+        seal(tenant, 2, "P1")
+        acknowledge(tenant, "A1", 2, "ACK-E1")
+    }
+
+    private fun values(tenant: UUID) =
+        read(tenant, "A1", 2).shouldBeInstanceOf<ChainRecords.Complete>().let {
+            Triple(it.mappingTableVersion, it.scopeRulesVersion, it.schematronVersion)
+        }
+
     private fun complete(records: ChainRecords) = records.shouldBeInstanceOf<ChainRecords.Complete>().items
+
+    @Test
+    fun `INV-AC-29350 the three rows give the three values`() {
+        val t = UUID.randomUUID()
+        chain(t)
+        record(t, ReproductionVersionKind.MAPPING, "MAP-7")
+        record(t, ReproductionVersionKind.SCOPE, "SCOPE-8")
+        record(t, ReproductionVersionKind.SCHEMATRON, "SCH-9", "d1")
+        hold(t, "d1")
+        values(t) shouldBe Triple("MAP-7", "SCOPE-8", "SCH-9")
+    }
+
+    @Test
+    fun `INV-AC-29350 with two SCHEMATRON rows of different digests the one of the held payload is read`() {
+        val t = UUID.randomUUID()
+        chain(t)
+        record(t, ReproductionVersionKind.SCHEMATRON, "SCH-OLD", "d0")
+        record(t, ReproductionVersionKind.SCHEMATRON, "SCH-HELD", "d1")
+        record(t, ReproductionVersionKind.SCHEMATRON, "SCH-NEW", "d2")
+        hold(t, "d1")
+        values(t).third shouldBe "SCH-HELD"
+    }
+
+    @Test
+    fun `INV-AC-29350 a SCHEMATRON row of another digest alone gives no value`() {
+        val t = UUID.randomUUID()
+        chain(t)
+        record(t, ReproductionVersionKind.SCHEMATRON, "SCH-X", "d0")
+        hold(t, "d1")
+        values(t).third shouldBe null
+    }
+
+    @Test
+    fun `INV-AC-29350 a SCHEMATRON row with no held payload gives no value`() {
+        val t = UUID.randomUUID()
+        chain(t)
+        record(t, ReproductionVersionKind.SCHEMATRON, "SCH-X", "d0")
+        values(t).third shouldBe null
+    }
+
+    @Test
+    fun `INV-AC-29350 rows of another version give no value`() {
+        val t = UUID.randomUUID()
+        chain(t)
+        record(t, ReproductionVersionKind.MAPPING, "MAP-V3", version = 3)
+        record(t, ReproductionVersionKind.SCOPE, "SCOPE-V3", version = 3)
+        record(t, ReproductionVersionKind.SCHEMATRON, "SCH-V3", "d1", version = 3)
+        hold(t, "d1")
+        hold(t, "d1", version = 3)
+        values(t) shouldBe Triple(null, null, null)
+    }
+
+    @Test
+    fun `INV-AC-29350 rows of another tenant give no value`() {
+        val t = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        chain(t)
+        record(other, ReproductionVersionKind.MAPPING, "MAP-O")
+        record(other, ReproductionVersionKind.SCOPE, "SCOPE-O")
+        record(other, ReproductionVersionKind.SCHEMATRON, "SCH-O", "d1")
+        hold(other, "d1")
+        hold(t, "d1")
+        values(t) shouldBe Triple(null, null, null)
+    }
 
     @Test
     fun `INV-AC-21785 the Complete answer names the entity and period of the version's locator`() {

@@ -2,6 +2,7 @@ package com.dynokore.gst.evidence.adapters.persistence
 
 import com.dynokore.gst.evidence.adapters.persistence.jooq.tables.AcknowledgementLocator.Companion.ACKNOWLEDGEMENT_LOCATOR
 import com.dynokore.gst.evidence.adapters.persistence.jooq.tables.AppliedRecord.Companion.APPLIED_RECORD
+import com.dynokore.gst.evidence.adapters.persistence.jooq.tables.ReproductionVersion.Companion.REPRODUCTION_VERSION
 import com.dynokore.gst.evidence.adapters.persistence.jooq.tables.SealedPayload.Companion.SEALED_PAYLOAD
 import com.dynokore.gst.evidence.application.lookup.ChainCursor
 import com.dynokore.gst.evidence.application.lookup.ChainItem
@@ -10,6 +11,7 @@ import com.dynokore.gst.evidence.application.lookup.ChainRecordReader
 import com.dynokore.gst.evidence.application.lookup.ChainRecords
 import com.dynokore.gst.evidence.application.lookup.PackVersionRef
 import com.dynokore.gst.evidence.application.lookup.StoredDecisionTrace
+import com.dynokore.gst.evidence.application.reproduction.ReproductionVersionKind
 import com.dynokore.gst.evidence.domain.chain.RecordKind
 import com.dynokore.platform.evidencestore.EntityRef
 import com.dynokore.platform.evidencestore.EvidenceLedger
@@ -84,9 +86,55 @@ class JooqChainRecordReader(
                 },
                 pairs.single().first,
                 pairs.single().second,
+                recorded(tenant, docUuid, version, ReproductionVersionKind.MAPPING),
+                recorded(tenant, docUuid, version, ReproductionVersionKind.SCOPE),
+                recorded(tenant, docUuid, version, ReproductionVersionKind.SCHEMATRON),
             )
         }
     }
+
+    /**
+     * The recorded version of [kind] for (tenant, docUuid, version), or null. SCHEMATRON is the row whose digest equals
+     * the digest of the held payload of the version; with no held row there is none. MAPPING and SCOPE rows carry an
+     * empty digest. Two rows of one kind (never for MAPPING and SCOPE by the table's unique key) are not guessed.
+     */
+    private fun recorded(
+        tenant: TenantId,
+        docUuid: UUID,
+        version: Int,
+        kind: ReproductionVersionKind,
+    ): String? {
+        val rows =
+            dsl
+                .select(REPRODUCTION_VERSION.PACK_VERSION)
+                .from(REPRODUCTION_VERSION)
+                .where(REPRODUCTION_VERSION.TENANT_ID.eq(tenant.value))
+                .and(REPRODUCTION_VERSION.DOC_UUID.eq(docUuid))
+                .and(REPRODUCTION_VERSION.VERSION.eq(version))
+                .and(REPRODUCTION_VERSION.KIND.eq(kind.name))
+                .and(
+                    if (kind == ReproductionVersionKind.SCHEMATRON) {
+                        REPRODUCTION_VERSION.PAYLOAD_SHA256.eq(heldDigest(tenant, docUuid, version))
+                    } else {
+                        DSL.trueCondition()
+                    },
+                ).fetch(REPRODUCTION_VERSION.PACK_VERSION)
+        return rows.singleOrNull()
+    }
+
+    /** The digest of the held payload of the version; a scalar subquery, null (never equal) when no row exists. */
+    private fun heldDigest(
+        tenant: TenantId,
+        docUuid: UUID,
+        version: Int,
+    ) = DSL.field(
+        dsl
+            .select(HELD_DIGEST)
+            .from(HELD)
+            .where(HELD_TENANT.eq(tenant.value))
+            .and(HELD_DOC.eq(docUuid))
+            .and(HELD_VERSION.eq(version)),
+    )
 
     private class Trace(
         val pair: Pair<String, String>,
@@ -237,6 +285,11 @@ class JooqChainRecordReader(
     }
 
     private companion object {
+        val HELD = DSL.table(DSL.name("evidence", "held_payload"))
+        val HELD_TENANT = DSL.field(DSL.name("evidence", "held_payload", "tenant_id"), UUID::class.java)
+        val HELD_DOC = DSL.field(DSL.name("evidence", "held_payload", "doc_uuid"), UUID::class.java)
+        val HELD_VERSION = DSL.field(DSL.name("evidence", "held_payload", "version"), Int::class.javaObjectType)
+        val HELD_DIGEST = DSL.field(DSL.name("evidence", "held_payload", "payload_sha256"), String::class.java)
         val TRACE = DSL.table(DSL.name("evidence", "decision_trace"))
         val T_TENANT = DSL.field(DSL.name("evidence", "decision_trace", "tenant_id"), UUID::class.java)
         val T_DOC = DSL.field(DSL.name("evidence", "decision_trace", "doc_uuid"), UUID::class.java)

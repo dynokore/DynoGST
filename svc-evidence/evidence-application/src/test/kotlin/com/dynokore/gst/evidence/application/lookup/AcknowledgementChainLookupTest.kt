@@ -113,7 +113,14 @@ class AcknowledgementChainLookupTest {
         }
     }
 
-    private fun complete(vararg items: ChainItem) = ChainRecords.Complete(items.toList(), "ENT-1", "2026-Q1")
+    private fun complete(vararg items: ChainItem) =
+        ChainRecords.Complete(items.toList(), "ENT-1", "2026-Q1", "MAP-1", "SCOPE-1", "SCH-1")
+
+    private fun recorded(
+        mapping: String? = "MAP-1",
+        scope: String? = "SCOPE-1",
+        schematron: String? = "SCH-1",
+    ) = ChainRecords.Complete(listOf(ack, payload), "ENT-1", "2026-Q1", mapping, scope, schematron)
 
     private class Integrity(
         private val run: RunResult?,
@@ -313,6 +320,85 @@ class AcknowledgementChainLookupTest {
         lookup(ackId = "NOPE") shouldBe ChainLookupResult.NotFound
         lookup(records = ChainRecords.Incomplete) shouldBe ChainLookupResult.Incomplete
         store.asked shouldBe emptyList()
+    }
+
+    private fun with41(index: Int): ChainRecords.Complete {
+        val long = "x".repeat(41)
+        return recorded(
+            if (index == 0) long else "MAP-1",
+            if (index == 1) long else "SCOPE-1",
+            if (index == 2) long else "SCH-1",
+        )
+    }
+
+    private fun absent(index: Int) =
+        recorded(
+            if (index == 0) null else "MAP-1",
+            if (index == 1) null else "SCOPE-1",
+            if (index == 2) null else "SCH-1",
+        )
+
+    @Test
+    fun `INV-AC-29350 each value absent in turn refuses the first page and a cursor page as the whole result`() {
+        for (i in 0..2) {
+            lookup(records = absent(i), limit = 1) shouldBe ChainLookupResult.ReproductionUnavailable
+            lookup(records = absent(i), limit = 1, cursor = payload.key) shouldBe
+                ChainLookupResult.ReproductionUnavailable
+        }
+    }
+
+    @Test
+    fun `INV-AC-29350 each value of 41 characters in turn refuses the first page and a cursor page`() {
+        for (i in 0..2) {
+            lookup(records = with41(i), limit = 1) shouldBe ChainLookupResult.ReproductionUnavailable
+            lookup(records = with41(i), limit = 1, cursor = payload.key) shouldBe
+                ChainLookupResult.ReproductionUnavailable
+        }
+    }
+
+    @Test
+    fun `INV-AC-29350 an empty value and 41 code points of surrogate pairs are refused`() {
+        lookup(records = recorded(mapping = "")) shouldBe ChainLookupResult.ReproductionUnavailable
+        lookup(records = recorded(schematron = "\uD83D\uDE00".repeat(41))) shouldBe
+            ChainLookupResult.ReproductionUnavailable
+    }
+
+    @Test
+    fun `INV-AC-29350 40 characters of each value is Found with the values unchanged on both pages`() {
+        val forty = { c: Char -> c.toString().repeat(40) }
+        val records = recorded(forty('m'), forty('s'), forty('h'))
+        val expected = ChainLookupResult.Reproduction(forty('m'), forty('s'), forty('h'))
+        val first = lookup(records = records, limit = 1).shouldBeInstanceOf<ChainLookupResult.Found>()
+        first.reproduction shouldBe expected
+        lookup(records = records, limit = 1, cursor = first.nextCursor)
+            .shouldBeInstanceOf<ChainLookupResult.Found>()
+            .reproduction shouldBe expected
+        lookup(records = recorded(schematron = "\uD83D\uDE00".repeat(40)))
+            .shouldBeInstanceOf<ChainLookupResult.Found>()
+            .reproduction shouldBe ChainLookupResult.Reproduction("MAP-1", "SCOPE-1", "\uD83D\uDE00".repeat(40))
+    }
+
+    @Test
+    fun `INV-AC-29350 the three values keep their own places in Found`() {
+        lookup(records = recorded("M", "S", "H")).shouldBeInstanceOf<ChainLookupResult.Found>().reproduction shouldBe
+            ChainLookupResult.Reproduction("M", "S", "H")
+    }
+
+    @Test
+    fun `INV-AC-29350 a caller without the key is Forbidden and an unknown id NotFound when nothing is recorded`() {
+        lookup(who = noKeyUser, records = absent(0)) shouldBe ChainLookupResult.Forbidden
+        lookup(ackId = "NOPE", records = absent(1)) shouldBe ChainLookupResult.NotFound
+    }
+
+    @Test
+    fun `INV-AC-29350 a broken chain is still Incomplete`() {
+        lookup(records = ChainRecords.Incomplete) shouldBe ChainLookupResult.Incomplete
+    }
+
+    @Test
+    fun `INV-AC-29350 the refusal runs inside the audited read and the entry carries the user id`() {
+        lookup(records = absent(2)) shouldBe ChainLookupResult.ReproductionUnavailable
+        audit.entries.single().actor shouldBe "user-42"
     }
 
     private companion object {

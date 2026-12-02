@@ -1,9 +1,11 @@
 package com.dynokore.gst.evidence.adapters
 
+import com.dynokore.gst.catalogue.ErrorCode
 import com.dynokore.gst.evidence.adapters.http.ChainPageCursor
 import com.dynokore.gst.evidence.adapters.http.LookupController
 import com.dynokore.gst.evidence.adapters.http.LookupRefusal
 import com.dynokore.gst.evidence.adapters.http.LookupRefusalAdvice
+import com.dynokore.gst.evidence.adapters.http.ReproductionRefused
 import com.dynokore.gst.evidence.application.auditedread.AuditedReads
 import com.dynokore.gst.evidence.application.chain.AcknowledgementLocator
 import com.dynokore.gst.evidence.application.chain.AcknowledgementLocatorStore
@@ -25,6 +27,7 @@ import com.dynokore.gst.evidence.application.lookup.ReverseLookup
 import com.dynokore.gst.evidence.application.lookup.SubmissionIndexReader
 import com.dynokore.gst.evidence.application.lookup.TransmittedVersionLookup
 import com.dynokore.gst.evidence.application.lookup.TransmittedVersionReader
+import com.dynokore.gst.evidence.contract.model.ChainReproduction
 import com.dynokore.gst.evidence.domain.integrity.IntegrityState
 import com.dynokore.gst.evidence.domain.integrity.RunCause
 import com.dynokore.gst.evidence.domain.integrity.RunResult
@@ -33,6 +36,7 @@ import com.dynokore.platform.auditlog.AuditedOperations
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.outboxandqueue.EventContext
 import com.dynokore.platform.serviceruntime.binding.MountedFileSecretStore
+import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipalBindingFilter
 import com.dynokore.platform.serviceruntime.replica.AuthorityChanged
@@ -51,11 +55,13 @@ import com.dynokore.platform.tenancykernel.TenantId
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import jakarta.servlet.http.HttpServletRequest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.beans.factory.ObjectProvider
+import tools.jackson.databind.ObjectMapper
 import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.nio.file.Path
@@ -225,9 +231,15 @@ class LookupControllerTest {
         return replica
     }
 
+    private fun recorded(
+        mapping: String? = "MAP-1",
+        scope: String? = "SCOPE-1",
+        schematron: String? = "SCH-1",
+    ) = ChainRecords.Complete(listOf(ack, payload), chainEntity, chainPeriod, mapping, scope, schematron)
+
     private fun controller(
         caller: EndUserPrincipal?,
-        records: ChainRecords = ChainRecords.Complete(listOf(ack, payload), chainEntity, chainPeriod),
+        records: ChainRecords = recorded(),
         granted: Boolean = true,
         state: IntegrityState = IntegrityState.VERIFIED,
         cursorClock: Clock = clock,
@@ -307,16 +319,68 @@ class LookupControllerTest {
     }
 
     @Test
-    fun `INV-AC-20576 integrityStatus equals the use case state on both pages, no reproduction`() {
+    fun `INV-AC-20576 INV-AC-29350 integrityStatus equals the use case state on both pages, reproduction is sent`() {
         IntegrityState.entries.forEach { state ->
             val c = controller(user(), state = state)
             val first = c.getAcknowledgementChain("A1", 1, null).body!!
             val second = c.getAcknowledgementChain("A1", 1, first.nextCursor).body!!
             first.integrityStatus!!.name shouldBe state.name
             second.integrityStatus!!.name shouldBe state.name
-            first.reproduction shouldBe null
-            second.reproduction shouldBe null
+            first.reproduction shouldBe ChainReproduction("MAP-1", "SCOPE-1", "SCH-1")
+            second.reproduction shouldBe ChainReproduction("MAP-1", "SCOPE-1", "SCH-1")
         }
+    }
+
+    @Test
+    fun `INV-AC-29350 both pages send reproduction equal to the three values and overrideReleasedBy null`() {
+        val c = controller(user())
+        val first = c.getAcknowledgementChain("A1", 1, null).body!!
+        val second = c.getAcknowledgementChain("A1", 1, first.nextCursor).body!!
+        listOf(first, second).forEach {
+            it.reproduction shouldBe ChainReproduction("MAP-1", "SCOPE-1", "SCH-1")
+            it.reproduction!!.overrideReleasedBy shouldBe null
+        }
+    }
+
+    @Test
+    fun `INV-AC-29350 a value that cannot be stated answers 409 EVD-010 member by member from the catalogue entry`() {
+        val c = controller(user(), records = recorded(schematron = null))
+        val thrown = runCatching { c.getAcknowledgementChain("A1", 1, null) }.exceptionOrNull()
+        thrown.shouldBeInstanceOf<ReproductionRefused>()
+        val response = LookupRefusalAdvice().reproductionRefused(thrown)
+        response.statusCode.value() shouldBe 409
+        response.headers.contentType.toString() shouldBe "application/problem+json"
+        val body = ObjectMapper().readTree(response.body!!)
+        val entry = ErrorCode.entries.single { it.code == "EVD-010" }
+        body.propertyNames().asSequence().toSet() shouldBe
+            setOfNotNull(
+                "type",
+                "title",
+                "code",
+                "severity",
+                "remediationOwner",
+                "status",
+                "correlationId",
+                if (entry.disposition != null) "disposition" else null,
+            )
+        body["type"].asString() shouldBe Problems.typeOf(entry.code)
+        body["title"].asString() shouldBe entry.condition
+        body["code"].asString() shouldBe "EVD-010"
+        body["severity"].asString() shouldBe entry.severity.name
+        entry.disposition?.let { body["disposition"].asString() shouldBe it.name }
+        body["remediationOwner"].asString() shouldBe entry.owner
+        body["status"].asInt() shouldBe 409
+        body["correlationId"].asString().isNotEmpty() shouldBe true
+    }
+
+    @Test
+    fun `INV-AC-29350 the refusal is the same on a page read with a cursor`() {
+        val good = controller(user())
+        val cursor = good.getAcknowledgementChain("A1", 1, null).body!!.nextCursor
+        val bad = controller(user(), records = recorded(mapping = null))
+        runCatching { bad.getAcknowledgementChain("A1", 1, cursor) }
+            .exceptionOrNull()
+            .shouldBeInstanceOf<ReproductionRefused>()
     }
 
     @Test

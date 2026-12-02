@@ -95,7 +95,7 @@ class ImportedChainLookupTest {
     private val records =
         ChainRecordReader { _, _, _, _ ->
             calls += "records"
-            ChainRecords.Complete(listOf(systemItem), "ENT-1", "2026-Q1")
+            ChainRecords.Complete(listOf(systemItem), "ENT-1", "2026-Q1", "MAP-1", "SCOPE-1", "SCH-1")
         }
 
     private val priorEvidence =

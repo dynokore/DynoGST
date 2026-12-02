@@ -51,6 +51,10 @@ sealed interface ChainRecords {
         val items: List<ChainItem>,
         val entityRef: String,
         val periodRef: String,
+        /** The recorded MAPPING, SCOPE and SCHEMATRON versions of the version; null when no source row states one. */
+        val mappingTableVersion: String?,
+        val scopeRulesVersion: String?,
+        val schematronVersion: String?,
     ) : ChainRecords
 
     /** A link has no `applied_record` row, the chain lacks the record it names, or a stored trace is unreadable. */
@@ -91,7 +95,19 @@ sealed interface ChainLookupResult {
         /** True only on the chain of evidence imported from a prior solution (INV-REQ-954). */
         val imported: Boolean = false,
         val importedGaps: List<ImportedGap> = emptyList(),
+        /** The three recorded versions of the reproduction (INV-REQ-1345); null on the imported chain only. */
+        val reproduction: Reproduction? = null,
     ) : ChainLookupResult
+
+    /** The three versions a submission was processed with, each at most 40 code points and taken from a record. */
+    data class Reproduction(
+        val mappingTableVersion: String,
+        val scopeRulesVersion: String,
+        val schematronVersion: String,
+    )
+
+    /** A recorded version is absent or longer than the contract bound; the chain is refused, never guessed. */
+    data object ReproductionUnavailable : ChainLookupResult
 
     /** An unknown id and the id of another tenant answer the same. */
     data object NotFound : ChainLookupResult
@@ -140,8 +156,14 @@ class AcknowledgementChainLookup(
                     }
 
                     is ChainRecords.Complete -> {
-                        val state = integrityState(tenant, read.entityRef, read.periodRef)
-                        page(locator.ackId, locator.docUuid, locator.version, read.items, limit, cursor, state)
+                        val reproduction = reproduction(read)
+                        if (reproduction == null) {
+                            ChainLookupResult.ReproductionUnavailable
+                        } else {
+                            val state = integrityState(tenant, read.entityRef, read.periodRef)
+                            page(locator.ackId, locator.docUuid, locator.version, read.items, limit, cursor, state)
+                                .copy(reproduction = reproduction)
+                        }
                     }
                 }
             }
@@ -173,6 +195,21 @@ class AcknowledgementChainLookup(
             .copy(imported = true, importedGaps = ImportedGap.entries)
     }
 
+    /** The three recorded values, or null when one is absent or over [MAX_VERSION_LENGTH] code points. */
+    private fun reproduction(read: ChainRecords.Complete): ChainLookupResult.Reproduction? {
+        val values = listOf(read.mappingTableVersion, read.scopeRulesVersion, read.schematronVersion)
+        val stated =
+            values.filterNotNull().filter {
+                it.isNotEmpty() &&
+                    it.codePointCount(0, it.length) <= MAX_VERSION_LENGTH
+            }
+        return if (stated.size == values.size) {
+            ChainLookupResult.Reproduction(stated[0], stated[1], stated[2])
+        } else {
+            null
+        }
+    }
+
     private fun integrityState(
         tenant: TenantId,
         entityRef: String,
@@ -199,6 +236,9 @@ class AcknowledgementChainLookup(
     companion object {
         /** The contract's `limit` maximum (`getAcknowledgementChain`). */
         const val MAX_LIMIT = 500
+
+        /** The contract bound of each reproduction version (`ChainReproduction`). */
+        private const val MAX_VERSION_LENGTH = 40
 
         private const val IMPORTED_VERSION = 1
 

@@ -13,6 +13,7 @@ import com.dynokore.gst.evidence.application.lookup.ReverseLookupRow
 import com.dynokore.gst.evidence.application.lookup.TransmittedVersionLookup
 import com.dynokore.gst.evidence.application.lookup.TransmittedVersionResult
 import com.dynokore.gst.evidence.contract.api.LookupApi
+import com.dynokore.gst.evidence.contract.model.ChainReproduction
 import com.dynokore.gst.evidence.contract.model.DecisionTraceEntry
 import com.dynokore.gst.evidence.contract.model.DecisionTraceInput
 import com.dynokore.gst.evidence.contract.model.DecisionTraceView
@@ -38,10 +39,13 @@ import com.dynokore.platform.tenancykernel.TenantId
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -52,6 +56,14 @@ import java.util.UUID
 class LookupRefusal(
     val code: ClosedErrorCode,
 ) : RuntimeException(code.code)
+
+/** A chain whose reproduction cannot be stated from the recorded versions: 409 with the catalogue code [CODE]. */
+class ReproductionRefused : RuntimeException(CODE) {
+    companion object {
+        /** The catalogue code of INV-T-29328 (EVD-010), the whole refusal. */
+        const val CODE = "EVD-010"
+    }
+}
 
 /** ARC-19, CS-14: the one place a [LookupRefusal] becomes the API-20 envelope (SRT-001, -003, -004, -005, -010). */
 @RestControllerAdvice(assignableTypes = [LookupController::class])
@@ -66,6 +78,20 @@ class LookupRefusalAdvice {
         val headers = HttpHeaders()
         headers.set(HttpHeaders.CONTENT_TYPE, Problems.CONTENT_TYPE)
         return ResponseEntity.status(problem.status).headers(headers).body(problem.body)
+    }
+
+    /** RFC 9457 fail closed: the generated catalogue entry, no detail and no value of the chain. */
+    @ExceptionHandler(ReproductionRefused::class)
+    fun reproductionRefused(refusal: ReproductionRefused): ResponseEntity<String> {
+        val envelope =
+            RetentionController.conflictEnvelope(
+                refusal.message ?: ReproductionRefused.CODE,
+                CorrelationContext.currentCorrelationId()?.value ?: UUID.randomUUID().toString(),
+            )
+        return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+            .body(ObjectMapper().writeValueAsString(envelope))
     }
 }
 
@@ -126,6 +152,7 @@ open class LookupController(
             ChainLookupResult.NotFound -> refuse(ClosedErrorCode.NOT_FOUND)
             ChainLookupResult.Forbidden -> refuse(ClosedErrorCode.ACCESS_DENIED)
             ChainLookupResult.Incomplete -> refuse(ClosedErrorCode.INTERNAL_ERROR)
+            ChainLookupResult.ReproductionUnavailable -> throw ReproductionRefused()
         }
     }
 
@@ -330,6 +357,10 @@ open class LookupController(
         docUuid = found.docUuid,
         version = found.version,
         imported = false,
+        reproduction =
+            found.reproduction?.let {
+                ChainReproduction(it.mappingTableVersion, it.scopeRulesVersion, it.schematronVersion)
+            },
         integrityStatus = IntegrityResult.valueOf(found.integrityStatus.name),
         items = found.items.map(::item),
         nextCursor =
