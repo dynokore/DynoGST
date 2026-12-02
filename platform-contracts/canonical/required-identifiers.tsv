@@ -293,3 +293,5 @@ roundingAmount	property	schemas/canonical-version-created-payload.schema.json	IN
 taxRate	property	schemas/canonical-version-created-payload.schema.json	INV-REQ-381
 confirmPeriodReassignment.503	operation_response	openapi.yaml	INV-REQ-706
 confirmPeriodReassignment.SRT-013	operation_error_code	openapi.yaml	INV-REQ-706
+# INV-T-31843. Row for recordDocument declaring ING-030 (Discounted Sale Price document held, INV-REQ-695).
+recordDocument.ING-030	operation_error_code	openapi.yaml	INV-REQ-957
