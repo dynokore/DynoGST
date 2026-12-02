@@ -2,7 +2,7 @@
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :submission-application:dependencies --write-locks
-com.dynokore.gst:gst-catalogue:3.25.0=testCompileClasspath,testRuntimeClasspath
+com.dynokore.gst:gst-catalogue:3.46.0=testCompileClasspath,testRuntimeClasspath
 com.dynokore.platform:audit-log-api:4.0.43=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 com.dynokore.platform:config-resolver-api:6.1.5=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 com.dynokore.platform:outbox-and-queue-api:6.32.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath

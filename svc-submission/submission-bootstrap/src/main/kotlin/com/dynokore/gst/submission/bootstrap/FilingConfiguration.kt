@@ -9,6 +9,7 @@ import com.dynokore.gst.submission.application.filing.FilerOptionsAt
 import com.dynokore.gst.submission.application.filing.FilingDueDates
 import com.dynokore.gst.submission.application.filing.FilingFactStore
 import com.dynokore.gst.submission.application.filing.GateModesAt
+import com.dynokore.gst.submission.application.filing.RecordFilingBySignedLink
 import com.dynokore.gst.submission.application.gate.LatestChecks
 import com.dynokore.gst.submission.application.readiness.ReadinessCheckReader
 import com.dynokore.gst.submission.application.readiness.ReleasedOverrideChecks
@@ -20,6 +21,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import java.time.Clock
 import java.time.ZoneId
 
 /**
@@ -36,7 +38,7 @@ data class FilingProperties(
     }
 }
 
-/** TPL-18 wiring of `confirmFiling` (INV-REQ-914, INV-AC-20947): the zone, the three adapters and the use case. */
+/** TPL-18 wiring of `confirmFiling` and `recordFilingBySignedLink` (INV-REQ-914, INV-REQ-915, INV-AC-20947). */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(FilingProperties::class)
 class FilingConfiguration {
@@ -76,4 +78,27 @@ class FilingConfiguration {
         facts: FilingFactStore,
         filerOptions: FilerOptionsAt,
     ): ConfirmFiling = ConfirmFiling(replica, dueDates, gateModes, latestChecks, releasedOverrides, facts, filerOptions)
+
+    @Bean
+    @Suppress("LongParameterList")
+    fun recordFilingBySignedLink(
+        replica: AuthorityReplica,
+        dueDates: FilingDueDates,
+        gateModes: GateModesAt,
+        latestChecks: LatestChecks,
+        releasedOverrides: ReleasedOverrideChecks,
+        facts: FilingFactStore,
+        filerOptions: FilerOptionsAt,
+        clock: Clock,
+    ): RecordFilingBySignedLink =
+        RecordFilingBySignedLink(
+            replica,
+            dueDates,
+            gateModes,
+            latestChecks,
+            releasedOverrides,
+            facts,
+            filerOptions,
+            clock,
+        )
 }

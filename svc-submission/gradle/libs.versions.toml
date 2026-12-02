@@ -9,7 +9,7 @@ platformBuild = "0.32.0"
 # platform-libs' BOM: the one line a service bumps for the L1 modules (platform-libs README, "Releasing").
 platformLibsBom = "0.239.0"
 # The generated ErrorCode / VariationPoint catalogue (STK-61), from platform-contracts' registry (226).
-gstCatalogue = "3.25.0"
+gstCatalogue = "3.46.0"
 # The published platform-contracts bundle the contract module generates from (a main build of platform-contracts).
 platformContractsBundle = "0.0.0-dev+ae5575c0"
 springBoot = "4.1.1"

@@ -5,11 +5,7 @@ import com.dynokore.gst.submission.application.readiness.ReleasedOverrideChecks
 import com.dynokore.gst.submission.domain.filer.FilerOfRecord
 import com.dynokore.gst.submission.domain.filer.FilerOption
 import com.dynokore.gst.submission.domain.filer.Party
-import com.dynokore.gst.submission.domain.filing.FiledFact
 import com.dynokore.gst.submission.domain.filing.FilingConflict
-import com.dynokore.gst.submission.domain.filing.GoverningFiling
-import com.dynokore.gst.submission.domain.gate.FilingGate
-import com.dynokore.gst.submission.domain.gate.Refuse
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
 import com.dynokore.platform.serviceruntime.replica.AuthorizationRequest
 import com.dynokore.platform.serviceruntime.replica.ConsentScopeItem
@@ -79,49 +75,51 @@ fun interface FilerOptionsAt {
 @Suppress("LongParameterList")
 class ConfirmFiling(
     private val replica: AuthorityReplica,
-    private val dueDates: FilingDueDates,
-    private val gateModes: GateModesAt,
-    private val latestChecks: LatestChecks,
-    private val releasedOverrides: ReleasedOverrideChecks,
-    private val facts: FilingFactStore,
+    dueDates: FilingDueDates,
+    gateModes: GateModesAt,
+    latestChecks: LatestChecks,
+    releasedOverrides: ReleasedOverrideChecks,
+    facts: FilingFactStore,
     private val filerOptions: FilerOptionsAt,
 ) {
+    private val ports = FilingRecordingPorts(dueDates, gateModes, latestChecks, releasedOverrides, facts)
+
     fun handle(
         request: ConfirmFilingRequest,
         deadline: Deadline,
     ): ConfirmFilingResult {
-        refusal(request, deadline)?.let { return it }
-
-        facts.append(
-            NewFilingFact(
-                entityRef = request.entityRef,
-                periodRef = request.periodRef,
-                filedAt = request.filedAt,
-                acknowledgementRef = request.acknowledgementRef,
-                portalRef = request.portalRef,
-                correction = request.correction,
-                recordedBy = request.principal.id,
-            ),
-        )
-        val stored = facts.facts(request.entityRef, request.periodRef)
-        val own =
-            stored.firstOrNull {
-                it.filedAt == request.filedAt &&
-                    it.acknowledgementRef == request.acknowledgementRef &&
-                    it.correction == request.correction
-            } ?: error("The appended filing fact is not readable")
-        val governing =
-            checkNotNull(GoverningFiling.of(stored.map { FiledFact(it.filedAt, it.correction) })) {
-                "A period with a stored fact has a governing date"
+        permissionRefusal(request, deadline)?.let { return it }
+        val outcome =
+            recordFiling(
+                ports,
+                request.entityRef,
+                request.periodRef,
+                request.filedAt,
+                request.acknowledgementRef,
+                request.portalRef,
+                request.correction,
+                request.principal.id,
+            )
+        return when (outcome) {
+            is FilingRecordingOutcome.Recorded -> {
+                ConfirmFilingResult.Recorded(outcome.governingFiledAt, outcome.conflict, outcome.recordedAt)
             }
-        return ConfirmFilingResult.Recorded(governing.governingFiledAt, governing.conflict, own.recordedAt)
+
+            FilingRecordingOutcome.NoDueDate -> {
+                ConfirmFilingResult.NoDueDate
+            }
+
+            is FilingRecordingOutcome.GateRefused -> {
+                ConfirmFilingResult.GateRefused(outcome.code)
+            }
+        }
     }
 
-    /** The first refusal in the order permission, due date, gate; null when the filing may be recorded. */
-    private fun refusal(
+    /** The permission refusal; null when the caller may confirm. */
+    private fun permissionRefusal(
         request: ConfirmFilingRequest,
         deadline: Deadline,
-    ): ConfirmFilingResult? {
+    ): ConfirmFilingResult.Forbidden? {
         val decision =
             replica.decide(
                 AuthorizationRequest(
@@ -133,18 +131,10 @@ class ConfirmFiling(
                 ),
                 deadline,
             )
-        return when {
-            !decision.allowed || decision.reason == DecisionReason.AUTHORITY_UNAVAILABLE -> {
-                ConfirmFilingResult.Forbidden(decision.reason, mayPerformOf(request, decision.reason))
-            }
-
-            !hasDueDate(request) -> {
-                ConfirmFilingResult.NoDueDate
-            }
-
-            else -> {
-                gateRefusal(request)
-            }
+        return if (!decision.allowed || decision.reason == DecisionReason.AUTHORITY_UNAVAILABLE) {
+            ConfirmFilingResult.Forbidden(decision.reason, mayPerformOf(request, decision.reason))
+        } else {
+            null
         }
     }
 
@@ -164,18 +154,6 @@ class ConfirmFiling(
             }.getOrNull()
         }
 
-    private fun gateRefusal(request: ConfirmFilingRequest): ConfirmFilingResult.GateRefused? {
-        val latest = latestChecks.latest(request.entityRef, request.periodRef)
-        val released = releasedOverrides.releasedCheckIds(request.entityRef, request.periodRef)
-        val overridden = latest?.checkId?.takeIf { it in released }
-        val gate = FilingGate.decide(gateModes.modeAt(request.entityRef, request.filedAt), latest, overridden)
-        return (gate as? Refuse)?.let { ConfirmFilingResult.GateRefused(it.code) }
-    }
-
     private fun actionOf(principal: Principal): String =
         if (principal.kind == PrincipalKind.MACHINE) ConfirmFilingActions.MACHINE else ConfirmFilingActions.PERSON
-
-    /** Only no date is false; more than one date throws [AmbiguousDueDateException]. */
-    private fun hasDueDate(request: ConfirmFilingRequest): Boolean =
-        dueDates.dueDateOf(request.entityRef, request.periodRef) != null
 }
