@@ -15,6 +15,7 @@ import com.dynokore.platform.calendarandperiods.CalendarPack
 import com.dynokore.platform.calendarandperiods.DueRule
 import com.dynokore.platform.calendarandperiods.FilingFrequency
 import com.dynokore.platform.calendarandperiods.NonBusinessDayRule
+import com.dynokore.platform.calendarandperiods.PeriodKind
 import com.dynokore.platform.calendarandperiods.StandardWindow
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -297,6 +298,39 @@ private class Setup(
         val first = computed.first { it.start == SPLIT }
         return ConfirmationPeriod(first.periodRef, first.start, first.end, ConfirmationKind.FREQUENCY_CHANGE)
     }
+
+    /**
+     * A pending MONTHLY proposal from [SPLIT] with PER-004 and PER-005 raised whose first period is TRANSITIONAL and
+     * starts before [SPLIT], so that its start differs from the start of the period the new frequency begins with.
+     */
+    fun proposeTransitional(): ConfirmationPeriod {
+        val pending = FrequencyEntry(UUID.randomUUID(), SPLIT, "MONTHLY", "IRAS-2", HistoryState.PENDING)
+        val active = history.entries(entity.id).filter { it.state == HistoryState.ACTIVE }
+        val plan = planner.plan(entity, active + pending, null, null) as Plan.Periods
+        val transitional =
+            StoredPeriod(
+                "PRD-TRANS",
+                LocalDate.of(2026, 4, 1),
+                LocalDate.of(2026, 6, 30),
+                "F5",
+                LocalDate.of(2026, 7, 31),
+                setOf(PeriodKind.TRANSITIONAL),
+            )
+        val computed = listOf(transitional) + plan.periods.filter { it.start >= SPLIT }
+        history.insert(entity.id, pending)
+        proposals.insertProposed(entity.id, pending.id, computed)
+        proposals.raise(entity.id, pending.id, RaisedCode.PER_004)
+        proposals.raise(entity.id, pending.id, RaisedCode.PER_005)
+        return ConfirmationPeriod(
+            transitional.periodRef,
+            transitional.start,
+            transitional.end,
+            ConfirmationKind.TRANSITIONAL,
+        )
+    }
+
+    fun proposedPeriods(): List<StoredPeriod> =
+        proposals.proposedPeriods(entity.id, history.rows.first { it.state == HistoryState.PENDING }.id)
 }
 
 class PeriodRecordsChangePublishingTest {
@@ -380,6 +414,55 @@ class PeriodRecordsChangePublishingTest {
         val expected = PeriodRecordsChange("ENT-1", s.structure.drawn.last(), s.inForceSpans())
         assertEquals(listOf(expected), s.recorded.changes)
         assertTrue(expected.periods.any { it.periodStart == SPLIT && it.periodEnd == LocalDate.of(2026, 7, 31) })
+    }
+
+    @Test
+    fun `INV-AC-31066 a FREQUENCY_CHANGE confirmation sends the span dates, the flag false and one version`() {
+        val s = Setup()
+        s.generation.generate("ENT-1")
+        s.recorded.changes.clear()
+        val confirmation = s.propose()
+        val proposed = s.proposedPeriods()
+        val drawnBefore = s.structure.drawn.size
+        val request =
+            ConfirmRequest(confirmation.periodRef, confirmation.start, confirmation.end, ConfirmKind.FREQUENCY_CHANGE)
+        assertTrue(s.confirmation.confirm("ENT-1", request) is ConfirmOutcome.Done)
+        assertChange(s, proposed, confirmation, drawnBefore, false)
+    }
+
+    @Test
+    fun `INV-AC-31066 a TRANSITIONAL confirmation sends the start of the fromPeriod record, not the earliest start`() {
+        val s = Setup()
+        s.generation.generate("ENT-1")
+        s.recorded.changes.clear()
+        val confirmation = s.proposeTransitional()
+        val proposed = s.proposedPeriods()
+        assertTrue(proposed.minOf { it.start } < SPLIT)
+        val drawnBefore = s.structure.drawn.size
+        val request =
+            ConfirmRequest(confirmation.periodRef, confirmation.start, confirmation.end, ConfirmKind.TRANSITIONAL)
+        assertTrue(s.confirmation.confirm("ENT-1", request) is ConfirmOutcome.Done)
+        assertChange(s, proposed, confirmation, drawnBefore, true)
+    }
+
+    private fun assertChange(
+        s: Setup,
+        proposed: List<StoredPeriod>,
+        confirmation: ConfirmationPeriod,
+        drawnBefore: Int,
+        transitional: Boolean,
+    ) {
+        val change = s.published.single()
+        val recorded = s.recorded.changes.single()
+        assertEquals(SPLIT, change.fromDate)
+        assertEquals(proposed.first { it.periodRef == change.fromPeriod }.start, change.fromDate)
+        assertEquals(proposed.maxOf { it.end }, change.toDate)
+        assertTrue(proposed.first().end < change.toDate)
+        assertEquals(transitional, change.transitionalPeriod)
+        assertEquals(confirmation.kind == ConfirmationKind.TRANSITIONAL, change.transitionalPeriod)
+        assertEquals(recorded.version, change.periodRecordsVersion)
+        assertEquals(drawnBefore + 1, s.structure.drawn.size)
+        assertEquals(s.structure.drawn.last(), change.periodRecordsVersion)
     }
 
     @Test

@@ -13,8 +13,9 @@ import tools.jackson.databind.node.ObjectNode
  * TPL-05: maps a confirmed filing-frequency change to the contract event FilingFrequencyChanged and appends it through
  * outbox-and-queue, in the transaction of `confirmPeriods` that applies it (CS-17). The payload is the
  * `filing-frequency-changed-payload` schema of platform-contracts: `entityRef`, `oldFrequency`, `newFrequency` and the
- * open-ended `affectedSpan` (`fromPeriod`, the periodRef of the stored record that starts on the effective date;
- * `toPeriod` is absent when open-ended, as the schema describes).
+ * `affectedSpan` (`fromPeriod`, the periodRef of the stored record that starts on the effective date; `fromDate` and
+ * `toDate` as ISO local dates; `toPeriod` stays absent), `transitionalPeriod` (boolean) and `periodRecordsVersion`
+ * (integer, the version of the PeriodRecordsChange published by the same call).
  */
 class FilingFrequencyChangedOutbox(
     private val outbox: OutboxWriter,
@@ -36,7 +37,13 @@ class FilingFrequencyChangedOutbox(
         root.put("entityRef", change.entityRef)
         root.put("oldFrequency", change.oldFrequency)
         root.put("newFrequency", change.newFrequency)
-        root.putObject("affectedSpan").put("fromPeriod", change.fromPeriod)
+        root
+            .putObject("affectedSpan")
+            .put("fromPeriod", change.fromPeriod)
+            .put("fromDate", change.fromDate.toString())
+            .put("toDate", change.toDate.toString())
+        root.put("transitionalPeriod", change.transitionalPeriod)
+        root.put("periodRecordsVersion", change.periodRecordsVersion)
         return root
     }
 

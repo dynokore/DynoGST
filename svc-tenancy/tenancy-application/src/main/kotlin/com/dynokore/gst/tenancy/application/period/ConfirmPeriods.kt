@@ -188,20 +188,20 @@ class ConfirmPeriods(
                 if (it.periodRef == confirmation.periodRef) it.copy(confirmation = ConfirmationState.CONFIRMED) else it,
             )
         }
+        val version = structure.nextStructureVersion()
+        val from = computed.first { it.start == pending.effectiveFrom }
         publisher.publish(
             FilingFrequencyChange(
                 entityRef,
                 previous.frequency,
                 pending.frequency,
-                computed.first { it.start == pending.effectiveFrom }.periodRef,
+                from.periodRef,
+                from.start,
+                computed.maxOf { it.end },
+                confirmation.kind == ConfirmationKind.TRANSITIONAL,
+                version,
             ),
         )
-        changes.publish(
-            PeriodRecordsChangePublisher.changeOf(
-                entityRef,
-                structure.nextStructureVersion(),
-                periods.inForce(entityId),
-            ),
-        )
+        changes.publish(PeriodRecordsChangePublisher.changeOf(entityRef, version, periods.inForce(entityId)))
     }
 }

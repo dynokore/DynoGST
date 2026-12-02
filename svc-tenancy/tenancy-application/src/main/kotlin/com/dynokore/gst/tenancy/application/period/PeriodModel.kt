@@ -193,6 +193,14 @@ data class FilingFrequencyChange(
     val newFrequency: String,
     /** The `periodRef` of the stored record starting on the first day the new frequency governs (open span). */
     val fromPeriod: String,
+    /** The start of the computed period whose `periodRef` is [fromPeriod]. */
+    val fromDate: LocalDate,
+    /** The latest end of the computed periods of the applied proposal. */
+    val toDate: LocalDate,
+    /** True exactly when the confirmation period is of kind TRANSITIONAL (PER-005 raised). */
+    val transitionalPeriod: Boolean,
+    /** The structure version of the PeriodRecordsChange published by the same call. */
+    val periodRecordsVersion: Long,
 )
 
 interface FilingFrequencyChangePublisher {
