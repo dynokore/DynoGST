@@ -179,4 +179,16 @@ class AccessPointRouteReplicaTest {
         val reader = JooqEntityConnections(DSL.using(closed, SQLDialect.POSTGRES)) { tenant }
         shouldThrow<Exception> { reader.connectionsOf(e1) }
     }
+
+    @Test
+    fun `INV-AC-31573 the reader filters by tenant itself without relying on row security`() {
+        apply(payload(c1, 1, e1)) shouldBe HandleOutcome.APPLIED
+        apply(payload(c2, 1, e1), other) shouldBe HandleOutcome.APPLIED
+        // a superuser connection bypasses row security, so only the query's own tenant equality separates the rows
+        PayloadDb.superuser().use { c ->
+            val reader = JooqEntityConnections(DSL.using(c, SQLDialect.POSTGRES)) { tenant }
+            reader.connectionsOf(e1) shouldBe setOf(c1)
+            JooqEntityConnections(DSL.using(c, SQLDialect.POSTGRES)) { other }.connectionsOf(e1) shouldBe setOf(c2)
+        }
+    }
 }
