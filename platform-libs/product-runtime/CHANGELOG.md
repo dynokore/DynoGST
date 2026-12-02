@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [3.0.13] - 2026-12-02
+### Changed
+- Version step only (G-DVS, INV-T-31273, INV-AC-31271): the published bytes change because the dependency `service-runtime` steps to 15.4.1 (which follows `outbox-and-queue` 6.33.0); no code change in this module.
+
 ## [3.0.12] - 2026-12-02
 ### Changed
 - Version step only (G-DVS, INV-T-24995, INV-AC-24994): the published bytes change because the dependency `service-runtime` steps to 15.4.0 (counter `gst_system_flow_refused_total`); no code change in this module.

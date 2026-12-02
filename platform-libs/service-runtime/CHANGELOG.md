@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.4.1] - 2026-12-02
+### Changed
+- Version step only (G-DVS, INV-T-31273, INV-AC-31271): the published bytes change because the dependency `outbox-and-queue` steps to 6.33.0; no code change in this module.
+
 ## [15.4.0] - 2026-12-02
 ### Added
 - `gst_system_flow_refused_total` (INV-T-24995, INV-AC-24994; owner answer 2026-11-18 option A): a Micrometer counter of refused system-flow calls with exactly the tags `caller_service` (the verified caller, or `unknown`), `operation` (the matched template of the callers or flow-context operations file, or `unmatched`, never the raw path) and `reason` (`not_declared_caller`, `context_missing`, `context_invalid`, `entity_outside`, `unauthenticated`, `issuer_unavailable`). Port `SystemFlowRefusalMetrics` (main half), `MicrometerSystemFlowRefusalMetrics` (impl half, registered by `DiagnosticsAutoConfiguration`); `SyncEdgeCallerFilter` counts `not_declared_caller`, `FlowContextFilter` the other five, once per refused call. `unauthenticated` is the 401 SRT-003 (person token unresolved), `issuer_unavailable` the 503 SRT-011 (issuer unreachable); `context_invalid` keeps its causes and neither of these.

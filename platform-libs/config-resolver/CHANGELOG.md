@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [6.3.1] - 2026-12-01
+### Changed
+- Version step only (G-DVS, INV-T-31273, INV-AC-31271): the published bytes change because the dependency `outbox-and-queue` steps to 6.33.0; no code change in this module.
+
 ## [6.3.0] - 2026-12-01
 ### Added
 - INV-T-30361 (INV-AC-30360, INV-REQ-1241 behaviour 7): `PolicyReplayStateSource`, the replay state source that re-emits every stored policy setting (and installation value) as the state the live `PolicyChanged` carries, with the port `PlatformRead`; and `ConfigSchema.settingTenantsDdl` / `ConfigSchema.SETTING_TENANTS`, the platform-bound SECURITY DEFINER function that lists the tenants holding a setting. `ConfigSchema.ddl` does not include the function and its output is unchanged; a service migrates the function before it registers the source.

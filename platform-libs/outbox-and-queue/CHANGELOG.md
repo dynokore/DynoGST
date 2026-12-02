@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [6.33.0] - 2026-12-01
+### Added
+- INV-T-31273 (INV-AC-31271, INV-REQ-1162; owner ruling, chat 2026-12-01, option A): a sixth exact domain event type, `com.dynokore.gst.rules.UnreviewedActivationRecorded.v1`, may carry the tenant-wide entity. It is written with a real tenant, travels without `entityref` and is read back as tenant-wide; the source is not compared for it. It is not a platform type, so the platform tenant is still refused. The five earlier types, the pair of `MessageRequested` with `/gst/evidence-svc` and the platform types behave as before.
+
 ## [6.32.0] - 2026-11-28
 ### Added
 - A replay of a topic with no state source ends **no-source** and is never completed (INV-T-29181, INV-AC-29177, INV-REQ-1205 b6). The responder's `ReplayCompleted` lists `sourcedEventTypes` (the replay topic's types, without ReplayCompleted, that have a `ReplayStateSource`, sorted, also when empty) through a new `JdbcOutboxWriter.appendCompleted` overload; `ReplayJson.readSourcedEventTypes` reads it strictly (an absent list lists nothing). `RebuildRequiredSink.noSource(RebuildRequiredNoSource)` is a new method with a default; `JdbcConsumerReplay.newestEndedNoSource(consumer, topic)` answers the retry rule.

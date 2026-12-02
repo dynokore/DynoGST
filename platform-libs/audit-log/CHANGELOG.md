@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [4.0.44] - 2026-12-01
+### Changed
+- Version step only (G-DVS, INV-T-31273, INV-AC-31271): the published bytes change because the dependency `outbox-and-queue` steps to 6.33.0; no code change in this module.
+
 ## [4.0.43] - 2026-11-28
 ### Changed
 - Version step only (G-DVS, INV-T-29181, INV-AC-29177): the published bytes change because the dependency `outbox-and-queue` steps to 6.32.0; no code change in this module.

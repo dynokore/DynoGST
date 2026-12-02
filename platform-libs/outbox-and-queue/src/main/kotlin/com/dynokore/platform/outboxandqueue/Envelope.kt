@@ -46,7 +46,8 @@ data class Envelope(
         require(pairingHolds(tenant, entity)) { PLATFORM_PAIR }
         require(!entity.isTenantWide || allowsTenantWide(type, source)) {
             "only a platform event type, the domain events AccessPointRouteChanged, PlanLimitExceeded, " +
-                "UnsubmittedDocumentCountMeasured, OffboardingExportFinished and OffboardingExportRequested, or " +
+                "UnsubmittedDocumentCountMeasured, OffboardingExportFinished, OffboardingExportRequested and " +
+                "UnreviewedActivationRecorded, or " +
                 "$EVIDENCE_MESSAGE_REQUESTED from the source $EVIDENCE_SOURCE " +
                 "may carry the tenant-wide entity (FR-K.3, INV-Q-3165, INV-Q-15474), was '$type' from '$source'"
         }
@@ -125,7 +126,10 @@ data class Envelope(
          * and not one registered entity (delegated ruling of tooling/gap22956-gap.md, option A; INV-REQ-1162);
          * `OffboardingExportRequested` of an export of scope TENANT concerns a tenant and no registered entity; an
          * export of scope ENTITY keeps its registered entity and carries `entityref` (delegated ruling of
-         * tooling/gap22966-gap.md, option A; INV-REQ-1162).
+         * tooling/gap22966-gap.md, option A; INV-REQ-1162);
+         * `UnreviewedActivationRecorded` of the rules package: the fact that one tenant did not review an armed pack
+         * concerns a tenant and no registered entity; rules-svc holds no entity registry (owner ruling, chat
+         * 2026-12-01, option A; INV-REQ-1162, INV-AC-31271).
          */
         private val TENANT_WIDE_DOMAIN_EVENTS =
             setOf(
@@ -134,6 +138,7 @@ data class Envelope(
                 "com.dynokore.gst.submission.UnsubmittedDocumentCountMeasured.v1",
                 "com.dynokore.gst.evidence.OffboardingExportFinished.v1",
                 "com.dynokore.gst.tenancy.OffboardingExportRequested.v1",
+                "com.dynokore.gst.rules.UnreviewedActivationRecorded.v1",
             )
 
         /**
