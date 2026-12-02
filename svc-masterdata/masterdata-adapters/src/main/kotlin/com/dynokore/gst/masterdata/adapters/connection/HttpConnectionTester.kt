@@ -1,6 +1,7 @@
 package com.dynokore.gst.masterdata.adapters.connection
 
 import com.dynokore.gst.masterdata.application.connection.ConnectionProbe
+import com.dynokore.gst.masterdata.domain.connection.ConnectionEndpoint
 import com.dynokore.gst.masterdata.domain.connection.ConnectionRecord
 import com.dynokore.gst.masterdata.domain.connection.ConnectionTestResult
 import com.dynokore.gst.masterdata.domain.connection.TestClass
@@ -29,7 +30,23 @@ class HttpConnectionTester(
     private val secrets: SecretStore,
     private val http: HttpClient = HttpClient.newHttpClient(),
 ) : ConnectionProbe {
-    override fun test(record: ConnectionRecord): ConnectionTestResult {
+    override fun test(record: ConnectionRecord): ConnectionTestResult =
+        when {
+            connectionSecretRef(record.credentialRef) == null -> {
+                ConnectionTestResult(TestClass.AUTHENTICATION_REFUSED, CREDENTIAL_REFUSED)
+            }
+
+            // INV-REQ-834 behavior 5: a credential goes only to an https endpoint with a host, no user info.
+            !ConnectionEndpoint.allowsCredential(record.endpoint) -> {
+                ConnectionTestResult(TestClass.UNREACHABLE, ENDPOINT_REFUSED)
+            }
+
+            else -> {
+                sendWithCredential(record)
+            }
+        }
+
+    private fun sendWithCredential(record: ConnectionRecord): ConnectionTestResult {
         val secret =
             try {
                 connectionSecretRef(record.credentialRef)?.let { secrets.read(it).reveal() }
@@ -82,5 +99,6 @@ class HttpConnectionTester(
         const val FORBIDDEN = 403
         const val CREDENTIAL_REFUSED = "CREDENTIAL-REFUSED"
         const val UNREACHABLE = "UNREACHABLE"
+        const val ENDPOINT_REFUSED = "ENDPOINT-REFUSED"
     }
 }
