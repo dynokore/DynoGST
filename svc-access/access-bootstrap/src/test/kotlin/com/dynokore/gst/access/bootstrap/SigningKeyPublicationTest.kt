@@ -489,8 +489,134 @@ class SigningKeyPublicationTest {
         }
     }
 
+    /** Replaces the current key of each use in turn, one run after each, from [from] on; returns old kids in order. */
+    private fun retireAll(
+        env: Env,
+        from: Instant,
+    ): List<String> =
+        SigningKeySlots.USE_ORDER.mapIndexed { i, use ->
+            val old = env.slot(use, false).kid
+            env.replaceCurrent(use)
+            env.run(from.plus(min(i.toLong())))
+            old
+        }
+
+    @Test
+    fun `INV-AC-30975 over six valid keys the record leaves out only the earliest retired key and logs its kid`() =
+        withEnv { env ->
+            env.run(t0)
+            val retired = retireAll(env, t0.plus(min(20))).toMutableList()
+            val again = env.slot(machine, false).kid
+            val fresh = env.replaceCurrent(machine)
+            val at = t0.plus(min(37))
+            val logged = errors(JooqOperatorKeyPublication::class.java) { env.run(at) }
+            retired.add(again)
+            assertThat(facts(again, "RETIRED")).isEqualTo(1)
+            val record = kids(lastRecord())
+            assertThat(items(lastRecord())).hasSize(6)
+            assertThat(record).doesNotContain(retired.first())
+            assertThat(record).contains(*retired.drop(1).toTypedArray(), fresh)
+            assertThat(logged).hasSize(1)
+            assertThat(logged.single()).contains(retired.first())
+            SigningKeySlots.USE_ORDER.forEach { use ->
+                val slot = env.slot(use, false)
+                assertThat(env.sign(slot, at).single().kid).isEqualTo(slot.kid)
+            }
+        }
+
+    @Test
+    fun `INV-AC-30975 three current and three retired keys fill the record, a new next key is not stored and logged`() =
+        withEnv { env ->
+            env.run(t0)
+            retireAll(env, t0.plus(min(20)))
+            val before = lastRecord()
+            assertThat(items(before)).hasSize(6)
+            val next = env.fillNext(machine)
+            val at = t0.plus(min(23))
+            val logged = errors(JooqOperatorKeyPublication::class.java) { env.run(at) }
+            assertThat(count("select count(*) from access.verification_key where kid = '$next'")).isZero()
+            assertThat(kids(lastRecord())).doesNotContain(next)
+            assertThat(logged).hasSize(1)
+            assertThat(logged.single()).contains(next)
+            SigningKeySlots.USE_ORDER.forEach { use ->
+                val slot = env.slot(use, false)
+                assertThat(env.sign(slot, at).single().kid).isEqualTo(slot.kid)
+            }
+        }
+
+    @Test
+    fun `INV-AC-30975 with 11 valid machine access rows getVerificationKeys returns 10 including the current key`() =
+        withEnv { env ->
+            env.run(t0)
+            val current = env.slot(machine, false).kid
+            BoundaryFixture.asSuperuser { c ->
+                c.createStatement().use {
+                    it.execute(
+                        "insert into access.verification_key (id, tenant_id, kid, alg, public_key, valid_from, " +
+                            "valid_until, use) select gen_random_uuid(), tenant_id, 'extra-' || n, alg, public_key, " +
+                            "valid_from, valid_until, use from access.verification_key, generate_series(1, 10) n " +
+                            "where kid = '$current'",
+                    )
+                }
+            }
+            assertThat(count("select count(*) from access.verification_key where use = 'MACHINE_ACCESS'"))
+                .isEqualTo(11)
+            val keys = env.store(t0.plusSeconds(60)).all()
+            assertThat(keys).hasSize(10)
+            assertThat(keys.map { it.kid }).contains(current)
+        }
+
+    @Test
+    fun `INV-AC-30975 with the interval lowered the schedule publishes a next key and retires the replaced one`() =
+        withEnv { env ->
+            val clock = MovableClock(t0)
+            val lifecycle =
+                SigningKeyPublicationLifecycle(
+                    env.publication(),
+                    env.ctx.getBean(TokenSettings::class.java),
+                    clock,
+                    KeyPublicationProperties(Duration.ofMillis(LOWERED_MS)),
+                )
+            val old = env.slot(machine, false).kid
+            lifecycle.start()
+            try {
+                waitUntil { facts(old, "FIRST_CURRENT") == 1 }
+                val next = env.fillNext(machine)
+                waitUntil { item(lastRecord(), next) != null }
+                assertShape(lastRecord())
+                clock.now = t0.plus(min(15))
+                env.moveNext(machine)
+                waitUntil { facts(next, "FIRST_CURRENT") == 1 && facts(old, "RETIRED") == 1 }
+                assertShape(lastRecord())
+                assertThat(item(lastRecord(), old)!!["validUntil"].asString())
+                    .isEqualTo(clock.now.plus(SigningKeyRetirement.OVERLAP).toString())
+            } finally {
+                lifecycle.stop()
+            }
+        }
+
+    private class MovableClock(
+        @Volatile var now: Instant,
+    ) : Clock() {
+        override fun getZone() = ZoneOffset.UTC
+
+        override fun withZone(zone: java.time.ZoneId?): Clock = this
+
+        override fun instant(): Instant = now
+    }
+
+    private fun waitUntil(condition: () -> Boolean) {
+        var ok = false
+        repeat(WAIT_ATTEMPTS) {
+            ok = ok || condition()
+            if (!ok) Thread.sleep(WAIT_STEP_MS)
+        }
+        assertThat(ok).describedAs("the scheduled run did the work").isTrue()
+    }
+
     private companion object {
         const val WAIT_ATTEMPTS = 100
         const val WAIT_STEP_MS = 100L
+        const val LOWERED_MS = 50L
     }
 }
