@@ -708,6 +708,7 @@ class ConsoleReadAuthorisationEntityPathTest {
                 "/bff/entities/{entityRef}/rendition-sample-checks/{checkId}/content",
                 "/bff/document-search",
                 "/bff/exceptions/{id}/override-preview",
+                "/bff/exceptions/{id}/period-override-preview",
             )
         table.entityPathVariableFor("GET", "/bff/entities/{entityRef}/rendition-evidence") shouldBe "entityRef"
     }
