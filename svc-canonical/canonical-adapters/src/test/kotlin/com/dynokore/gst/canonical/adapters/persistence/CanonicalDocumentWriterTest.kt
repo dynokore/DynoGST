@@ -50,6 +50,46 @@ class CanonicalDocumentWriterTest {
         totals["sgdTotalTax"].asString() shouldBe "27.10"
     }
 
+    private fun totalsOf(t: ContentTotals?) = render(content(t))["totals"]["value"]
+
+    private val base = ContentTotals("300.00", "27.10", "327.10")
+
+    @Test
+    fun `INV-AC-30349 declared amount due is written unchanged`() {
+        totalsOf(base.copy(amountDue = "227.10"))["amountDue"].asString() shouldBe "227.10"
+    }
+
+    @Test
+    fun `INV-AC-30349 declared totals without amount due give no amountDue field`() {
+        totalsOf(base).has("amountDue") shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-30349 content with no declared totals gives no amountDue field`() {
+        totalsOf(null).has("amountDue") shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-30559 declared paid and rounding amounts are written unchanged`() {
+        val t = totalsOf(base.copy(paidAmount = "100.00", roundingAmount = "-0.02"))
+        t["paidAmount"].asString() shouldBe "100.00"
+        t["roundingAmount"].asString() shouldBe "-0.02"
+    }
+
+    @Test
+    fun `INV-AC-30559 declared totals without paid and rounding amounts give neither field`() {
+        val t = totalsOf(base)
+        t.has("paidAmount") shouldBe false
+        t.has("roundingAmount") shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-30559 content with no declared totals gives neither paid nor rounding field`() {
+        val t = totalsOf(null)
+        t.has("paidAmount") shouldBe false
+        t.has("roundingAmount") shouldBe false
+    }
+
     @Test
     fun `INV-AC-21599 T8 absent totals are derived by BR-CO-13 14 and 15`() {
         val totals = render(content())["totals"]["value"]

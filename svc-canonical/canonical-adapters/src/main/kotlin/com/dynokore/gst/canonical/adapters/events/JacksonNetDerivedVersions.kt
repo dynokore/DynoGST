@@ -75,6 +75,9 @@ class JacksonNetDerivedVersions(
         target.put("totalExcludingTax", money(totals.excludingTax))
         target.put("totalTax", money(totals.tax))
         target.put("totalIncludingTax", money(totals.includingTax))
+        target.put("amountDue", money(totals.includingTax))
+        target.remove("paidAmount")
+        target.remove("roundingAmount")
         totals.sgdExcludingTax?.let { target.put("sgdTotalExcludingTax", money(it)) }
         totals.sgdTax?.let { target.put("sgdTotalTax", money(it)) }
         totals.sgdIncludingTax?.let { target.put("sgdTotalIncludingTax", money(it)) }

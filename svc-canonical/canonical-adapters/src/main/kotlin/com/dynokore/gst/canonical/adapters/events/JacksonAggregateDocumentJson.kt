@@ -58,6 +58,7 @@ class JacksonAggregateDocumentJson : AggregateDocumentJson {
             put("totalExcludingTax", text(amounts.totalExcludingTax))
             put("totalTax", text(amounts.totalTax))
             put("totalIncludingTax", text(amounts.totalIncludingTax))
+            put("amountDue", text(amounts.totalIncludingTax))
         }
         return mapper.writeValueAsString(root)
     }

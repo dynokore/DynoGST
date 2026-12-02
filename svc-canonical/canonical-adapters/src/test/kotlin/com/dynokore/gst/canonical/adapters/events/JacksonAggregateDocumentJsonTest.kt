@@ -61,6 +61,20 @@ class JacksonAggregateDocumentJsonTest {
         doc["identityTriple"]["value"] shouldBe triple()
     }
 
+    private fun checkSystemTotals(type: String) {
+        val t = build(type)["totals"]["value"]
+        t["amountDue"].asString() shouldBe t["totalIncludingTax"].asString()
+        t["amountDue"].asString() shouldBe "109.00"
+        t.has("paidAmount") shouldBe false
+        t.has("roundingAmount") shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-30560 POS aggregate states the total including tax as amount due`() = checkSystemTotals("POS")
+
+    @Test
+    fun `INV-AC-30560 PCP aggregate states the total including tax as amount due`() = checkSystemTotals("PCP")
+
     @Test
     fun `a value outside the table throws and no tree is returned`() {
         listOf("pos", "POS ", "", "Sti", "PCP\n").forEach {

@@ -44,6 +44,9 @@ data class ContentTotals(
     val sgdTotalExcludingTax: String? = null,
     val sgdTotalTax: String? = null,
     val sgdTotalIncludingTax: String? = null,
+    val amountDue: String? = null,
+    val paidAmount: String? = null,
+    val roundingAmount: String? = null,
 )
 
 /** The tax category code and rate (percent, e.g. "9.00") that the rules answer gave one line, in line order. */

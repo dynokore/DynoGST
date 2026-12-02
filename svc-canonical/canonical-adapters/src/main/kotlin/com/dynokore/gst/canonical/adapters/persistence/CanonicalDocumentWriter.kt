@@ -161,6 +161,9 @@ class CanonicalDocumentWriter {
         t.sgdTotalExcludingTax?.let { o["sgdTotalExcludingTax"] = it }
         t.sgdTotalTax?.let { o["sgdTotalTax"] = it }
         t.sgdTotalIncludingTax?.let { o["sgdTotalIncludingTax"] = it }
+        t.amountDue?.let { o["amountDue"] = it }
+        t.paidAmount?.let { o["paidAmount"] = it }
+        t.roundingAmount?.let { o["roundingAmount"] = it }
         return o
     }
 
