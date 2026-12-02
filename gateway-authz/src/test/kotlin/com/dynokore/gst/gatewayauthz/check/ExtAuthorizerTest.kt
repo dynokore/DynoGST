@@ -526,6 +526,23 @@ class ExtAuthorizerGatewayTokenTest {
     }
 
     @Test
+    fun `INV-AC-31678 a file that cannot be resolved or read is 500 SRT-010 whatever the user`() {
+        // Runs for every user, root included: a link loop and a dangling link make the read fail with an I/O error.
+        val file = gatewayDir.resolve("access-svc")
+        Files.deleteIfExists(file)
+        Files.createSymbolicLink(file, file)
+        val loop = authorizerWith().check(console("access-svc"))
+        Files.delete(file)
+        Files.createSymbolicLink(file, gatewayDir.resolve("gone"))
+        val dangling = authorizerWith().check(console("access-svc"))
+        listOf(loop, dangling).forEach {
+            it.status shouldBe 500
+            it.code shouldBe "SRT-010"
+            it.requestHeadersToAdd shouldBe emptyMap()
+        }
+    }
+
+    @Test
     fun `INV-AC-31678 a denied decision carries no token and the file is not read`() {
         loaded()
         val auth = authorizerWith()
