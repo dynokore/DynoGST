@@ -30,6 +30,8 @@ import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
 import org.jooq.Record
 import org.jooq.impl.DSL
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.ApplicationContext
@@ -41,10 +43,30 @@ import java.util.UUID
 /**
  * The pack margin consumers against a real database (P109, INV-AC-20786): the real handler beans and store of the
  * bootstrap context, driven by the library `JdbcInboxConsumer` over a fixed list of records. The producer of both
- * events is not implemented in rules-svc, so these tests feed the payloads themselves.
+ * events is not implemented in rules-svc, so these tests feed the payloads themselves. The packs are operator
+ * maintained: both events carry the platform tenant, the rows are platform rows (tenancy class REFERENCE) and every
+ * customer tenant reads them. The platform rows of one test would answer the next, so each test starts and ends with
+ * empty pack tables (a superuser delete; the runtime login holds no delete grant).
  */
 class PackMarginConsumersDbTest {
     private val actor = "svc:submission-svc"
+    private val platform = TenantId.PLATFORM.value
+
+    @BeforeEach
+    @AfterEach
+    fun emptyPackTables() {
+        clean()
+    }
+
+    private fun clean() {
+        SubmissionDb.superuser().use { c ->
+            c.createStatement().use {
+                it.executeUpdate("delete from submission.calendar_pack_activation")
+                it.executeUpdate("delete from submission.calendar_pack_version")
+            }
+        }
+    }
+
     private val json = EnvelopeJson()
 
     private class ListReader(
@@ -98,7 +120,7 @@ class PackMarginConsumersDbTest {
             subject = "P-CAL",
             time = Instant.parse("2026-10-19T08:00:00Z"),
             tenant = TenantId(tenant),
-            entity = EntityRef("E-001"),
+            entity = if (tenant == TenantId.PLATFORM.value) EntityRef.PLATFORM else EntityRef("E-001"),
             docUuid = null,
             transactionDate = null,
             docSequence = null,
@@ -211,10 +233,8 @@ class PackMarginConsumersDbTest {
     ) = run(dir) {
         val t1 = UUID.randomUUID()
         val t2 = UUID.randomUUID()
-        deliver(true, *stagedAll(t1).toTypedArray())
-        deliver(false, *activatedAll(t1).toTypedArray())
-        deliver(false, *activatedAll(t2).toTypedArray())
-        deliver(true, *stagedAll(t2).toTypedArray())
+        deliver(true, *stagedAll(platform).toTypedArray())
+        deliver(false, *activatedAll(platform).toTypedArray())
         expectAnswers(t1)
         expectAnswers(t2)
 
@@ -228,11 +248,13 @@ class PackMarginConsumersDbTest {
         val before = listOf(snapshot(t1), snapshot(t2))
 
         // a second delivery of the same payloads under new event ids, and a conflicting margin for version 1
-        val conflicting = envelope(t1, STAGED, staged("P-CAL", "1", """{"value":7,"unit":"HOURS"}"""))
-        deliver(true, *stagedAll(t1).toTypedArray(), conflicting)
-        deliver(false, *activatedAll(t1).toTypedArray(), envelope(t1, ACTIVATED, activated("1", "2030-01-01")))
-        deliver(true, *stagedAll(t2).toTypedArray())
-        deliver(false, *activatedAll(t2).toTypedArray())
+        val conflicting = envelope(platform, STAGED, staged("P-CAL", "1", """{"value":7,"unit":"HOURS"}"""))
+        deliver(true, *stagedAll(platform).toTypedArray(), conflicting)
+        deliver(
+            false,
+            *activatedAll(platform).toTypedArray(),
+            envelope(platform, ACTIVATED, activated("1", "2030-01-01")),
+        )
 
         listOf(snapshot(t1), snapshot(t2)) shouldBe before
         expectAnswers(t1)
@@ -241,6 +263,13 @@ class PackMarginConsumersDbTest {
             it["margin_value"] shouldBe 5
             it["margin_unit"] shouldBe MarginUnit.DAYS.name
         }
+
+        // the other order: the activations before the versions give the same answers
+        clean()
+        deliver(false, *activatedAll(platform).toTypedArray())
+        deliver(true, *stagedAll(platform).toTypedArray())
+        expectAnswers(t1)
+        expectAnswers(t2)
     }
 
     @Test
@@ -248,7 +277,7 @@ class PackMarginConsumersDbTest {
         @TempDir dir: Path,
     ) = run(dir) {
         val t = UUID.randomUUID()
-        deliver(true, *stagedAll(t).toTypedArray())
+        deliver(true, *stagedAll(platform).toTypedArray())
         val versions = rows(t, "calendar_pack_version")
         versions.map { it["pack_identifier"] to it["pack_version"] }.toSet() shouldBe
             setOf("P-CAL" to "1", "P-CAL" to "2", "P-CAL" to "3", "P-CAL" to "4")
@@ -260,18 +289,22 @@ class PackMarginConsumersDbTest {
         }
     }
 
+    // replaces "rows of one tenant are invisible to another": a pack row can no longer belong to a customer tenant;
+    // the platform pack is read by every customer tenant (the refusals are the cases of INV-AC-30677)
     @Test
-    fun `INV-AC-20786 rows of one tenant are invisible to another and an unbound statement sees none`(
+    fun `INV-AC-20786 a platform pack is read by every customer tenant and an unbound statement sees none`(
         @TempDir dir: Path,
     ) = run(dir) {
         val t1 = UUID.randomUUID()
         val t2 = UUID.randomUUID()
-        deliver(true, *stagedAll(t1).toTypedArray())
-        deliver(false, *activatedAll(t1).toTypedArray())
-        deliver(true, envelope(t2, STAGED, staged("P-OTHER", "1", """{"value":1,"unit":"DAYS"}""")))
-        rows(t2, "calendar_pack_version").map { it["pack_identifier"] }.toSet() shouldBe setOf("P-OTHER")
-        rows(t2, "calendar_pack_activation") shouldBe emptyList()
-        answer(t2, "2026-12-31") shouldBe PackMarginAnswer.Unknown
+        deliver(true, *stagedAll(platform).toTypedArray())
+        deliver(false, *activatedAll(platform).toTypedArray())
+        deliver(true, envelope(platform, STAGED, staged("P-OTHER", "1", """{"value":1,"unit":"DAYS"}""")))
+        for (t in listOf(t1, t2)) {
+            rows(t, "calendar_pack_version").map { it["pack_identifier"] }.toSet() shouldBe setOf("P-CAL", "P-OTHER")
+            rows(t, "calendar_pack_activation").size shouldBe 3
+            answer(t, "2026-06-30") shouldBe PackMarginAnswer.Known(margin(5))
+        }
         unboundCount("calendar_pack_version") shouldBe 0
         unboundCount("calendar_pack_activation") shouldBe 0
     }
@@ -374,7 +407,8 @@ class PackMarginConsumersDbTest {
         @TempDir dir: Path,
     ) = run(dir) {
         val t = UUID.randomUUID()
-        val e = envelope(t, ACTIVATED, """{"packIdentifier":"P-CAL","version":"1","effectiveFrom":"2026-01-01"}""")
+        val e =
+            envelope(platform, ACTIVATED, """{"packIdentifier":"P-CAL","version":"1","effectiveFrom":"2026-01-01"}""")
         deliverGuarded(e).applied shouldBe 1
         val rowsAfter = rows(t, "calendar_pack_activation")
         rowsAfter.size shouldBe 1

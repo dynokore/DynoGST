@@ -43,6 +43,11 @@ inv:
     # function in the generated code), and the two sys-owned functions of config-resolver (ConfigSchema.PURGE_TENANT,
     # ConfigSchema.WRITE_INSTALLATION_SETTING, INV-T-30296). The signed-binding key table is not generated (INV-T-7430), so it is not declared.
     platform-scoped-tables: submission.claim_due,submission.retry_due_tenants,submission.waiting_tenants,submission.compliance_tenants,submission.measured_tenants,submission.held_tenants,submission.readiness_replay_tenants,submission.config_purge_tenant,submission.write_installation_setting
+    # The calendar pack replica (V202612021300): REFERENCE, so every tenant reads the platform rows and only the
+    # definer functions write them (INV-ADR-3968 item 4a, INV-T-30679).
+    reference-tables:
+      - submission.calendar_pack_version
+      - submission.calendar_pack_activation
   submission:
     # INV-Q-14316 A: the retry window of the planner (VP-48 retry_boundary) until the tenant values are read through
     # PolicyReader (a later slice). A positive integer; a missing, zero or negative value fails the start.

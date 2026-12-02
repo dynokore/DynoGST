@@ -13,7 +13,11 @@ import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.util.UUID
 
-/** The pack margin store against the test database as `submission_runtime` (INV-AC-20786). */
+/**
+ * The pack margin store against the test database as `submission_runtime` (INV-AC-20786). The pack rows are platform
+ * rows (tenancy class REFERENCE): every write runs under the platform binding, every read under a customer tenant.
+ * Each test instance names its packs with its own prefix, because the platform rows of one test stay in the database.
+ */
 class PackMarginStoreDbTest {
     private val connection =
         SubmissionDb.connect(SubmissionDb.RUNTIME, SubmissionDb.RUNTIME_PASSWORD).also { it.autoCommit = false }
@@ -31,6 +35,10 @@ class PackMarginStoreDbTest {
     private val store = JooqPackMarginStore(dsl, runner)
     private val days5 = PackMargin.of(5, "DAYS")
     private val days3 = PackMargin.of(3, "DAYS")
+    private val platform = TenantId.PLATFORM.value
+    private val run = UUID.randomUUID().toString().take(8)
+
+    private fun pack(name: String) = "$run-$name"
 
     @AfterEach
     fun close() = connection.close()
@@ -52,114 +60,120 @@ class PackMarginStoreDbTest {
         id: String,
         version: String,
         margin: PackMargin?,
-    ) = asTenant(tenant) { store.stageCalendar(TenantId(tenant), id, version, margin) }
+    ) = asTenant(tenant) { store.stageCalendar(TenantId(tenant), pack(id), version, margin) }
 
     private fun activate(
         tenant: UUID,
         id: String,
         version: String,
         date: String,
-    ) = asTenant(tenant) { store.recordActivation(TenantId(tenant), id, version, LocalDate.parse(date)) }
+    ) = asTenant(tenant) { store.recordActivation(TenantId(tenant), pack(id), version, LocalDate.parse(date)) }
 
     private fun activations(
         tenant: UUID,
         date: String,
-    ) = asTenant(tenant) { store.calendarActivations(TenantId(tenant), LocalDate.parse(date)) }
+    ) = asTenant(tenant) {
+        store.calendarActivations(TenantId(tenant), LocalDate.parse(date)).filter { it.packIdentifier.startsWith(run) }
+    }
 
     @Test
     fun `INV-AC-20786 a staged version and its activation are joined with the margin`() {
-        val t = UUID.randomUUID()
-        stage(t, "P-CAL", "1", days5) shouldBe true
-        activate(t, "P-CAL", "1", "2026-01-01") shouldBe true
-        val rows = activations(t, "2026-06-30")
+        val reader = UUID.randomUUID()
+        stage(platform, "P-CAL", "1", days5) shouldBe true
+        activate(platform, "P-CAL", "1", "2026-01-01") shouldBe true
+        val rows = activations(reader, "2026-06-30")
         rows.map { Triple(it.packIdentifier, it.version, it.effectiveFrom) } shouldBe
-            listOf(Triple("P-CAL", "1", LocalDate.of(2026, 1, 1)))
+            listOf(Triple(pack("P-CAL"), "1", LocalDate.of(2026, 1, 1)))
         rows.single().margin shouldBe days5
-        activations(t, "2025-12-31") shouldBe emptyList()
+        activations(reader, "2025-12-31") shouldBe emptyList()
     }
 
     @Test
     fun `INV-AC-20786 an activation without a staged version is not returned and a version without margin has none`() {
-        val t = UUID.randomUUID()
-        activate(t, "P-CAL", "9", "2026-01-01")
-        activations(t, "2026-06-30") shouldBe emptyList()
-        stage(t, "P-CAL", "3", null)
-        activate(t, "P-CAL", "3", "2027-01-01")
-        activations(t, "2027-01-01").single().margin shouldBe null
+        val reader = UUID.randomUUID()
+        activate(platform, "P-CAL", "9", "2026-01-01")
+        activations(reader, "2026-06-30") shouldBe emptyList()
+        stage(platform, "P-CAL", "3", null)
+        activate(platform, "P-CAL", "3", "2027-01-01")
+        activations(reader, "2027-01-01").single().margin shouldBe null
     }
 
     @Test
     fun `INV-AC-20786 the join matches the identifier as well as the version`() {
-        val t = UUID.randomUUID()
-        stage(t, "P-A", "1", days5)
-        stage(t, "P-B", "1", days3)
-        activate(t, "P-A", "1", "2026-01-01")
-        activate(t, "P-B", "1", "2026-02-01")
-        activations(t, "2026-12-31").associate { it.packIdentifier to it.margin } shouldBe
-            mapOf("P-A" to days5, "P-B" to days3)
+        val reader = UUID.randomUUID()
+        stage(platform, "P-A", "1", days5)
+        stage(platform, "P-B", "1", days3)
+        activate(platform, "P-A", "1", "2026-01-01")
+        activate(platform, "P-B", "1", "2026-02-01")
+        activations(reader, "2026-12-31").associate { it.packIdentifier to it.margin } shouldBe
+            mapOf(pack("P-A") to days5, pack("P-B") to days3)
     }
 
     @Test
     fun `INV-AC-20786 a second write of the same identifier and version changes nothing`() {
-        val t = UUID.randomUUID()
-        stage(t, "P-CAL", "1", days5) shouldBe true
-        stage(t, "P-CAL", "1", days3) shouldBe false
-        stage(t, "P-CAL", "1", null) shouldBe false
-        activate(t, "P-CAL", "1", "2026-01-01") shouldBe true
-        activate(t, "P-CAL", "1", "2026-09-01") shouldBe false
-        val row = activations(t, "2026-12-31").single()
+        val reader = UUID.randomUUID()
+        stage(platform, "P-CAL", "1", days5) shouldBe true
+        stage(platform, "P-CAL", "1", days3) shouldBe false
+        stage(platform, "P-CAL", "1", null) shouldBe false
+        activate(platform, "P-CAL", "1", "2026-01-01") shouldBe true
+        activate(platform, "P-CAL", "1", "2026-09-01") shouldBe false
+        val row = activations(reader, "2026-12-31").single()
         row.margin shouldBe days5
         row.effectiveFrom shouldBe LocalDate.of(2026, 1, 1)
     }
 
     @Test
     fun `INV-AC-20786 hours margins are stored and read back`() {
-        val t = UUID.randomUUID()
-        stage(t, "P-CAL", "1", PackMargin.of(36, "HOURS"))
-        activate(t, "P-CAL", "1", "2026-01-01")
-        activations(t, "2026-01-01").single().margin?.unit shouldBe MarginUnit.HOURS
+        stage(platform, "P-CAL", "1", PackMargin.of(36, "HOURS"))
+        activate(platform, "P-CAL", "1", "2026-01-01")
+        activations(UUID.randomUUID(), "2026-01-01").single().margin?.unit shouldBe MarginUnit.HOURS
     }
 
+    // replaces "rows of another tenant are never read nor changed": a pack row can no longer belong to a customer
+    // tenant (INV-AC-30677 covers the refusals); every customer tenant reads the same platform pack
     @Test
-    fun `INV-AC-20786 rows of another tenant are never read nor changed`() {
+    fun `INV-AC-20786 every customer tenant reads the platform pack and a read names the platform tenant`() {
         val a = UUID.randomUUID()
         val b = UUID.randomUUID()
-        stage(a, "P-CAL", "1", days5)
-        activate(a, "P-CAL", "1", "2026-01-01")
-        activations(b, "2026-12-31") shouldBe emptyList()
-        stage(b, "P-CAL", "1", days3) shouldBe true
-        activate(b, "P-CAL", "1", "2026-03-01") shouldBe true
+        stage(platform, "P-CAL", "1", days5)
+        activate(platform, "P-CAL", "1", "2026-01-01")
         activations(a, "2026-12-31").single().margin shouldBe days5
-        activations(b, "2026-12-31").single().margin shouldBe days3
-        // a statement under the b binding sees only b rows, whatever its own predicate
+        activations(b, "2026-12-31").single().margin shouldBe days5
         asTenant(b) {
             SignedBindings.bind(connection, b)
-            dsl.fetchCount(DSL.table(DSL.name("submission", "calendar_pack_version"))) shouldBe 1
-            dsl.fetchCount(DSL.table(DSL.name("submission", "calendar_pack_activation"))) shouldBe 1
+            dsl.fetchCount(
+                DSL.table(DSL.name("submission", "calendar_pack_version")),
+                DSL.condition("pack_identifier like ?", "$run%"),
+            ) shouldBe
+                1
+            dsl.fetchCount(
+                DSL.table(DSL.name("submission", "calendar_pack_activation")),
+                DSL.condition("pack_identifier like ?", "$run%"),
+            ) shouldBe
+                1
             connection.commit()
         }
     }
 
     @Test
     fun `INV-AC-20786 a statement without a bound tenant returns no row and cannot insert`() {
-        val t = UUID.randomUUID()
-        stage(t, "P-CAL", "1", days5)
-        activate(t, "P-CAL", "1", "2026-01-01")
+        stage(platform, "P-CAL", "1", days5)
+        activate(platform, "P-CAL", "1", "2026-01-01")
         for (table in listOf("calendar_pack_version", "calendar_pack_activation")) {
             dsl.fetchCount(DSL.table(DSL.name("submission", table))) shouldBe 0
             connection.rollback()
         }
         failsWith(
             "insert into submission.calendar_pack_version (tenant_id, pack_identifier, pack_version) " +
-                "values ('${UUID.randomUUID()}', 'X', '1')",
+                "values ('$platform', 'X', '1')",
         )
     }
 
     @Test
     fun `INV-AC-20786 the runtime role cannot update or delete either table`() {
-        val t = UUID.randomUUID()
-        stage(t, "P-CAL", "1", days5)
-        activate(t, "P-CAL", "1", "2026-01-01")
+        val reader = UUID.randomUUID()
+        stage(platform, "P-CAL", "1", days5)
+        activate(platform, "P-CAL", "1", "2026-01-01")
         for (
         sql in
         listOf(
@@ -169,22 +183,33 @@ class PackMarginStoreDbTest {
             "delete from submission.calendar_pack_activation",
         )
         ) {
-            failsWith(sql, t)
+            failsWith(sql, platform)
         }
-        activations(t, "2026-12-31").single().margin shouldBe days5
+        activations(reader, "2026-12-31").single().margin shouldBe days5
     }
 
     @Test
     fun `INV-AC-20786 the database refuses a margin out of range or with one column only`() {
-        val t = UUID.randomUUID()
-        for ((value, unit) in listOf(
-            "8785" to "'DAYS'",
-            "-1" to "'DAYS'",
-            "5" to "'WEEKS'",
-            "5" to "null",
-            "null" to "'DAYS'",
-        )) {
-            failsWith("insert into submission.calendar_pack_version values ('$t', 'P', '1', $value, $unit)", t)
+        // a superuser insert, so that the margin checks are the refusing rule (the runtime login holds no insert)
+        SubmissionDb.superuser().use { su ->
+            for ((value, unit) in listOf(
+                "8785" to "'DAYS'",
+                "-1" to "'DAYS'",
+                "5" to "'WEEKS'",
+                "5" to "null",
+                "null" to "'DAYS'",
+            )) {
+                val refused =
+                    runCatching {
+                        su.createStatement().use {
+                            it.executeUpdate(
+                                "insert into submission.calendar_pack_version " +
+                                    "values ('$platform', '$run', '1', $value, $unit)",
+                            )
+                        }
+                    }.exceptionOrNull() as? java.sql.SQLException
+                refused?.sqlState shouldBe "23514"
+            }
         }
     }
 

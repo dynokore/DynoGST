@@ -9,13 +9,17 @@ import com.dynokore.gst.submission.application.pack.PackMarginStore
 import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.impl.DSL
+import org.jooq.impl.SQLDataType
 import java.time.LocalDate
 
 /**
  * [PackMarginStore] and [CalendarActivationReader] over `submission.calendar_pack_version` and
- * `submission.calendar_pack_activation`. Both writes are `insert ... on conflict do nothing` (the first row of an
- * identifier and version wins) and return whether a row was inserted. Forced row level security and the explicit
- * tenant predicate both apply; the runtime role has no update or delete grant.
+ * `submission.calendar_pack_activation`, tenancy class REFERENCE (INV-ADR-3968 item 4a): the packs are platform rows.
+ * Both writes are definer functions that insert with `on conflict do nothing` (the first row of an identifier and
+ * version wins) and answer the platform binding only; they return whether a row was inserted. Every read names the
+ * platform tenant, whatever tenant the caller passes; the runtime role holds select only.
  */
 class JooqPackMarginStore(
     private val dsl: DSLContext,
@@ -24,6 +28,7 @@ class JooqPackMarginStore(
     CalendarActivationReader {
     private val v = CalendarPackVersion.CALENDAR_PACK_VERSION
     private val a = CalendarPackActivation.CALENDAR_PACK_ACTIVATION
+    private val platform = TenantId.PLATFORM.value
 
     override fun stageCalendar(
         tenant: TenantId,
@@ -32,16 +37,13 @@ class JooqPackMarginStore(
         margin: PackMargin?,
     ): Boolean =
         runner.inTransaction {
-            dsl
-                .insertInto(v)
-                .set(v.TENANT_ID, tenant.value)
-                .set(v.PACK_IDENTIFIER, packIdentifier)
-                .set(v.PACK_VERSION, version)
-                .set(v.MARGIN_VALUE, margin?.value)
-                .set(v.MARGIN_UNIT, margin?.unit?.name)
-                .onConflict(v.TENANT_ID, v.PACK_IDENTIFIER, v.PACK_VERSION)
-                .doNothing()
-                .execute() == 1
+            call(
+                "store_calendar_pack_version",
+                DSL.`val`(packIdentifier, SQLDataType.CLOB),
+                DSL.`val`(version, SQLDataType.CLOB),
+                DSL.`val`(margin?.value, SQLDataType.INTEGER),
+                DSL.`val`(margin?.unit?.name, SQLDataType.CLOB),
+            )
         }
 
     override fun recordActivation(
@@ -51,16 +53,23 @@ class JooqPackMarginStore(
         effectiveFrom: LocalDate,
     ): Boolean =
         runner.inTransaction {
-            dsl
-                .insertInto(a)
-                .set(a.TENANT_ID, tenant.value)
-                .set(a.PACK_IDENTIFIER, packIdentifier)
-                .set(a.PACK_VERSION, version)
-                .set(a.EFFECTIVE_FROM, effectiveFrom)
-                .onConflict(a.TENANT_ID, a.PACK_IDENTIFIER, a.PACK_VERSION)
-                .doNothing()
-                .execute() == 1
+            call(
+                "record_calendar_pack_activation",
+                DSL.`val`(packIdentifier, SQLDataType.CLOB),
+                DSL.`val`(version, SQLDataType.CLOB),
+                DSL.`val`(effectiveFrom, SQLDataType.LOCALDATE),
+            )
         }
+
+    /** One definer function of schema `submission`, called by a select (tenancy-jooq refuses a generated routine). */
+    private fun call(
+        function: String,
+        vararg arguments: Field<*>,
+    ): Boolean =
+        dsl
+            .select(DSL.function(DSL.name(SCHEMA, function), SQLDataType.BOOLEAN, *arguments))
+            .fetchSingle()
+            .value1() == true
 
     override fun calendarActivations(
         tenant: TenantId,
@@ -76,7 +85,7 @@ class JooqPackMarginStore(
                         .eq(a.TENANT_ID)
                         .and(v.PACK_IDENTIFIER.eq(a.PACK_IDENTIFIER))
                         .and(v.PACK_VERSION.eq(a.PACK_VERSION)),
-                ).where(a.TENANT_ID.eq(tenant.value))
+                ).where(a.TENANT_ID.eq(platform))
                 .and(a.EFFECTIVE_FROM.le(onOrBefore))
                 .fetch()
                 .map { r ->
@@ -88,4 +97,8 @@ class JooqPackMarginStore(
                     )
                 }
         }
+
+    private companion object {
+        const val SCHEMA = "submission"
+    }
 }
