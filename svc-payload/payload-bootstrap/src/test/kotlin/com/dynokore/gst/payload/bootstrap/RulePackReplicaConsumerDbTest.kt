@@ -45,8 +45,8 @@ class RulePackReplicaConsumerDbTest {
 
     private val actor = "svc:payload-svc"
     private val json = EnvelopeJson()
-    private val schematron = "schematron"
-    private val severity = "severity-override"
+    private val schematron = RulePackEventsHandler.SCHEMATRON_PACK_TYPE
+    private val severity = RulePackEventsHandler.SEVERITY_OVERRIDE_PACK_TYPE
 
     private class Log : EventLogReader {
         private val records = mutableMapOf<String, MutableList<LogRecord>>()
@@ -133,7 +133,7 @@ class RulePackReplicaConsumerDbTest {
     private fun staged(
         version: String,
         contents: String,
-        type: String = "schematron",
+        type: String = RulePackEventsHandler.SCHEMATRON_PACK_TYPE,
         id: String = "P-SCH",
     ) = """{"packIdentifier":"$id","packType":"$type","version":"$version","effectiveFrom":"2026-12-01",""" +
         """"minEngineVersion":"1.0.0","artefact":{"manifest":{},"checksums":{},"signature":"s","contents":$contents}}"""

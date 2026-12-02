@@ -1,13 +1,18 @@
 package com.dynokore.gst.payload.bootstrap
 
+import com.dynokore.gst.payload.adapters.build.ActiveRulePacks
 import com.dynokore.gst.payload.adapters.build.SchematronLayerOneCheck
 import com.dynokore.gst.payload.adapters.packs.JooqRulePackReplica
+import com.dynokore.gst.payload.adapters.packs.ReplicaPack
+import com.dynokore.gst.payload.adapters.packs.RulePackEventsHandler
 import com.dynokore.gst.payload.adapters.schematron.CompiledPackCache
 import com.dynokore.gst.payload.application.build.BuildPayload
 import com.dynokore.gst.payload.application.build.LayerOneCheck
 import com.dynokore.gst.payload.application.build.NOT_WIRED
 import com.dynokore.gst.payload.domain.SchematronCompiler
+import com.dynokore.gst.payload.domain.SchematronValidator
 import com.dynokore.gst.payload.domain.StagedPackSource
+import com.dynokore.gst.payload.domain.ValidationOutcome
 import com.dynokore.platform.integrationcanon.schematron.SchematronRunner
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -46,5 +51,33 @@ class LayerOneConfigurationTest {
                 bean.shouldBeInstanceOf<SchematronLayerOneCheck>()
                 (bean === NOT_WIRED) shouldBe false
             }
+    }
+
+    @Test
+    fun `INV-AC-30831 layer one asks the replica for exactly the two pack types the rule pack event handler stores`() {
+        val asked = mutableListOf<String>()
+        val rules =
+            ActiveRulePacks { packType ->
+                asked += packType
+                if (packType ==
+                    RulePackEventsHandler.SCHEMATRON_PACK_TYPE
+                ) {
+                    ReplicaPack("P-SCH", "1.0.0", "{}")
+                } else {
+                    null
+                }
+            }
+        val validator =
+            object : SchematronValidator {
+                override fun validate(
+                    packVersion: String,
+                    document: ByteArray,
+                ) = ValidationOutcome(emptyList())
+            }
+
+        SchematronLayerOneCheck(validator, rules).check(ByteArray(0), "1.0")
+
+        asked.toSet() shouldBe
+            setOf(RulePackEventsHandler.SCHEMATRON_PACK_TYPE, RulePackEventsHandler.SEVERITY_OVERRIDE_PACK_TYPE)
     }
 }

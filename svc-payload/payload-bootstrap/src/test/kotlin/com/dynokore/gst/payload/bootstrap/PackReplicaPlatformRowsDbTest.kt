@@ -186,8 +186,8 @@ class PackReplicaPlatformRowsDbTest {
     private val packs =
         listOf(
             Triple("MDE", "P-MDE", """{"m":1}"""),
-            Triple("schematron", "P-SCH", """{"s":1}"""),
-            Triple("severity-override", "P-SEV", """{"v":1}"""),
+            Triple(RulePackEventsHandler.SCHEMATRON_PACK_TYPE, "P-SCH", """{"s":1}"""),
+            Triple(RulePackEventsHandler.SEVERITY_OVERRIDE_PACK_TYPE, "P-SEV", """{"v":1}"""),
         )
 
     private fun run(
@@ -221,9 +221,13 @@ class PackReplicaPlatformRowsDbTest {
             listOf(
                 source.active()?.let { "${it.identifier}|${it.version}|${it.contents}" },
                 replica.active()?.let { "${it.packIdentifier}|${it.version}|${it.contentsJson}" },
-                rules.active("schematron")?.let { "${it.packIdentifier}|${it.version}|${it.contentsJson}" },
-                rules.active("severity-override")?.let { "${it.packIdentifier}|${it.version}|${it.contentsJson}" },
-                rules.contentsOfVersion("schematron", "1.0.0"),
+                rules.active(RulePackEventsHandler.SCHEMATRON_PACK_TYPE)?.let {
+                    "${it.packIdentifier}|${it.version}|${it.contentsJson}"
+                },
+                rules.active(RulePackEventsHandler.SEVERITY_OVERRIDE_PACK_TYPE)?.let {
+                    "${it.packIdentifier}|${it.version}|${it.contentsJson}"
+                },
+                rules.contentsOfVersion(RulePackEventsHandler.SCHEMATRON_PACK_TYPE, "1.0.0"),
             )
         }
 
@@ -237,7 +241,7 @@ class PackReplicaPlatformRowsDbTest {
             "payload.rule_pack_replica" to
                 "insert into payload.rule_pack_replica " +
                 "(tenant_id, pack_type, pack_identifier, pack_version, contents) " +
-                "values ('%s', 'schematron', 'x', '1', '{}')",
+                "values ('%s', '${RulePackEventsHandler.SCHEMATRON_PACK_TYPE}', 'x', '1', '{}')",
         )
 
     private fun columns(table: String): List<String> =
@@ -261,8 +265,10 @@ class PackReplicaPlatformRowsDbTest {
             "select payload.record_pack_identity('a', 'MDE')",
             "select payload.store_mde_pack_version('a', '1', '{}'::jsonb)",
             "select payload.activate_mde_pack_version('a', '1')",
-            "select payload.store_rule_pack_version('schematron', 'a', '1', '{}'::jsonb)",
-            "select payload.activate_rule_pack_version('schematron', 'a', '1')",
+            "select payload.store_rule_pack_version(" +
+                "'${RulePackEventsHandler.SCHEMATRON_PACK_TYPE}', 'a', '1', '{}'::jsonb)",
+            "select payload.activate_rule_pack_version(" +
+                "'${RulePackEventsHandler.SCHEMATRON_PACK_TYPE}', 'a', '1')",
         )
 
     @Test

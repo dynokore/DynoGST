@@ -213,7 +213,8 @@ class SchematronActivationDbTest {
         version: String,
         contents: String,
         id: String = "P-SCH",
-    ) = """{"packIdentifier":"$id","packType":"schematron","version":"$version","effectiveFrom":"2026-12-01",""" +
+    ) = """{"packIdentifier":"$id","packType":"${RulePackEventsHandler.SCHEMATRON_PACK_TYPE}",""" +
+        """"version":"$version","effectiveFrom":"2026-12-01",""" +
         """"minEngineVersion":"1.0.0","artefact":{"manifest":{},"checksums":{},"signature":"s","contents":$contents}}"""
 
     private fun activated(
@@ -244,7 +245,7 @@ class SchematronActivationDbTest {
     private fun activeVersion(
         b: Boundary,
         t: TenantId,
-    ) = b.tx(t) { b.rules.active("schematron") }?.version
+    ) = b.tx(t) { b.rules.active(RulePackEventsHandler.SCHEMATRON_PACK_TYPE) }?.version
 
     @Test
     fun `INV-AC-27230 activation compiles the files and validation reports both failed asserts in file-name order`(
@@ -297,7 +298,9 @@ class SchematronActivationDbTest {
     ) = run(dir) { t1 ->
         deliver(t1, true, staged("1.0.0", twoFiles))
         deliver(t1, true, staged("1.0.0", twoFiles, "P-OTHER"))
-        shouldThrow<IllegalStateException> { tx(t1) { rules.contentsOfVersion("schematron", "1.0.0") } }
+        shouldThrow<IllegalStateException> {
+            tx(t1) { rules.contentsOfVersion(RulePackEventsHandler.SCHEMATRON_PACK_TYPE, "1.0.0") }
+        }
         shouldThrow<IllegalStateException> { ids(t1, newCache(), "1.0.0") }
     }
 
@@ -308,9 +311,9 @@ class SchematronActivationDbTest {
         val t2 = TenantId(UUID.randomUUID())
         deliver(t1, true, staged("1.0.0", twoFiles))
         deliver(t1, false, activated("1.0.0"))
-        val contents = tx(t1) { rules.contentsOfVersion("schematron", "1.0.0") }
-        contents shouldBe tx(t1) { rules.active("schematron") }?.contentsJson
-        tx(t2) { rules.contentsOfVersion("schematron", "1.0.0") } shouldBe contents
+        val contents = tx(t1) { rules.contentsOfVersion(RulePackEventsHandler.SCHEMATRON_PACK_TYPE, "1.0.0") }
+        contents shouldBe tx(t1) { rules.active(RulePackEventsHandler.SCHEMATRON_PACK_TYPE) }?.contentsJson
+        tx(t2) { rules.contentsOfVersion(RulePackEventsHandler.SCHEMATRON_PACK_TYPE, "1.0.0") } shouldBe contents
         ids(t2, newCache(), "1.0.0") shouldBe listOf("A-01", "B-01")
         packRowsWithNoBinding("payload.rule_pack_replica") shouldBe 0
     }

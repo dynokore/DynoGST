@@ -187,7 +187,7 @@ class BuildPayloadReleaseDbTest {
                 rejected.size shouldBe 0
                 val packs = ready.single()["regenerationKey"]["packVersions"]
                 packs.values().map { it["packRef"].asString() to it["version"].asString() } shouldBe
-                    listOf("MDE" to "DB-TEST", "schematron" to active)
+                    listOf("MDE" to "DB-TEST", SchematronLayerOneCheck.SCHEMATRON to active)
             }
     }
 
