@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: submission API
-  version: 1.26.1
+  version: 1.26.2
   description: >-
     Contract-first source of truth for submission (API-01, STK-44). The
     `submission-contract` module generates its server interfaces and DTOs
@@ -1375,8 +1375,9 @@ paths:
         for the same Doc UUID and version, also when the hold is no longer
         open, is answered `200` with the recorded resolution unchanged (the
         `resolvedAt` of the first resolution; the repeat's own body is
-        neither compared nor stored; no second audit entry; no other side
-        effect); a refusal changes nothing.
+        neither compared nor stored; a repeat changes no state, has no other
+        side effect, and writes one audit entry that holds the acting user ID
+        and no prior state); a refusal changes nothing.
       tags: [transactions]
       x-principal: filing-workflow
       x-caller-auth: end-user
@@ -1413,7 +1414,7 @@ paths:
                   evidenceRef: "EVD-2026-0501"
       responses:
         '200':
-          description: The recorded resolution of the hold; a repeat after the hold was resolved returns it unchanged, with the resolvedAt of the first resolution and no side effect.
+          description: The recorded resolution of the hold; a repeat after the hold was resolved returns it unchanged, with the resolvedAt of the first resolution; the repeat changes no state, has no other side effect, and writes one audit entry with no prior state.
           content:
             application/json:
               schema:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: rules API
-  version: 2.15.0
+  version: 2.15.1
   description: >-
     Contract-first source of truth for rules (API-01, STK-44). The
     `rules-contract` module generates its server interfaces and DTOs
@@ -711,9 +711,11 @@ paths:
         was given by another user, answers 403 SRT-004 with a detail that names
         no person. A pack of status APPROVED or ACTIVE answers 409 SRT-008. A
         success, or a repeat with no acceptance in force, answers 200 with the
-        `MappingEntry` (`accepted` false); a repeat changes nothing. A refusal
-        changes nothing. The withdrawal writes an audit entry holding the acting
-        user ID in the same transaction as the change. After it the entry blocks
+        `MappingEntry` (`accepted` false); a repeat changes no state, has no other
+        side effect, and writes one audit entry that holds the acting user ID
+        and no prior state. A refusal changes nothing. The withdrawal writes an
+        audit entry holding the acting user ID in the same transaction as the
+        change. After it the entry blocks
         sign-off with RUL-007 until it is accepted again.
       tags: [mapping-packs]
       x-principal: filing-workflow
@@ -751,7 +753,7 @@ paths:
       responses:
         '200':
           description: >-
-            The entry with no acceptance in force. A repeat with no acceptance in force answers 200 with the current state and changes nothing, whatever the Idempotency-Key ((packId, entryId) — no-op if no acceptance is in force).
+            The entry with no acceptance in force. A repeat with no acceptance in force answers 200 with the current state, changes no state, has no other side effect and writes one audit entry with no prior state, whatever the Idempotency-Key ((packId, entryId) — no-op if no acceptance is in force).
           content:
             application/json:
               schema:
