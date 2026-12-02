@@ -343,7 +343,7 @@ class FeedHandlersTest {
     }
 
     @Test
-    fun `INV-AC-16966 look-alike types, an unbindable payload and five key items are ContractViolations`() {
+    fun `INV-AC-16966 look-alike types, an unbindable payload and seven key items are ContractViolations`() {
         val replica = newReplica()
         val handler = OperatorSessionKeysFeedHandler(replica)
         val one = keys(keyItem("op1", null))
@@ -355,10 +355,76 @@ class FeedHandlersTest {
         assertThrows<ContractViolation> { handler.handle(envelope(keysType, """{"keys":"x"}""")) }
         assertThrows<ContractViolation> { handler.handle(envelope(keysType, "{}")) }
         assertThrows<ContractViolation> {
-            handler.handle(envelope(keysType, keys(*Array(5) { keyItem("k$it", "OPERATOR_SESSION") })))
+            handler.handle(envelope(keysType, keys(*Array(7) { keyItem("k$it", "OPERATOR_SESSION") })))
         }
         replica.operatorSessionKeys.valid("op1") shouldBe null
         replica.operatorSessionKeys.valid("k0") shouldBe null
+    }
+
+    private val sixUses = listOf("OPERATOR_SESSION", "MACHINE_ACCESS", "LINK_SESSION")
+
+    private fun uses(replica: AuthorityReplica) =
+        mapOf(
+            "OPERATOR_SESSION" to replica.operatorSessionKeys,
+            "MACHINE_ACCESS" to replica.machineAccessKeys,
+            "LINK_SESSION" to replica.linkSessionKeys,
+        )
+
+    /** Each kid must be valid in its own use's set and in no other of the three. */
+    private fun assertKidsOnlyInOwnUse(
+        replica: AuthorityReplica,
+        kidUse: Map<String, String>,
+    ) {
+        kidUse.forEach { (kid, use) ->
+            uses(replica).forEach { (name, set) ->
+                (set.valid(kid) != null) shouldBe (name == use)
+            }
+        }
+    }
+
+    private fun sixItems() = sixUses.flatMap { use -> listOf("$use-cur" to use, "$use-next" to use) }
+
+    @Test
+    fun `INV-AC-30932 five key items are APPLIED and each kid is in its own use set only`() {
+        val replica = newReplica()
+        val items = sixItems().take(5)
+        OperatorSessionKeysFeedHandler(replica)
+            .handle(envelope(keysType, keys(*items.map { keyItem(it.first, it.second) }.toTypedArray()))) shouldBe
+            HandleOutcome.APPLIED
+        assertKidsOnlyInOwnUse(replica, items.toMap())
+    }
+
+    @Test
+    fun `INV-AC-30932 six key items are APPLIED and each kid is in its own use set only`() {
+        val replica = newReplica()
+        val items = sixItems()
+        OperatorSessionKeysFeedHandler(replica)
+            .handle(envelope(keysType, keys(*items.map { keyItem(it.first, it.second) }.toTypedArray()))) shouldBe
+            HandleOutcome.APPLIED
+        items.size shouldBe 6
+        assertKidsOnlyInOwnUse(replica, items.toMap())
+    }
+
+    @Test
+    fun `INV-AC-30932 zero key items are a ContractViolation and no kid is held`() {
+        val replica = newReplica()
+        assertThrows<ContractViolation> {
+            OperatorSessionKeysFeedHandler(replica).handle(envelope(keysType, keys()))
+        }
+        uses(replica).values.forEach { it.valid("OPERATOR_SESSION-cur") shouldBe null }
+    }
+
+    @Test
+    fun `INV-AC-30932 seven key items are a ContractViolation and no kid is held in any set`() {
+        val replica = newReplica()
+        val items = sixItems() + ("extra" to "OPERATOR_SESSION")
+        val e =
+            assertThrows<ContractViolation> {
+                OperatorSessionKeysFeedHandler(replica)
+                    .handle(envelope(keysType, keys(*items.map { keyItem(it.first, it.second) }.toTypedArray())))
+            }
+        e.message!!.contains("1 to 6") shouldBe true
+        items.forEach { (kid, _) -> uses(replica).values.forEach { it.valid(kid) shouldBe null } }
     }
 
     @Test

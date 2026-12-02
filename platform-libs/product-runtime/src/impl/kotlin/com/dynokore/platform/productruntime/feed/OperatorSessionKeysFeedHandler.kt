@@ -35,7 +35,7 @@ class OperatorSessionKeysFeedHandler(
         // the generated type does not enforce the bounds (INV-Q-17149 A): the handler holds the schema bounds
         if (items.size !in MIN_KEYS..MAX_KEYS) {
             throw ContractViolation(
-                "OperatorSessionKeysChanged ${event.id} carries ${items.size} keys, the contract 1 to 4",
+                "OperatorSessionKeysChanged ${event.id} carries ${items.size} keys, the contract $MIN_KEYS to $MAX_KEYS",
             )
         }
         val keys =
@@ -67,7 +67,7 @@ class OperatorSessionKeysFeedHandler(
     companion object {
         /** The `minItems`, `maxItems` and `maxLength` values of operator-session-keys-changed-payload.schema.json. */
         const val MIN_KEYS = 1
-        const val MAX_KEYS = 4
+        const val MAX_KEYS = 6
         const val MAX_KID = 32
         const val MAX_ALG = 16
         const val MAX_PUBLIC_KEY = 8192
