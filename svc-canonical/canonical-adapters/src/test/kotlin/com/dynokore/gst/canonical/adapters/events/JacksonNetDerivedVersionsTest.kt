@@ -130,8 +130,11 @@ class JacksonNetDerivedVersionsTest {
     ): Derived {
         val adjustments =
             notes
-                .flatMap { n -> n.doc.lines.sortedBy { it.num }.map { n.netCode ?: it.code } }
-                .mapIndexed { i, code -> netLine(2000 + i, code) }
+                .flatMap { n ->
+                    n.doc.lines
+                        .sortedBy { it.num }
+                        .map { n.netCode ?: it.code }
+                }.mapIndexed { i, code -> netLine(2000 + i, code) }
         val codes = (orig.subs + notes.flatMap { it.doc.subs }).map { it.code }.distinct()
         val totals = NetTotals(BigDecimal("1.00"), BigDecimal("0.09"), BigDecimal("1.09"))
         return Derived(
@@ -140,8 +143,17 @@ class JacksonNetDerivedVersionsTest {
             totals,
             notes.map { n ->
                 NetCreditNote(
-                    n.uuid, n.version, null, UUID(0, 1), Direction.SALE, DocumentFunction.CREDIT_NOTE, "SGD", null,
-                    n.doc.lines.map { netLine(it.num, n.netCode ?: it.code) }, emptyList(), totals,
+                    n.uuid,
+                    n.version,
+                    null,
+                    UUID(0, 1),
+                    Direction.SALE,
+                    DocumentFunction.CREDIT_NOTE,
+                    "SGD",
+                    null,
+                    n.doc.lines.map { netLine(it.num, n.netCode ?: it.code) },
+                    emptyList(),
+                    totals,
                 )
             },
         )
