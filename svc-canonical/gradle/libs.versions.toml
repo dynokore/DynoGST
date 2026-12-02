@@ -50,6 +50,7 @@ gstCatalogue = { module = "com.dynokore.gst:gst-catalogue", version.ref = "gstCa
 platformContracts-bundle = { module = "platform-contracts-bundle:platform-contracts", version.ref = "platformContractsBundle" }
 springBoot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 springBoot-starterWeb = { module = "org.springframework.boot:spring-boot-starter-web" }
+springBoot-flyway = { module = "org.springframework.boot:spring-boot-flyway" }
 springBoot-starterJdbc = { module = "org.springframework.boot:spring-boot-starter-jdbc" }
 springBoot-starterJooq = { module = "org.springframework.boot:spring-boot-starter-jooq" }
 springBoot-starterActuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
