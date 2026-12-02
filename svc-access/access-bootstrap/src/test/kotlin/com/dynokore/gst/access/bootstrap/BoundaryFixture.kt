@@ -442,15 +442,27 @@ object BoundaryFixture {
      * The context over the real database. [catalogueMatrix] builds the matrix and the role catalogue from the
      * gst-catalogue table of [form] (INV-T-4935) instead of the fixture rows.
      */
+    @Suppress("LongParameterList") // one optional switch per fixture variation, each defaulted
     fun runner(
         catalogueMatrix: Boolean = false,
         form: String = "SAAS",
         mounted: Path = TestSecrets.mount(RUNTIME_PASSWORD),
         tokenProperties: Array<String> = TestSecrets.TOKEN_PROPERTIES + INSTALLATION_ROLES,
         requirements: ScopeItemRequirements? = FIXTURE_REQUIREMENTS,
+        keyPublication: Boolean = false,
     ): WebApplicationContextRunner =
         WebApplicationContextRunner()
             .withBean(MeterRegistry::class.java, { SimpleMeterRegistry() })
+            // the periodic signing-key publication (INV-T-30976) runs at start and writes rows, facts and records;
+            // a test that counts them drives the publication itself, so the bean is left out unless asked for
+            .withInitializer { context ->
+                if (!keyPublication) {
+                    context.addBeanFactoryPostProcessor { beans ->
+                        (beans as org.springframework.beans.factory.support.BeanDefinitionRegistry)
+                            .removeBeanDefinition("signingKeyPublicationLifecycle")
+                    }
+                }
+            }
             // null leaves the production bean, built from agent-scope-items.tsv, in place
             .let { runner ->
                 requirements?.let { runner.withBean(ScopeItemRequirements::class.java, { it }) } ?: runner

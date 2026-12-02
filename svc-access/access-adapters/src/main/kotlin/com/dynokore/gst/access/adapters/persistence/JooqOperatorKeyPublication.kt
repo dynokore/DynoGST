@@ -62,22 +62,61 @@ class JooqOperatorKeyPublication(
      * next slot that the selection leaves out is not stored while it is not yet stored; it is not returned. No fact
      * is written here.
      */
-    private fun publishItems(candidates: List<PublishedKey>): List<PublishedKey> =
+    private fun publishItems(candidates: List<PublishedKey>): List<PublishedKey> = publishLocked(candidates, null)
+
+    /**
+     * The periodic run of behaviour 24 (b) and (c): publishes the current and the next key of every use as the six
+     * slots read now, through the same transaction and lock as a signing path. Only this path records facts.
+     * [windows] gives, by use, how long a key published now stays valid, as the signing paths compute it.
+     */
+    fun publishPeriodic(
+        now: Instant,
+        windows: Map<String, Duration>,
+    ) {
+        publishLocked(emptyList(), PeriodicRun(now, windows))
+    }
+
+    private class PeriodicRun(
+        val now: Instant,
+        val windows: Map<String, Duration>,
+    ) {
+        fun candidates(slots: List<SlotKey>): List<PublishedKey> =
+            slots.map {
+                val window = windows.getValue(it.use)
+                PublishedKey(it.kid, it.use, it.alg, it.publicKey, now, now.plus(window))
+            }
+    }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
+    private fun publishLocked(
+        given: List<PublishedKey>,
+        periodic: PeriodicRun?,
+    ): List<PublishedKey> =
         tenants.bindPlatform(actor) {
             tx.inTransaction {
                 val lock = DSL.function(DSL.name("pg_advisory_xact_lock"), SQLDataType.OTHER, DSL.inline(LOCK_KEY))
                 dsl.select(lock).fetch()
                 val rows = storedKeys()
                 refuseSharedKid(rows)
+                val slotKeys = slots.read()
+                val candidates = periodic?.candidates(slotKeys) ?: given
                 refuseOtherUse(candidates, rows)
-                val facts = SigningKeyFacts.read(dsl)
-                val now = candidates.maxOf { it.validFrom }
-                val signing = candidates.first()
-                refuseRetiredSigning(signing, facts, now)
+                val read = SigningKeyFacts.read(dsl)
+                val now = periodic?.now ?: candidates.maxOf { it.validFrom }
+                val signing = if (periodic == null) candidates.first() else null
+                if (signing != null) refuseRetiredSigning(signing, read, now)
+                val facts =
+                    if (periodic ==
+                        null
+                    ) {
+                        read
+                    } else {
+                        SigningKeyFactRecorder(dsl, ids).record(slotKeys, rows, read, now)
+                    }
                 val storedKids = rows.map { it.kid }.toSet()
                 val pool = rows + candidates.filter { it.kid !in storedKids }.distinctBy { it.kid }
                 val valid = pool.map { facts.effective(it) }.filter { it.validUntil.isAfter(now) }
-                val ordered = SigningKeyOrder.of(valid, facts, slots.read(), signing.kid)
+                val ordered = SigningKeyOrder.of(valid, facts, slotKeys, signing?.kid)
                 val selected = ordered.take(OperatorSessionKeysChangedOutbox.MAX_KEYS)
                 ordered.drop(selected.size).forEach {
                     log.error("key {} of use {} is left out of the key feed: over six valid keys", it.kid, it.use)
@@ -88,7 +127,7 @@ class JooqOperatorKeyPublication(
                 // the record carries the values as stored (the database keeps microseconds), as the rows read back
                 val stored = if (inserted > 0) storedKeys().associateBy { it.kid } else emptyMap()
                 val feed = selected.map { key -> stored[key.kid]?.let { facts.effective(it) } ?: key }
-                if (inserted > 0 || !lastPublishedCarries(feed)) outbox.publishAll(feed)
+                if (feed.isNotEmpty() && (inserted > 0 || !lastPublishedCarries(feed))) outbox.publishAll(feed)
                 candidates
                     .filter { it.kid in storedKids || it.kid in selectedKids }
                     .map { c -> rows.firstOrNull { it.kid == c.kid } ?: c }
@@ -201,13 +240,69 @@ class JooqOperatorKeyPublication(
     }
 }
 
+/** The writer of the facts of behaviour 24 (c), used by the periodic run only, inside its locked transaction. */
+class SigningKeyFactRecorder(
+    private val dsl: DSLContext,
+    private val ids: UuidV7,
+) {
+    /**
+     * Behaviour 24 (c), written by the periodic run only. A key of a current slot gets its FIRST_CURRENT fact once. A
+     * stored key is retired when it has a first-current fact, sits in no slot of its use, a key of a current slot of
+     * its use became current after it, and it has been published at least [SigningKeyRetirement.MIN_PUBLISHED_AGE];
+     * absence from the slots alone never retires, so a replica that still reads earlier slots retires nothing newer.
+     */
+    fun record(
+        slotKeys: List<SlotKey>,
+        rows: List<PublishedKey>,
+        facts: SigningKeyFacts,
+        now: Instant,
+    ): SigningKeyFacts {
+        val first = facts.firstCurrent.toMutableMap()
+        slotKeys.filter { !it.next && it.kid !in first }.forEach {
+            insertFact(it.kid, SigningKeyFacts.FIRST_CURRENT, now)
+            first[it.kid] = now
+        }
+        val retired = facts.retired.toMutableMap()
+        rows.filter { it.kid !in retired }.forEach { row ->
+            val since = first[row.kid]
+            val inSlot = slotKeys.any { it.use == row.use && it.kid == row.kid }
+            val replaced =
+                since != null && slotKeys.any { !it.next && it.use == row.use && first.getValue(it.kid).isAfter(since) }
+            val aged = !now.isBefore(row.validFrom.plus(SigningKeyRetirement.MIN_PUBLISHED_AGE))
+            if (!inSlot && replaced && aged) {
+                insertFact(row.kid, SigningKeyFacts.RETIRED, now)
+                retired[row.kid] = now
+            }
+        }
+        return SigningKeyFacts(first, retired)
+    }
+
+    private fun insertFact(
+        kid: String,
+        fact: String,
+        at: Instant,
+    ) {
+        dsl
+            .insertInto(DSL.table(DSL.name("access", "signing_key_fact")))
+            .set(DSL.field(DSL.name("id"), SQLDataType.UUID), ids.next(at))
+            .set(DSL.field(DSL.name("kid"), SQLDataType.CLOB), kid)
+            .set(DSL.field(DSL.name("fact"), SQLDataType.CLOB), fact)
+            .set(DSL.field(DSL.name("fact_at"), SQLDataType.TIMESTAMPWITHTIMEZONE), at.atOffset(ZoneOffset.UTC))
+            .onConflictDoNothing()
+            .execute()
+    }
+}
+
 /** Behaviour 24 (c) times: how long a retired key stays valid for verification, and when it stops signing. */
 object SigningKeyRetirement {
     val OVERLAP: Duration = Duration.ofMinutes(30)
     val SIGNING_REFUSAL: Duration = Duration.ofMinutes(15)
+
+    /** The minimum published age of a key that may be recorded as retired. */
+    val MIN_PUBLISHED_AGE: Duration = Duration.ofMinutes(15)
 }
 
-/** The recorded facts of behaviour 24 (c), by kid. They are read here only; the periodic run records them. */
+/** The recorded facts of behaviour 24 (c), by kid. They are read here; only the periodic run records them. */
 class SigningKeyFacts(
     val firstCurrent: Map<String, Instant>,
     val retired: Map<String, Instant>,

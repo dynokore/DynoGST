@@ -52,7 +52,7 @@ class OperatorSessionUseCases {
         events: OperatorSessionKeysChangedOutbox,
         environment: Environment,
         slots: SigningKeySlots,
-    ): OperatorKeyPublication =
+    ): JooqOperatorKeyPublication =
         JooqOperatorKeyPublication(
             dsl,
             tenants,
