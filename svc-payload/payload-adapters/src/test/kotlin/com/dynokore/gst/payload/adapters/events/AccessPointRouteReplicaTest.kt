@@ -77,7 +77,7 @@ class AccessPointRouteReplicaTest {
         vararg entities: String,
         extra: String = "",
     ): String {
-        val v = version?.let { ""","version":$it""" } ?: ""
+        val v = version?.let { ""","version":$it""" }.orEmpty()
         return """{"connectionRef":"$connection","entityRefs":[${entities.joinToString(",") { "\"$it\"" }}]$v$extra}"""
     }
 

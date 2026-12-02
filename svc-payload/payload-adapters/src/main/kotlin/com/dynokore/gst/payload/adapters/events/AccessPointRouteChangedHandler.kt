@@ -22,15 +22,35 @@ class AccessPointRouteChangedHandler(
     override fun handle(event: Envelope): HandleOutcome {
         val data = parse(event.dataJson)
         val connectionRef = reference(data.get("connectionRef"), "connectionRef")
-        val version =
-            data.get("version")?.takeUnless { it.isNull }?.takeIf { it.isInt && it.asInt() >= 1 }?.asInt()
-                ?: throw ContractViolation("version is missing or not an integer of 1 or more")
-        val list = data.get("entityRefs")?.takeUnless { it.isNull }
-        if (list == null || !list.isArray) throw ContractViolation("entityRefs is missing or not a list")
-        val entityRefs = (0 until list.size()).map { reference(list.get(it), "an entityRefs item") }
-        val unique = entityRefs.toSet()
-        if (unique.size != entityRefs.size) throw ContractViolation("entityRefs holds a duplicate")
-        return if (connections.apply(connectionRef, version, unique)) HandleOutcome.APPLIED else HandleOutcome.IGNORED
+        val version = version(data)
+        val entityRefs = entityRefs(data)
+        return if (connections.apply(
+                connectionRef,
+                version,
+                entityRefs,
+            )
+        ) {
+            HandleOutcome.APPLIED
+        } else {
+            HandleOutcome.IGNORED
+        }
+    }
+
+    private fun version(data: JsonNode): Int =
+        data
+            .get("version")
+            ?.takeUnless { it.isNull }
+            ?.takeIf { it.isInt && it.asInt() >= 1 }
+            ?.asInt()
+            ?: throw ContractViolation("version is missing or not an integer of 1 or more")
+
+    /** The list of 1 to 40 character references; a duplicate breaks the schema's uniqueness and is refused. */
+    private fun entityRefs(data: JsonNode): Set<String> {
+        val list =
+            data.get("entityRefs")?.takeIf { it.isArray }
+                ?: throw ContractViolation("entityRefs is missing or not a list")
+        val refs = (0 until list.size()).map { reference(list.get(it), "an entityRefs item") }
+        return refs.toSet().also { if (it.size != refs.size) throw ContractViolation("entityRefs holds a duplicate") }
     }
 
     private fun reference(
