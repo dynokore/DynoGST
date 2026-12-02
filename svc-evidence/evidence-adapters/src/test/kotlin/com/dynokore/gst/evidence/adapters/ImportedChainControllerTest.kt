@@ -139,6 +139,9 @@ class ImportedChainControllerTest {
                 ),
                 chainEntity,
                 chainPeriod,
+                "MAP-1",
+                "SCOPE-1",
+                "SCH-1",
             )
         }
 
