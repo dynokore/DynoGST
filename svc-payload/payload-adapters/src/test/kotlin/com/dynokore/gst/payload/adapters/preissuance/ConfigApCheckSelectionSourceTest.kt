@@ -168,7 +168,7 @@ class ConfigApCheckSelectionSourceTest {
                     key: VariationPointKey,
                     scope: PolicyScope,
                     at: LocalDate,
-                ): ResolvedSetting = throw IllegalStateException("reader down")
+                ): ResolvedSetting = error("reader down")
             }
         val failure =
             shouldThrow<IllegalStateException> {

@@ -16,6 +16,7 @@ class ApCheckSelector(
     private val records: ApCheckRecordStore,
     private val log: (entityRef: String, reason: String) -> Unit = ::logToSystemLogger,
 ) {
+    @Suppress("TooGenericExceptionCaught") // every failure of a port gives the System's check (INV-AC-31575)
     fun optionOf(
         entityRef: String,
         on: LocalDate,
@@ -32,18 +33,13 @@ class ApCheckSelector(
         on: LocalDate,
     ): String {
         val named = connections.connectionsOf(entityRef)
-        if (named.size != 1) {
-            log(entityRef, "${named.size} connections name the entity")
-            return SYSTEM
-        }
-        val connection = named.single()
-        val selection = source.selectionOf(entityRef, connection, on)
-        if (selection != ApCheckSelection.Set(RELY)) return SYSTEM
-        if (records.find(entityRef, connection) == null) {
-            log(entityRef, "the AP's check is selected but no record exists for the connection")
-            return SYSTEM
-        }
-        return RELY
+        val connection = named.singleOrNull()
+        val relies =
+            connection != null &&
+                source.selectionOf(entityRef, connection, on) == ApCheckSelection.Set(RELY) &&
+                records.find(entityRef, connection) != null
+        if (!relies) log(entityRef, "the System's check applies: ${named.size} connection(s) name the entity")
+        return if (relies) RELY else SYSTEM
     }
 
     private companion object {
