@@ -73,6 +73,25 @@ class JooqSessionStore(
         return CreatedSession(cookieValue, csrfToken)
     }
 
+    /**
+     * The stored `csrf_token_hash` of the session the cookie value names, or null for a malformed value or an unknown
+     * row. Same platform binding as the other reads; the value is hashed with the cookie hash, never stored.
+     */
+    fun csrfHashOfCookie(cookieValue: String): String? {
+        val hash =
+            when (val parsed = SessionId.parse(cookieValue)) {
+                is SessionIdParse.Parsed -> SessionIdHash.of(parsed.id)
+                SessionIdParse.Malformed -> return null
+            }
+        return platform {
+            dsl
+                .select(CONSOLE_SESSION.CSRF_TOKEN_HASH)
+                .from(CONSOLE_SESSION)
+                .where(CONSOLE_SESSION.SESSION_ID_HASH.eq(hash))
+                .fetchOne(CONSOLE_SESSION.CSRF_TOKEN_HASH)
+        }
+    }
+
     override fun find(hash: String): SessionRow? =
         platform {
             dsl
@@ -207,7 +226,7 @@ private fun hashOf(cookieValue: String): String =
         SessionIdParse.Malformed -> error("generated cookie value is malformed")
     }
 
-private fun sha256(value: String): String =
+internal fun sha256(value: String): String =
     MessageDigest
         .getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8))

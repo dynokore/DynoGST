@@ -1,6 +1,7 @@
 package com.dynokore.gst.consoleBff.bootstrap
 
 import com.dynokore.gst.consoleBff.adapters.ConsoleDb
+import com.dynokore.gst.consoleBff.adapters.session.ConsoleCsrfFilter
 import com.dynokore.gst.consoleBff.adapters.session.JooqSessionStore
 import com.dynokore.gst.consoleBff.adapters.session.SessionCookie
 import com.dynokore.platform.outboxandqueue.EntityRef
@@ -119,6 +120,7 @@ class ConsoleHttpTenantBindingTest {
     private val client = HttpClient.newHttpClient()
     private var port = 0
     private lateinit var cookie: String
+    private lateinit var csrfToken: String
 
     @BeforeAll
     fun start() {
@@ -157,8 +159,9 @@ class ConsoleHttpTenantBindingTest {
                 )
         port = context.environment.getProperty("local.server.port")!!.toInt()
         grantUserA()
-        cookie =
-            context.getBean(JooqSessionStore::class.java).create(Fixture.TENANT_A, USER_A, 1, Instant.now()).cookieValue
+        val session = context.getBean(JooqSessionStore::class.java).create(Fixture.TENANT_A, USER_A, 1, Instant.now())
+        cookie = session.cookieValue
+        csrfToken = session.csrfToken
     }
 
     @AfterAll
@@ -244,6 +247,7 @@ class ConsoleHttpTenantBindingTest {
                 .newBuilder(URI("http://localhost:$port$path"))
                 .header("Cookie", "${SessionCookie.NAME}=$cookie")
                 .header("Accept", "application/json")
+        if (method == "POST") builder.header(ConsoleCsrfFilter.HEADER, csrfToken)
         workload?.let { builder.header("X-Workload-Token", it) }
         bearer?.let { builder.header("Authorization", it) }
         if (body != null) builder.header("Content-Type", "application/json")

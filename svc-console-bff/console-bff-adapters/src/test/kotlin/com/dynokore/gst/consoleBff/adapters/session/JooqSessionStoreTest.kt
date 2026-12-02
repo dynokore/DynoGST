@@ -60,6 +60,15 @@ class JooqSessionStoreTest {
     }
 
     @Test
+    fun `INV-AC-31672 csrfHashOfCookie gives the stored hash, and null for unknown or malformed values`() {
+        val created = store.create(tenant, "p1", 7, now)
+        store.csrfHashOfCookie(created.cookieValue) shouldBe sha256(created.csrfToken)
+        store.csrfHashOfCookie("B".repeat(43)) shouldBe null
+        store.csrfHashOfCookie("short") shouldBe null
+        store.csrfHashOfCookie("") shouldBe null
+    }
+
+    @Test
     fun `INV-AC-14457 find of a hash that is not stored is empty`() {
         store.find("0".repeat(64)) shouldBe null
     }
