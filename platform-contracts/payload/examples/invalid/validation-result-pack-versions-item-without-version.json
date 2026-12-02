@@ -1,1 +1,1 @@
-{ "verdict": "PASS", "reasons": [], "packVersions": [{ "packType": "severity-override" }] }
+{ "verdict": "PASS", "reasons": [], "packVersions": [{ "packType": "SEVERITY_OVERRIDE" }] }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: payload API
-  version: 2.5.0
+  version: 2.5.1
   description: >-
     Contract-first source of truth for payload (API-01, STK-44). The
     `payload-contract` module generates its server interfaces and DTOs
@@ -245,7 +245,7 @@ paths:
                     customizationId: "SG:PINT:1.2"
                     reasons: []
                     packVersions:
-                      - { packType: "severity-override", version: "1.0.0" }
+                      - { packType: "SEVERITY_OVERRIDE", version: "1.0.0" }
                 variance:
                   summary: Line sum differs from the stated total beyond the tolerance — WARN, payload built
                   value:
@@ -1237,7 +1237,7 @@ components:
           description: >-
             The pack versions the verdict was computed from, one item per pack;
             no two items share a packType (producer-enforced). For a validation
-            that ran Layer 1 an item with packType `severity-override` carries
+            that ran Layer 1 an item with packType `SEVERITY_OVERRIDE` carries
             the version of the severity override pack applied (INV-REQ-499).
           items:
             $ref: '#/components/schemas/AppliedPackVersion'
@@ -1249,7 +1249,7 @@ components:
           type: string
           minLength: 1
           maxLength: 40
-          description: A pack type name, for example severity-override.
+          description: A pack type name, for example SEVERITY_OVERRIDE.
         version:
           type: string
           minLength: 1
