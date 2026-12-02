@@ -32,6 +32,11 @@ ENTRY = {
     "if": {"properties": {"documentTypeCodes": {"type": "array", "minItems": 2}}, "required": ["documentTypeCodes"]},
     "else": {"properties": {"specifications": {"type": "array", "items": {"not": {"required": [MEMBER]}}}}},
 }
+SYNTAX_PATH_DESCRIPTION = SPECIFICATIONS_ITEM + ("properties", "syntaxPath", "description")
+SYNTAX_PATH_TEXT = ("The syntax path the term is bound to in this specification version. "
+                    "For document type code 381 the term is read through creditNoteSyntaxPath where it is present.")
+VALID_SAMPLE = "rules/examples/valid/mde-pack-contents-credit-note-syntax-path.json"
+EMPTY_SAMPLE = "rules/examples/invalid/mde-pack-contents-credit-note-syntax-path-empty.json"
 MISSING = object()
 
 
@@ -59,6 +64,46 @@ def expect(doc, keys: tuple, wanted, errors: list) -> None:
         errors.append(f"{where} is {canonical(got)}, not {canonical(wanted)}")
 
 
+def sample_findings(root: Path) -> list:
+    """Findings on the two samples of the credit note syntax path (INV-T-30722); a missing file or key is a finding."""
+    errors: list = []
+    docs = {}
+    for name in (VALID_SAMPLE, EMPTY_SAMPLE):
+        try:
+            docs[name] = json.loads((root / name).read_bytes().decode("utf-8"))
+        except (OSError, ValueError) as ex:
+            errors.append(f"{name}: cannot be read: {type(ex).__name__}: {ex}")
+    keys = ("rows", 0, "specifications")
+    if VALID_SAMPLE in docs:
+        entries = lookup_path(docs[VALID_SAMPLE], keys)
+        if not isinstance(entries, list) or len(entries) != 2:
+            errors.append(f"{VALID_SAMPLE}: rows[0].specifications must have exactly two entries")
+        else:
+            first, second = entries
+            if not isinstance(first, dict) or not isinstance(first.get(MEMBER), str):
+                errors.append(f"{VALID_SAMPLE}: rows[0].specifications[0].{MEMBER} must be a string")
+            if not isinstance(second, dict) or MEMBER in second:
+                errors.append(f"{VALID_SAMPLE}: rows[0].specifications[1] must be an object without {MEMBER}")
+    if EMPTY_SAMPLE in docs:
+        entries = lookup_path(docs[EMPTY_SAMPLE], keys)
+        first = entries[0] if isinstance(entries, list) and entries else None
+        if not isinstance(first, dict) or first.get(MEMBER) != "":
+            errors.append(f"{EMPTY_SAMPLE}: rows[0].specifications[0].{MEMBER} must be the empty string")
+    return errors
+
+
+def lookup_path(node, keys: tuple):
+    """The value at the object keys and array indexes below node, or None."""
+    for key in keys:
+        if isinstance(key, int):
+            if not isinstance(node, list) or key >= len(node):
+                return None
+        elif not isinstance(node, dict) or key not in node:
+            return None
+        node = node[key]
+    return node
+
+
 def findings(root: Path) -> list:
     try:
         doc = json.loads((root / SCHEMA).read_bytes().decode("utf-8"))
@@ -79,7 +124,8 @@ def findings(root: Path) -> list:
     expect(doc, DOCUMENT_TYPE_CODES + ("items", "pattern"), "^38[01]$", errors)
     expect(doc, DOCUMENT_TYPE_CODES + ("uniqueItems",), True, errors)
     expect(doc, DOCUMENT_TYPE_CODES + ("maxItems",), 2, errors)
-    return errors
+    expect(doc, SYNTAX_PATH_DESCRIPTION, SYNTAX_PATH_TEXT, errors)
+    return errors + sample_findings(root)
 
 
 def main(argv: list) -> int:

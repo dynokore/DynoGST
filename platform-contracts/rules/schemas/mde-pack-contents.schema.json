@@ -147,7 +147,7 @@
                 },
                 "syntaxPath": {
                   "type": "string",
-                  "description": "The syntax path the term is bound to in this specification version.",
+                  "description": "The syntax path the term is bound to in this specification version. For document type code 381 the term is read through creditNoteSyntaxPath where it is present.",
                   "minLength": 1
                 },
                 "creditNoteSyntaxPath": {
