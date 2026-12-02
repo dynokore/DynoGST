@@ -42,6 +42,7 @@ class ManagementPortTest {
                     // default properties rank below application.yaml, whose owner URLs have no default
                     "--console.payload-svc-url=http://localhost:8083",
                     "--console.submission-svc-url=http://localhost:8084",
+                    "--console.masterdata-svc-url=http://localhost:8085",
                     "--console.evidence-svc-url=http://localhost:8086",
                     "--console.tenancy-svc-url=http://localhost:8087",
                 )

@@ -11,6 +11,7 @@ import com.dynokore.gst.consoleBff.application.override.OwnerReply
 import com.dynokore.gst.consoleBff.application.override.PayloadOverrides
 import com.dynokore.gst.consoleBff.application.override.Release
 import com.dynokore.gst.consoleBff.application.override.SubmissionOverrides
+import com.dynokore.gst.consoleBff.application.resolvegroup.ResolveGroup
 import com.dynokore.platform.serviceruntime.http.Problems
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -86,6 +87,8 @@ class OverridesControllerTest {
                     OverrideException(targets, authority, payload, submission),
                     OverridesProblemMapper(),
                     unusedPreviewOverride(),
+                    ObjenesisStd(false).newInstance(ResolveGroup::class.java),
+                    ResolveGroupProblemMapper(),
                 ),
             ).setControllerAdvice(ExceptionsProblemAdvice())
             .build()

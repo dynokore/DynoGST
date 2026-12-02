@@ -8,6 +8,7 @@ import com.dynokore.gst.consoleBff.application.exceptions.ListExceptions
 import com.dynokore.gst.consoleBff.application.exceptions.QueuedException
 import com.dynokore.gst.consoleBff.application.override.OverrideException
 import com.dynokore.gst.consoleBff.application.override.PreviewOverride
+import com.dynokore.gst.consoleBff.application.resolvegroup.ResolveGroup
 import com.dynokore.gst.consoleBff.domain.badge.ItemState
 import com.dynokore.gst.consoleBff.domain.exceptions.ExceptionSortKey
 import com.dynokore.platform.serviceruntime.replica.AuthorityReplica
@@ -38,12 +39,22 @@ class ExceptionsConfiguration {
     )
 
     @Bean
+    @Suppress("LongParameterList") // one parameter per collaborator of the controller
     fun exceptionsController(
         listExceptions: ListExceptions,
         overrideException: OverrideException,
         overridesProblemMapper: OverridesProblemMapper,
         previewOverride: PreviewOverride,
-    ) = ExceptionsController(listExceptions, overrideException, overridesProblemMapper, previewOverride)
+        resolveGroup: ResolveGroup,
+        resolveGroupProblemMapper: ResolveGroupProblemMapper,
+    ) = ExceptionsController(
+        listExceptions,
+        overrideException,
+        overridesProblemMapper,
+        previewOverride,
+        resolveGroup,
+        resolveGroupProblemMapper,
+    )
 
     @Bean
     fun exceptionsProblemAdvice() = ExceptionsProblemAdvice()

@@ -71,6 +71,11 @@ class PinnedResolveGroupContractTest {
             ),
         )
         requireEq("x-timeout", op.body["x-timeout"], 5000)
+        requireEq(
+            "responses 503",
+            (op.body["responses"] as Map<*, *>)["503"],
+            mapOf("\$ref" to "#/components/responses/Error"),
+        )
     }
 
     private fun assertSchemas() {
@@ -96,7 +101,7 @@ class PinnedResolveGroupContractTest {
                 .map { it.split('\t') }
         val resolve = rows.filter { it.getOrNull(1) == "resolveGroup" }
         requireEq("operations.tsv resolveGroup rows", resolve.size, 1)
-        requireEq("operations.tsv row", resolve.single(), listOf("operation", "resolveGroup", "UNASSIGNED"))
+        requireEq("operations.tsv row", resolve.single(), listOf("operation", "resolveGroup", "INV-T-21325"))
         val tableIds = rows.filter { it[0] == "operation" }.map { it[1] }
         requireEq(
             "table operation ids",

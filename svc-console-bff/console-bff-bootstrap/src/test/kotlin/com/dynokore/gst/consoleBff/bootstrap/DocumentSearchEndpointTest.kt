@@ -18,6 +18,7 @@ import com.dynokore.gst.consoleBff.application.override.OwnerReply
 import com.dynokore.gst.consoleBff.application.override.PayloadOverrides
 import com.dynokore.gst.consoleBff.application.override.Release
 import com.dynokore.gst.consoleBff.application.override.SubmissionOverrides
+import com.dynokore.gst.consoleBff.application.resolvegroup.ResolveGroup
 import com.dynokore.gst.consoleBff.domain.badge.ItemState
 import com.dynokore.gst.consoleBff.domain.exceptions.ExceptionSortKey
 import com.dynokore.gst.consoleBff.domain.index.DocumentSearchCriteria
@@ -55,6 +56,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.context.ApplicationContext
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.objenesis.ObjenesisStd
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -459,6 +461,8 @@ class DocumentSearchEndpointTest {
                         unusedOverride(),
                         OverridesProblemMapper(),
                         unusedPreviewOverride(),
+                        ObjenesisStd(false).newInstance(ResolveGroup::class.java),
+                        ResolveGroupProblemMapper(),
                     ),
                 ).setControllerAdvice(ExceptionsProblemAdvice())
                 .build()
