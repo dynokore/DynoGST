@@ -1,5 +1,6 @@
 package com.dynokore.gst.payload.adapters.packs
 
+import com.dynokore.gst.payload.application.build.BuildPayload
 import com.dynokore.platform.outboxandqueue.ContractViolation
 import com.dynokore.platform.outboxandqueue.Envelope
 import com.dynokore.platform.outboxandqueue.EventHandler
@@ -174,8 +175,8 @@ class RulePackEventsHandler(
 
     companion object {
         const val MDE_PACK_TYPE = "MDE"
-        const val SCHEMATRON_PACK_TYPE = "schematron"
-        const val SEVERITY_OVERRIDE_PACK_TYPE = "severity-override"
+        const val SCHEMATRON_PACK_TYPE = BuildPayload.SCHEMATRON_PACK_TYPE
+        const val SEVERITY_OVERRIDE_PACK_TYPE = BuildPayload.SEVERITY_OVERRIDE_PACK_TYPE
         private val RULE_PACK_TYPES = setOf(SCHEMATRON_PACK_TYPE, SEVERITY_OVERRIDE_PACK_TYPE)
         const val STAGED_TYPE = "com.dynokore.gst.platform.RulePackStaged.v1"
         const val ACTIVATED_TYPE = "com.dynokore.gst.platform.RulePackActivated.v1"

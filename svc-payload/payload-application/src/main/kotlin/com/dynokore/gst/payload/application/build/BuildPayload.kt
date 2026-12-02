@@ -418,7 +418,10 @@ class BuildPayload(
     companion object {
         private const val MDE_PACK_TYPE = "MDE"
 
-        /** The pack type of the Schematron item of layer one; a bootstrap test holds it equal to the adapter's. */
+        /** The pack type of the Schematron item of layer one; the adapters declare their constants from it. */
         const val SCHEMATRON_PACK_TYPE = "schematron"
+
+        /** The pack type of the severity override item of layer one; the adapters declare their constants from it. */
+        const val SEVERITY_OVERRIDE_PACK_TYPE = "severity-override"
     }
 }

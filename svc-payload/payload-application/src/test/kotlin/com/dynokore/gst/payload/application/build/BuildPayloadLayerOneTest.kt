@@ -122,7 +122,7 @@ class BuildPayloadLayerOneTest {
         ready.size shouldBe 0
     }
 
-    private val schematron = PackVersionFact("schematron", "SCH-4")
+    private val schematron = PackVersionFact(BuildPayload.SCHEMATRON_PACK_TYPE, "SCH-4")
 
     private fun regenerationOf(
         mdeVersion: String?,
@@ -162,14 +162,14 @@ class BuildPayloadLayerOneTest {
 
     @Test
     fun `INV-AC-29337 the severity-override item beside the Schematron item is not in the key`() {
-        val override = PackVersionFact("severity-override", "OVR-2")
+        val override = PackVersionFact(BuildPayload.SEVERITY_OVERRIDE_PACK_TYPE, "OVR-2")
         regenerationOf("MDE-7", schematron, override) shouldBe
             RegenerationFacts(3, "SYNTH-A", listOf(mde, schematron))
     }
 
     @Test
     fun `INV-AC-29337 two Schematron items throw and nothing is staged`() {
-        val two = listOf(schematron, PackVersionFact("schematron", "SCH-5"))
+        val two = listOf(schematron, PackVersionFact(BuildPayload.SCHEMATRON_PACK_TYPE, "SCH-5"))
         assertThrows(IllegalStateException::class.java) {
             build(result = LayerOneResult(emptyList(), emptyList(), two)).run(doc, 1)
         }
@@ -186,7 +186,7 @@ class BuildPayloadLayerOneTest {
 
     @Test
     fun `INV-AC-29337 a blocked layer-one verdict keeps its rejection and publishes nothing`() {
-        val checked = listOf(schematron, PackVersionFact("severity-override", "OVR-2"))
+        val checked = listOf(schematron, PackVersionFact(BuildPayload.SEVERITY_OVERRIDE_PACK_TYPE, "OVR-2"))
         build(
             projection = built(small),
             result = LayerOneResult(listOf(fatal), listOf(decision), checked),

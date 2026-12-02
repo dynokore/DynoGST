@@ -1,6 +1,7 @@
 package com.dynokore.gst.payload.adapters.build
 
 import com.dynokore.gst.payload.adapters.packs.ReplicaPack
+import com.dynokore.gst.payload.application.build.BuildPayload
 import com.dynokore.gst.payload.application.build.DecisionInputFact
 import com.dynokore.gst.payload.application.build.DecisionPackVersion
 import com.dynokore.gst.payload.application.build.LayerOneCheck
@@ -112,8 +113,8 @@ class SchematronLayerOneCheck(
     }
 
     companion object {
-        const val SCHEMATRON = "schematron"
-        const val SEVERITY_OVERRIDE = "severity-override"
+        const val SCHEMATRON = BuildPayload.SCHEMATRON_PACK_TYPE
+        const val SEVERITY_OVERRIDE = BuildPayload.SEVERITY_OVERRIDE_PACK_TYPE
         const val UNIDENTIFIED = "unidentified"
     }
 }
