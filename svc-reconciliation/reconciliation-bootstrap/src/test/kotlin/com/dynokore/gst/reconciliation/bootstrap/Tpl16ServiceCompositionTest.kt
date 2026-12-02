@@ -38,7 +38,8 @@ class Tpl16ServiceCompositionTest {
                 (
                     ReconciliationEvents.entries +
                         ReconciliationEvents.consumedEntries +
-                        ReconciliationEvents.platformConsumedEntries
+                        ReconciliationEvents.platformConsumedEntries +
+                        ReconciliationEvents.periodRecordsConsumedEntries
                 ).map { it.eventType }.toSet()
         }
     }

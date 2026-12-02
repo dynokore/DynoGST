@@ -117,7 +117,7 @@ object ReconciliationEvents {
             )
         }
 
-    /** The period records of an entity, published by tenancy-svc (INV-T-27456): an ordinary topic, not a content topic. */
+    /** The period records of an entity, published by tenancy-svc (INV-T-27456), an ordinary topic. */
     val periodRecordsConsumedEntries: List<CatalogueEntry> =
         listOf(
             CatalogueEntry(

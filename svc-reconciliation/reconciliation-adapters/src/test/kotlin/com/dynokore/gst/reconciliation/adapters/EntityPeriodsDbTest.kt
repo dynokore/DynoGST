@@ -18,8 +18,10 @@ import org.jooq.impl.DSL
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import java.sql.Connection
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -31,6 +33,8 @@ import java.util.concurrent.TimeUnit
 class EntityPeriodsDbTest {
     private val t1 = UUID.randomUUID()
     private val t2 = UUID.randomUUID()
+    private val fixedNow = Instant.parse("2026-12-02T03:04:05Z")
+    private val clock = Clock.fixed(fixedNow, ZoneOffset.UTC)
 
     private fun <T> inTenant(
         tenant: UUID,
@@ -40,7 +44,7 @@ class EntityPeriodsDbTest {
             connection.autoCommit = false
             SignedBindings.bind(connection, tenant)
             try {
-                block(JooqEntityPeriods(DSL.using(connection, SQLDialect.POSTGRES))).also { connection.commit() }
+                block(JooqEntityPeriods(DSL.using(connection, SQLDialect.POSTGRES), clock)).also { connection.commit() }
             } catch (e: Exception) {
                 connection.rollback()
                 throw e
@@ -121,8 +125,11 @@ class EntityPeriodsDbTest {
 
     @Test
     fun `INV-AC-27451 a higher version replaces the whole set and a superseded period is gone`() {
-        handle(payload("E-B", "1", period("P1"), period("P2", "2026-04-01", "2026-06-30"))) shouldBe HandleOutcome.APPLIED
-        handle(payload("E-B", "2", period("P1", "2026-01-01", "2026-02-28"), period("P3", "2026-07-01", "2026-09-30"))) shouldBe
+        handle(payload("E-B", "1", period("P1"), period("P2", "2026-04-01", "2026-06-30"))) shouldBe
+            HandleOutcome.APPLIED
+        handle(
+            payload("E-B", "2", period("P1", "2026-01-01", "2026-02-28"), period("P3", "2026-07-01", "2026-09-30")),
+        ) shouldBe
             HandleOutcome.APPLIED
         end("E-B", "P1") shouldBe LocalDate.parse("2026-02-28")
         end("E-B", "P2") shouldBe null
@@ -132,7 +139,8 @@ class EntityPeriodsDbTest {
     @Test
     fun `INV-AC-27451 equal and lower versions change nothing`() {
         handle(payload("E-C", "5", period("P1"))) shouldBe HandleOutcome.APPLIED
-        handle(payload("E-C", "5", period("P1", "2026-01-01", "2026-01-31"), period("P2"))) shouldBe HandleOutcome.IGNORED
+        handle(payload("E-C", "5", period("P1", "2026-01-01", "2026-01-31"), period("P2"))) shouldBe
+            HandleOutcome.IGNORED
         handle(payload("E-C", "4", period("P1", "2026-01-01", "2026-01-15"))) shouldBe HandleOutcome.IGNORED
         end("E-C", "P1") shouldBe LocalDate.parse("2026-03-31")
         end("E-C", "P2") shouldBe null
@@ -147,6 +155,22 @@ class EntityPeriodsDbTest {
     }
 
     @Test
+    fun `INV-AC-27451 received_at is the injected clock instant`() {
+        handle(payload("E-T", "1", period("P1"))) shouldBe HandleOutcome.APPLIED
+        ReconciliationDb.superuser().use { c ->
+            c.createStatement().use { st ->
+                st
+                    .executeQuery(
+                        "select received_at from reconciliation.entity_period_set where entity_ref = 'E-T'",
+                    ).use {
+                        it.next()
+                        it.getObject(1, java.time.OffsetDateTime::class.java).toInstant() shouldBe fixedNow
+                    }
+            }
+        }
+    }
+
+    @Test
     fun `INV-AC-27451 handling writes no outbox row`() {
         val before = count("select count(*) from reconciliation.outbox")
         handle(payload("E-O", "1", period("P1"))) shouldBe HandleOutcome.APPLIED
@@ -158,8 +182,7 @@ class EntityPeriodsDbTest {
     fun `INV-AC-27451 a non-JSON payload is a contract violation and stores nothing`() = rejected("not json")
 
     @Test
-    fun `INV-AC-27451 a blank entityRef is a contract violation`() =
-        rejected(payload("  ", "1", period("P1")), "  ")
+    fun `INV-AC-27451 a blank entityRef is a contract violation`() = rejected(payload("  ", "1", period("P1")), "  ")
 
     @Test
     fun `INV-AC-27451 an entityRef of 65 characters is a contract violation and 64 is stored`() {

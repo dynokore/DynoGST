@@ -243,6 +243,7 @@ class PolicyReplicaRelaxedControlsTest {
                 listOf(
                     "canonicalVersionCreatedConsumer",
                     "periodReassignedConsumer",
+                    "periodRecordsConsumer",
                     "policyChangedConsumer",
                     "submissionAcknowledgedConsumer",
                 )
