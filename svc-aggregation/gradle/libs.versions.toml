@@ -47,6 +47,7 @@ platform-tenancyJooq-impl = { module = "com.dynokore.platform:tenancy-jooq" }
 gstCatalogue = { module = "com.dynokore.gst:gst-catalogue", version.ref = "gstCatalogue" }
 platformContracts-bundle = { module = "platform-contracts-bundle:platform-contracts", version.ref = "platformContractsBundle" }
 springBoot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
+springBoot-flyway = { module = "org.springframework.boot:spring-boot-flyway" }
 springBoot-starterWeb = { module = "org.springframework.boot:spring-boot-starter-web" }
 springBoot-starterJdbc = { module = "org.springframework.boot:spring-boot-starter-jdbc" }
 springBoot-starterJooq = { module = "org.springframework.boot:spring-boot-starter-jooq" }
