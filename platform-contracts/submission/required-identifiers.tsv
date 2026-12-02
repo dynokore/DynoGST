@@ -344,3 +344,17 @@ ReadinessStatus.unreviewedActivations	schema_property	openapi.yaml	INV-REQ-952
 UnreviewedActivation.packType	schema_property	openapi.yaml	INV-REQ-952
 UnreviewedActivation.packVersion	schema_property	openapi.yaml	INV-REQ-952
 UnreviewedActivation.effectiveFrom	schema_property	openapi.yaml	INV-REQ-952
+recordFilingBySignedLink	operation	openapi.yaml	INV-REQ-915
+recordFilingBySignedLink.200	operation_response	openapi.yaml	INV-REQ-915
+recordFilingBySignedLink.400	operation_response	openapi.yaml	INV-REQ-915
+recordFilingBySignedLink.401	operation_response	openapi.yaml	INV-REQ-915
+recordFilingBySignedLink.403	operation_response	openapi.yaml	INV-REQ-915
+recordFilingBySignedLink.404	operation_response	openapi.yaml	INV-REQ-915
+recordFilingBySignedLink.422	operation_response	openapi.yaml	INV-REQ-915
+recordFilingBySignedLink.default	operation_response	openapi.yaml	INV-REQ-915
+recordFilingBySignedLink.PER-001	operation_error_code	openapi.yaml	INV-REQ-915
+SignedLinkFilingRequest.filedAt	schema_property	openapi.yaml	INV-REQ-915
+SignedLinkFilingRequest.irasAcknowledgementReference	schema_property	openapi.yaml	INV-REQ-915
+SignedLinkFilingRequest.portalReference	schema_property	openapi.yaml	INV-REQ-915
+SignedLinkFiling.governingFiledAt	schema_property	openapi.yaml	INV-REQ-915
+SignedLinkFiling.conflict	schema_property	openapi.yaml	INV-REQ-915

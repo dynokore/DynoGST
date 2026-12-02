@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: submission API
-  version: 1.28.0
+  version: 1.29.0
   description: >-
     Contract-first source of truth for submission (API-01, STK-44). The
     `submission-contract` module generates its server interfaces and DTOs
@@ -83,6 +83,8 @@ tags:
     description: Period readiness, drain and filing confirmation (§33.2, FR-C.8, FR-C.9).
   - name: transactions
     description: A submission's transmission state, combined with its canonical facts (§19.7, FR-K.9).
+  - name: signed-link-filing
+    description: Recording the filing through the signed-link page of the client signatory (INV-REQ-915).
 paths:
   /v1/entities/{entityRef}/periods/{periodRef}/readiness:
     get:
@@ -543,6 +545,124 @@ paths:
           description: In the mode BLOCKING the latest readiness check is not READY and no override is recorded for it, or no check is recorded (PER-001); nothing is recorded (INV-REQ-72, INV-Q-6737).
           $ref: '#/components/responses/Error'
         '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /internal/v1/submission/signed-link/entities/{entityRef}/periods/{periodRef}/filing:
+    post:
+      operationId: recordFilingBySignedLink
+      summary: Record the filing date and IRAS acknowledgement through the signed-link page
+      description: >-
+        Where the client files the return itself and has no console user,
+        `client.signatory` records the filing date and the IRAS filing
+        acknowledgement through the signed-link page (INV-REQ-915, FR-AF.37),
+        with the same evidence as `confirmFiling` on every path: `filedAt`
+        and `irasAcknowledgementReference` are required, `portalReference`
+        is optional (INV-REQ-914, FR-AF.36). console-bff serves the page and
+        calls this operation.
+
+
+        The bearer credential is the link-session token that
+        `verifySignatoryLink` returned. submission-svc verifies it with the
+        shared verifier, which stands in for the end-user check, and decides
+        the scoped key `filing.confirm-by-signed-link` per request from the
+        authority replica. The actor is `link:` plus the linkRef of the
+        verified link, never a request field; the entity is the client entity
+        of the link, and a path `entityRef` that is not that entity is refused.
+        The call is accepted only when the filer of record of the entity and
+        period is the client, or either party may record (INV-REQ-1272), and
+        the readiness gate applies as for `confirmFiling` (PER-001, `422`, in
+        the mode BLOCKING; INV-REQ-72).
+
+
+        Every credential refusal (token missing, malformed, unknown, expired,
+        invalidated, revoked or for another link) is one `401` answer with
+        SRT-003. A permission refusal is `403` SRT-004, an unknown entity or
+        period `404` SRT-005, a body that does not match the contract `400`
+        SRT-001; nothing is recorded in any refusal.
+
+
+        A `filedAt` that differs from the recorded filing fact is recorded as
+        a second fact and raises PER-010; this operation takes no correction,
+        and only a correction through `confirmFiling` resolves it
+        (INV-REQ-917). `governingFiledAt` is the earlier date until then.
+        The answer carries no document identifiers (data minimisation).
+
+
+        The operation is on neither the high-risk list nor the degraded-allow
+        list: the operation lists of INV-REQ-1201 behaviours 6 and 7 are
+        closed and do not name it. A repeat with the same
+        Idempotency-Key and body returns the recorded answer.
+      tags: [signed-link-filing]
+      x-principal: filing-workflow
+      x-caller-auth: signed-link
+      x-sync-edge: console-bff->submission-svc
+      x-timeout: 2000
+      x-error-codes: [PER-001]
+      x-requirements: [INV-REQ-915, INV-REQ-914, INV-REQ-957, INV-REQ-1010]
+      x-operation:
+        kind: PERMISSION
+        permission: filing.confirm-by-signed-link
+        scope: entity
+        precondition: >-
+          The link-session token is verified; the entity is the client entity
+          of the link; the client is the filer of record or either party may
+          record (INV-REQ-1272); the readiness gate applies as for
+          `confirmFiling` (INV-REQ-72).
+        reversibility: COMPENSABLE
+        compensationCost: >-
+          A different date is recorded as a second fact and raises PER-010;
+          the first fact is not replaced, and only a correction through
+          `confirmFiling` resolves it (INV-REQ-917).
+        repeatKey: >-
+          (entityRef, periodRef), as `confirmFiling`, plus the Idempotency-Key:
+          a repeat with the same key and body reports the existing record,
+          unchanged.
+      parameters:
+        - $ref: '#/components/parameters/EntityRef'
+        - $ref: '#/components/parameters/PeriodRef'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignedLinkFilingRequest'
+            examples:
+              default:
+                value:
+                  filedAt: "2026-04-28T09:00:00Z"
+                  irasAcknowledgementReference: "IRAS-ACK-2026Q1-E001"
+      responses:
+        '200':
+          description: The recorded filing fact.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedLinkFiling'
+              examples:
+                default:
+                  value:
+                    entityRef: "E-001"
+                    periodRef: "2026-Q1"
+                    filedAt: "2026-04-28T09:00:00Z"
+                    irasAcknowledgementReference: "IRAS-ACK-2026Q1-E001"
+                    confirmedAt: "2026-04-28T09:01:00Z"
+                    governingFiledAt: "2026-04-28T09:00:00Z"
+        '400':
+          description: SRT-001 — the body does not match the contract, or the acknowledgement is missing; nothing is recorded.
+          $ref: '#/components/responses/Error'
+        '401':
+          description: SRT-003 — the link-session token is missing, malformed, unknown, expired, invalidated or revoked; one answer for every credential refusal.
+          $ref: '#/components/responses/Error'
+        '403':
+          description: SRT-004 — the permission filing.confirm-by-signed-link is denied, the entity is not the client entity of the link, or the filer of record is the agent only; nothing is recorded.
+          $ref: '#/components/responses/Error'
+        '404':
+          description: SRT-005 — no such entity or period.
+          $ref: '#/components/responses/Error'
+        '422':
+          description: In the mode BLOCKING the latest readiness check is not READY and no override is recorded for it, or no check is recorded (PER-001); nothing is recorded (INV-REQ-72).
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
@@ -1976,6 +2096,14 @@ paths:
           $ref: '#/components/responses/Error'
 components:
   parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'API-15: a UUID, deduplicating an exact request replay for at least 24h.'
+      schema:
+        type: string
+        format: uuid
     EntityRef:
       name: entityRef
       in: path
@@ -2796,6 +2924,52 @@ components:
                 format: uuid
           required: [code, count, docUuids]
       required: [entityRef, periodRef, filedAt, irasAcknowledgementReference, confirmedAt]
+    SignedLinkFilingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        filedAt:
+          type: string
+          format: date-time
+        irasAcknowledgementReference:
+          type: string
+          maxLength: 100
+        portalReference:
+          type: string
+          maxLength: 100
+      required: [filedAt, irasAcknowledgementReference]
+    SignedLinkFiling:
+      type: object
+      properties:
+        entityRef:
+          type: string
+        periodRef:
+          type: string
+        filedAt:
+          type: string
+          format: date-time
+        irasAcknowledgementReference:
+          type: string
+        portalReference:
+          type: string
+        confirmedAt:
+          type: string
+          format: date-time
+        governingFiledAt:
+          type: string
+          format: date-time
+          description: The earlier date until a correction, the default of VP-13.
+        conflict:
+          type: object
+          description: Present only while two filing facts disagree.
+          properties:
+            code:
+              const: PER-010
+            otherFiledAt:
+              type: string
+              format: date-time
+          required: [code, otherFiledAt]
+      required: [entityRef, periodRef, filedAt, irasAcknowledgementReference, confirmedAt, governingFiledAt]
     WithdrawRequest:
       type: object
       properties:

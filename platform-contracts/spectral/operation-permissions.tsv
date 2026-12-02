@@ -52,3 +52,4 @@ submission	resolveAmendmentHold	amendment-hold.resolve
 reconciliation	uploadGstReturnByPerson	filed-return.upload
 canonical	confirmPeriodReassignment	period-reassignment.confirm
 submission	getComplianceMetrics	compliance-metrics.view
+submission	recordFilingBySignedLink	filing.confirm-by-signed-link

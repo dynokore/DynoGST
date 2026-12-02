@@ -54,6 +54,9 @@ NOT_END_USER = {
     "masterdata/openapi.yaml": {
         "submitCounterpartyDetails": "signed-link",  # counterparty signed link
     },
+    "submission/openapi.yaml": {
+        "recordFilingBySignedLink": "signed-link",  # link-session token verified by submission-svc with the shared verifier; key decided from the replica (INV-REQ-915)
+    },
     "transport/openapi.yaml": {
         "receiveApNotification": "signed-callback",  # AP callback, signature or mutual TLS (INV-Q-15630 B)
     },

@@ -9,3 +9,4 @@ operation	tenancy	changeFilingFrequency	INV-REQ-83
 message	tenancy	FilingFrequencyChanged	INV-REQ-83
 message	submission	PeriodFilingStatusChanged	INV-REQ-85
 operation	reconciliation	uploadGstReturnByPerson	INV-REQ-914
+operation	submission	recordFilingBySignedLink	INV-REQ-914

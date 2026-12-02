@@ -182,7 +182,6 @@ rules	importRegulatoryPack	RUL-005	no_status
 rules	mapTaxCode	RUL-001	no_status
 rules	mapTaxCode	RUL-010	no_status
 rules	mapTaxCode	RUL-013	no_status
-submission	confirmFiling	PER-001	no_status
 submission	replaySubmissions	SUB-008	no_status
 submission	replaySubmissions	SUB-025	status_not_declared
 tenancy	closeTenant	DEP-007	no_status
