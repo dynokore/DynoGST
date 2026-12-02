@@ -123,12 +123,12 @@ open class ImportController(
     }
 
     /**
-     * The items of one row. The limits of `SchemeStatus` (scheme 1 to 20 characters) and of the evidence reference
-     * (256) are checked here, so a row the apply would refuse is refused at the dry run (OWASP ASVS V5).
+     * The items of one row. The count (10) is bounded once, by the contract (`@Size(max = 10)` on the validated
+     * operation). The limits of `SchemeStatus` (scheme 1 to 20 characters) and of the evidence reference (256) are
+     * checked here, so a row the apply would refuse is refused at the dry run (OWASP ASVS V5).
      */
     private fun importSchemes(items: List<ApprovedScheme>?): List<SchemeInput>? {
         if (items != null) {
-            if (items.size > MAX_SCHEMES) CounterpartyChangeMapping.invalid("a row holds at most $MAX_SCHEMES schemes")
             items.forEach {
                 if (it.scheme.isBlank() || it.scheme.length > MAX_SCHEME_LENGTH) {
                     CounterpartyChangeMapping.invalid("a scheme is 1 to $MAX_SCHEME_LENGTH characters")
@@ -314,7 +314,6 @@ open class ImportController(
 
     private companion object {
         const val MAX_ROWS = 5000
-        const val MAX_SCHEMES = 10
         const val MAX_SCHEME_LENGTH = 20
         const val MAX_EVIDENCE_LENGTH = 256
         const val RETRY_AFTER_SECONDS = 2L

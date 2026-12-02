@@ -626,6 +626,23 @@ class ImportTest {
         runRegistry { env -> env.schemesRoundTrip("INTERNAL", 410) }
 
     @Test
+    fun `INV-AC-29510 a row with 10 items is accepted and one with 11 is 400 SRT-001 and stores no dry run`() =
+        runRegistry { env ->
+            val ten =
+                env.dryRun(
+                    hash("ten"),
+                    listOf(row("R-10", uen(430), schemes = items(*Array(10) { item("S$it") }))),
+                )
+            assertThat(ten.first.status).isEqualTo(200)
+            val stored = env.n("counterparty_import_dry_run")
+            val eleven = listOf(row("R-11", uen(431), schemes = items(*Array(11) { item("S$it") })))
+            val (answer, body) = env.dryRun(hash("eleven"), eleven)
+            assertThat(answer.status).isEqualTo(400)
+            assertThat(body.get("code").asString()).isEqualTo("SRT-001")
+            assertThat(env.n("counterparty_import_dry_run")).isEqualTo(stored)
+        }
+
+    @Test
     fun `INV-AC-29510 a row with 11 items, a reversed period or a blank or too long value is 400 SRT-001`() =
         runRegistry { env ->
             val before = env.fingerprint()
