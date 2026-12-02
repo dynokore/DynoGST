@@ -53,16 +53,10 @@ class JooqEntityConnections(
             .where(entities.TENANT_ID.eq(tenant).and(entities.CONNECTION_REF.eq(connectionRef)))
             .execute()
         if (entityRefs.isNotEmpty()) {
-            dsl
-                .batch(
-                    entityRefs.map {
-                        dsl
-                            .insertInto(entities)
-                            .set(entities.TENANT_ID, tenant)
-                            .set(entities.CONNECTION_REF, connectionRef)
-                            .set(entities.ENTITY_REF, it)
-                    },
-                ).execute()
+            // one multi-row insert: the tenancy-jooq DSLContext runs single statements only
+            var insert = dsl.insertInto(entities, entities.TENANT_ID, entities.CONNECTION_REF, entities.ENTITY_REF)
+            entityRefs.forEach { insert = insert.values(tenant, connectionRef, it) }
+            insert.execute()
         }
         return true
     }

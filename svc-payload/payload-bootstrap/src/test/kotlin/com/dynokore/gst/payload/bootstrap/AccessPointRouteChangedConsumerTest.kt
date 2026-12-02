@@ -254,6 +254,6 @@ class AccessPointRouteChangedConsumerTest {
         seed(t1, version(t1))
         replay.runOnce() shouldBe ReplayOutcome.APPLIED
         count("document_version_fact", t1) shouldBe 1
-        count("work_queue", t1) shouldBe 0
+        replay.runOnce() shouldBe null // both replay items were completed; the build job is not a replay item
     }
 }
