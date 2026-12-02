@@ -18,8 +18,10 @@ import org.jooq.impl.DSL
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import java.sql.Connection
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -31,6 +33,8 @@ import java.util.concurrent.TimeUnit
 class EntityPeriodsDbTest {
     private val t1 = UUID.randomUUID()
     private val t2 = UUID.randomUUID()
+    private val fixedNow = Instant.parse("2026-12-02T03:04:05Z")
+    private val clock = Clock.fixed(fixedNow, ZoneOffset.UTC)
 
     private fun <T> inTenant(
         tenant: UUID,
@@ -40,7 +44,7 @@ class EntityPeriodsDbTest {
             connection.autoCommit = false
             SignedBindings.bind(connection, tenant)
             try {
-                block(JooqEntityPeriods(DSL.using(connection, SQLDialect.POSTGRES))).also { connection.commit() }
+                block(JooqEntityPeriods(DSL.using(connection, SQLDialect.POSTGRES), clock)).also { connection.commit() }
             } catch (e: Exception) {
                 connection.rollback()
                 throw e
@@ -148,6 +152,22 @@ class EntityPeriodsDbTest {
         handle(payload("E-D", "1", period("P1", "2026-01-01", "2026-02-01")), t2) shouldBe HandleOutcome.APPLIED
         end("E-D", "P1") shouldBe LocalDate.parse("2026-03-31")
         end("E-D", "P1", t2) shouldBe LocalDate.parse("2026-02-01")
+    }
+
+    @Test
+    fun `INV-AC-27451 received_at is the injected clock instant`() {
+        handle(payload("E-T", "1", period("P1"))) shouldBe HandleOutcome.APPLIED
+        ReconciliationDb.superuser().use { c ->
+            c.createStatement().use { st ->
+                st
+                    .executeQuery(
+                        "select received_at from reconciliation.entity_period_set where entity_ref = 'E-T'",
+                    ).use {
+                        it.next()
+                        it.getObject(1, java.time.OffsetDateTime::class.java).toInstant() shouldBe fixedNow
+                    }
+            }
+        }
     }
 
     @Test
