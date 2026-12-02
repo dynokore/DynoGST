@@ -1,0 +1,36 @@
+{
+  "packIdentifier": "acceptance-calendar",
+  "packType": "acceptance-calendar",
+  "version": "2000.1.0",
+  "effectiveFrom": "2000-01-01",
+  "minEngineVersion": "1.0.0",
+  "artefact": {
+    "manifest": {
+      "name": "acceptance-calendar",
+      "version": "2000.1.0"
+    },
+    "checksums": {
+      "acceptance-calendar.json": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "signature": "c2lnbmF0dXJl",
+    "contents": {
+      "calendars": [
+        {
+          "family": "PINT_SG",
+          "releaseOrder": ["Aurora-1", "Aurora-2"],
+          "entries": [
+            {"version": "Aurora-1", "acceptedFrom": "2000-01-01", "acceptedTo": "2000-06-30"},
+            {"version": "Aurora-2", "acceptedFrom": "2000-04-01"}
+          ]
+        },
+        {
+          "family": "SG_PEPPOL_BIS",
+          "releaseOrder": ["Borealis-1"],
+          "entries": [
+            {"version": "Borealis-1", "acceptedFrom": "2000-01-01"}
+          ]
+        }
+      ]
+    }
+  }
+}
