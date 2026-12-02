@@ -49,3 +49,12 @@ openapi.yaml	/paths/~1internal~1v1~1tenancy~1tenants~1{tenantRef}~1offboarding/p
 openapi.yaml	/paths/~1internal~1v1~1tenancy~1tenants~1{tenantRef}~1open/post/x-requirements	contains	"INV-REQ-8100"	INV-REQ-8100
 openapi.yaml	/paths/~1internal~1v1~1tenancy~1tenants~1{tenantRef}~1close/post/x-requirements	contains	"INV-REQ-8100"	INV-REQ-8100
 schemas/entity-profile-changed-payload.schema.json	/properties/node/properties/profile/items/properties/attribute/description	equals	"Attribute name, e.g. legalName, gstRegistrationNumber, filingFrequency. The attribute apportionmentMode carries the entity's elected apportionment submission mode (VP-23, INV-REQ-1284): its value is CLAIMABLE_PORTION or ENTIRE_INVOICE and it takes effect from effectiveDate."	INV-REQ-1284
+schemas/filing-frequency-changed-payload.schema.json	/required	equals	["entityRef","oldFrequency","newFrequency","affectedSpan"]	INV-REQ-706
+schemas/filing-frequency-changed-payload.schema.json	/properties/affectedSpan/required	equals	["fromPeriod"]	INV-REQ-706
+schemas/filing-frequency-changed-payload.schema.json	/properties/affectedSpan/properties/fromDate/type	equals	"string"	INV-REQ-706
+schemas/filing-frequency-changed-payload.schema.json	/properties/affectedSpan/properties/fromDate/format	equals	"date"	INV-REQ-706
+schemas/filing-frequency-changed-payload.schema.json	/properties/affectedSpan/properties/toDate/type	equals	"string"	INV-REQ-706
+schemas/filing-frequency-changed-payload.schema.json	/properties/affectedSpan/properties/toDate/format	equals	"date"	INV-REQ-706
+schemas/filing-frequency-changed-payload.schema.json	/properties/transitionalPeriod/type	equals	"boolean"	INV-REQ-706
+schemas/filing-frequency-changed-payload.schema.json	/properties/periodRecordsVersion/type	equals	"integer"	INV-REQ-706
+schemas/filing-frequency-changed-payload.schema.json	/properties/periodRecordsVersion/minimum	equals	1	INV-REQ-706

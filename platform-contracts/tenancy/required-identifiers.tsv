@@ -287,3 +287,7 @@ decideMigrationCutoverCorrection.401	operation_response	openapi.yaml	INV-REQ-110
 decideMigrationCutoverCorrection.403	operation_response	openapi.yaml	INV-REQ-1109
 decideMigrationCutoverCorrection.404	operation_response	openapi.yaml	INV-REQ-1109
 decideMigrationCutoverCorrection.default	operation_response	openapi.yaml	INV-REQ-1109
+fromDate	property	schemas/filing-frequency-changed-payload.schema.json	INV-REQ-706
+toDate	property	schemas/filing-frequency-changed-payload.schema.json	INV-REQ-706
+transitionalPeriod	property	schemas/filing-frequency-changed-payload.schema.json	INV-REQ-706
+periodRecordsVersion	property	schemas/filing-frequency-changed-payload.schema.json	INV-REQ-706

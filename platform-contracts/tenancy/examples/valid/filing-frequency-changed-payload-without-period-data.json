@@ -1,0 +1,9 @@
+{
+  "entityRef": "E-001",
+  "oldFrequency": "QUARTERLY",
+  "newFrequency": "MONTHLY",
+  "affectedSpan": {
+    "fromPeriod": "2026-M07",
+    "toPeriod": "2026-M12"
+  }
+}

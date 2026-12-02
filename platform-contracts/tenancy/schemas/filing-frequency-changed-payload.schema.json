@@ -28,12 +28,31 @@
         "toPeriod": {
           "type": "string",
           "description": "Last prescribed period the new frequency governs, absent when open-ended."
+        },
+        "fromDate": {
+          "type": "string",
+          "format": "date",
+          "description": "First day of the period named by fromPeriod. Optional in the schema; tenancy-svc always sends the member."
+        },
+        "toDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Latest end of the computed period records. Optional in the schema; tenancy-svc always sends the member."
         }
       },
       "required": [
         "fromPeriod"
       ],
       "additionalProperties": true
+    },
+    "transitionalPeriod": {
+      "type": "boolean",
+      "description": "True when the applied change produces a transitional period. Optional in the schema; tenancy-svc always sends the member."
+    },
+    "periodRecordsVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The version of the period records the change comes with. Optional in the schema; tenancy-svc always sends the member."
     }
   },
   "required": [

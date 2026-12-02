@@ -53,3 +53,4 @@
 ../schemas/offboarding-export-requested-payload.schema.json offboarding-export-requested-payload-*.json
 ../openapi.yaml#/components/schemas/RenditionAttestationRecord rendition-attestation-record-*.json
 ../openapi.yaml#/components/schemas/SandboxCertificationRecord sandbox-certification-record-*.json
+../schemas/filing-frequency-changed-payload.schema.json filing-frequency-changed-payload-*.json
