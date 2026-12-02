@@ -213,3 +213,4 @@ settledAt	property	schemas/access-alert-state-settled-payload.schema.json	INV-RE
 RAISED	enum_value	schemas/access-alert-state-settled-payload.schema.json	INV-REQ-895
 CLEARED	enum_value	schemas/access-alert-state-settled-payload.schema.json	INV-REQ-895
 ACC-001	enum_value	schemas/access-alert-state-settled-payload.schema.json	INV-REQ-895
+AuthoriseResponse.grantRef	schema_property	openapi.yaml	INV-REQ-2588

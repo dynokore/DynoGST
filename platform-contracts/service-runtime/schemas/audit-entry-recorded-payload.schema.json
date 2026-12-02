@@ -31,6 +31,26 @@
       "description": "The state before the change, absent when there is none to record (opaque; interpreted by evidence-svc).",
       "type": "object",
       "additionalProperties": true
+    },
+    "grants": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "uniqueItems": true,
+      "description": "The authority under which the actor was allowed, never a role name (INV-Q-10647). The reference is the grant reference of the role grant for ROLE_GRANT, the case of the operator access record for OPERATOR_ACCESS, and the token id for MACHINE_TOKEN and DEGRADED_ALLOW. The items are the distinct allowed decisions of the actor made while the request was handled, in the order of permission, kind, reference; a decision allowed by several role grants contributes the one with the lowest grant reference. The member is absent for a system actor and when no such decision is known, and is never guessed. The order and the absence rule are not expressible in the schema and are proved by the producer tasks (INV-REQ-2588).",
+      "items": {
+        "type": "object",
+        "required": ["kind", "reference", "permission"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["ROLE_GRANT", "OPERATOR_ACCESS", "MACHINE_TOKEN", "DEGRADED_ALLOW"]
+          },
+          "reference": {"type": "string", "minLength": 1, "maxLength": 128},
+          "permission": {"type": "string", "minLength": 1, "maxLength": 100}
+        },
+        "not": {"required": ["role"]}
+      }
     }
   },
   "required": [
