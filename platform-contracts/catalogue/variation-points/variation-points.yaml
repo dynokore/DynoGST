@@ -19,10 +19,10 @@
 # below (read-only; the same kdb mechanism CODER-BRIEF documents) and re-vendor this
 # file in its own merge request, naming what changed (AGT-11's pattern, mirrored from
 # error-codes.yaml) — see catalogue/variation-points/README.md for the full procedure
-# and the drift-check tool (not CI-wired yet; named there as a follow-up: unlike
-# invoice-docs, which platform-contracts' CI can already clone with
-# gitlab-ci-token:$CI_JOB_TOKEN, there is no established mechanism yet for a CI job to
-# reach Keel's read-only database).
+# and the drift-check tool (not run by CI, by design: the coordinator tick runs it against
+# Keel read-only and opens a re-vendor merge request on drift, see the section "Drift check"
+# of that README; there is no CI job, export, account or token for it, and a hand edit of
+# this file is found by the next run).
 #
 # Extracted: 2026-09-27, Keel project INV, 78 rows (VP-01..VP-78); re-extracted
 # 2026-10-11 (INV-T-3000, Keel INV-CS-3045, INV-CS-3064, INV-CS-3071; snapshot 302) with check-drift.py --write, by:

@@ -50,16 +50,23 @@ per option (INV-Q-2936), typed values with bounds (INV-Q-2934), and
 repository-owned, never vendored, and never supplies a value. A marker on a row that
 already has fields fails as stale.
 
-## Not yet CI-wired
+## Drift check
 
-`check-drift.py` is not run by `.gitlab-ci.yml`, unlike T7's `catalogue-drift-check`
-and T15's `lifecycle-states-drift-check`, which clone invoice-docs with
-`gitlab-ci-token:$CI_JOB_TOKEN`. There is no equivalent mechanism yet for a CI job to
-reach Keel's read-only database (a different piece of infrastructure — a database
-credential, not a git remote). Named here as a follow-up rather than silently
-assumed or worked around: until it exists, drift is caught by whoever next runs
-`check-drift.py` with Keel access (an inv-coder or inv-reviewer agent, per the steps
-above), not automatically on every pipeline.
+The coordinator tick runs `python3 catalogue/variation-points/check-drift.py` against
+Keel read-only, outside the product pipeline. What follows depends on the result:
+
+- Exit 0 (no drift): no action.
+- Exit 1 with the "DRIFT DETECTED" report, and only that result: run
+  `check-drift.py --write` and open a re-vendor merge request that follows steps 3 and 4
+  of "Re-vendoring" and passes the normal review and CI. The change is never pushed
+  directly.
+- Any other result, including exit 1 without that report and exit 2: nothing is
+  written, and the run is reported as a failed check, not as no drift.
+
+No CI job reads Keel or a Keel export, and no export, account or token exists for such a
+job. The merge request pipeline of a hand edit to the vendored file therefore does not
+stop that edit; the next run finds it. Before the coordinator stops at go-live, this run
+is handed over to the release process.
 
 ## The two acceptance checks
 

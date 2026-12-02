@@ -5,13 +5,8 @@ Re-extracts the Keel INV variation-point requirements (the same read-only query
 recorded in variation-points.yaml's own header) and reports whether the committed,
 vendored copy has drifted from live Keel.
 
-Not wired into GitLab CI (named as a follow-up in this directory's README): unlike
-invoice-docs, which platform-contracts' CI can already clone with
-gitlab-ci-token:$CI_JOB_TOKEN (catalogue-drift-check, T7; lifecycle-states-drift-check,
-T15), there is no established mechanism yet for a CI job to reach Keel's read-only
-database. This script instead runs wherever CODER-BRIEF's own Keel setup already
-runs — an inv-coder or inv-reviewer agent that has `source ~/projects/invoice/tooling/k.sh`
-in its environment — as the re-vendor procedure's first step (see README.md).
+No CI job runs this script against Keel: who runs it and what each result leads to are
+in the section "Drift check" of this directory's README.md. It needs the Keel setup of `source ~/projects/invoice/tooling/k.sh`.
 
 Usage:
     source ~/projects/invoice/tooling/k.sh
