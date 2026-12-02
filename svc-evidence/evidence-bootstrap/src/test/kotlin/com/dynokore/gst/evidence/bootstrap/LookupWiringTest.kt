@@ -257,7 +257,11 @@ class LookupWiringTest {
             )
         // the locator is found and the reader finds no record: Incomplete, the 500 refusal, never an empty 200
         assertThatThrownBy {
-            controller.getAcknowledgementChain("A1", 100, null)
+            controller.getAcknowledgementChain(
+                "A1",
+                100,
+                null,
+            )
         }.isInstanceOf(LookupRefusal::class.java)
         assertThat(recorded.sql).hasSizeGreaterThan(1)
     }
