@@ -128,7 +128,7 @@ class PeriodCalendarUseCases {
     ): PackActivationRecompute =
         PackActivationRecompute(replica, periods, recomputation, staged, selectedCalendarSource(packs))
 
-    /** The pack-activation recompute fanned out per tenant: pack events arrive under the platform tenant (INV-T-30675). */
+    /** The recompute fanned out per tenant: pack events arrive under the platform tenant (INV-T-30675). */
     @Bean
     fun perTenantPackRecompute(
         delegate: PackActivationRecompute,

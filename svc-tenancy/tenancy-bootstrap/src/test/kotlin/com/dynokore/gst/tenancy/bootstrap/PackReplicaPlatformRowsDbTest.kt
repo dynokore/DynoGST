@@ -71,6 +71,7 @@ private val FUNCTION_CALLS =
  * platform tenant is read by every customer tenant and written by no direct statement. The events travel through the
  * production consumer beans over the real migrated database and the runtime login.
  */
+@Suppress("LargeClass") // one case per probe of INV-AC-30674; the fixtures are shared
 class PackReplicaPlatformRowsDbTest {
     private val json = EnvelopeJson()
 
