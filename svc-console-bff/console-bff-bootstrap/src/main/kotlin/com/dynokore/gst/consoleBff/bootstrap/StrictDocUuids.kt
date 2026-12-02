@@ -26,16 +26,16 @@ class StrictUuidDeserializer : ValueDeserializer<UUID>() {
     ): UUID {
         val text = if (parser.currentToken() == JsonToken.VALUE_STRING) parser.string else null
         if (text == null || !CANONICAL_UUID.matches(text)) {
-            return ctxt.handleWeirdStringValue(UUID::class.java, text.orEmpty(), "not a canonical UUID") as UUID
+            return ctxt.handleWeirdStringValue(UUID::class.java, text ?: "", "not a canonical UUID") as UUID
         }
         return UUID.fromString(text)
     }
 }
 
 /** Binds [StrictUuidDeserializer] to the members of `docUuids` of [ResolveGroupRequest] only. */
-interface ResolveGroupRequestMixin {
+abstract class ResolveGroupRequestMixin {
     @get:JsonDeserialize(contentUsing = StrictUuidDeserializer::class)
-    val docUuids: List<UUID>
+    abstract val docUuids: List<UUID>
 }
 
 /** The module is scoped by a mix-in on one request type: no other type, and no global mapper setting, changes. */
