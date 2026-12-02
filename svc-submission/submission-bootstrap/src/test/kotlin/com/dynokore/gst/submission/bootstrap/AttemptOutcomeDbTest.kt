@@ -223,7 +223,8 @@ class AttemptOutcomeDbTest {
     }
 
     @Test
-    fun `INV-REQ-571 a dead-lettered outcome releases the waiting READY version`(
+    @Suppress("MaxLineLength", "ktlint:standard:max-line-length") // the ruled case name is one line
+    fun `INV-REQ-571 a dead-lettered outcome runs the release, which holds the waiting READY version with SUB-015`(
         @TempDir dir: Path,
     ) = run(dir) { f ->
         val tenant = UUID.randomUUID()
@@ -231,12 +232,15 @@ class AttemptOutcomeDbTest {
         f.boundary = null
         f.queued(tenant, doc)
         f.waiting(tenant, doc)
+        f.register(tenant, doc)
 
         f.cycle(FakeTransport(timeout)).runOnce()
 
         f.stateOf(tenant, doc, 1) shouldBe "DEAD_LETTERED"
-        f.stateOf(tenant, doc, 2) shouldBe "QUEUED"
-        f.itemStates(tenant, doc) shouldBe listOf("PENDING")
+        f.stateOf(tenant, doc, 2) shouldBe "READY"
+        f.itemStates(tenant, doc) shouldBe emptyList()
+        f.holds(tenant, doc) shouldBe listOf(2 to "SUB-015")
+        f.raisedCodes(tenant, doc) shouldBe listOf(2 to "SUB-015")
     }
 
     @Test

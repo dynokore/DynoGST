@@ -5,13 +5,25 @@ import com.dynokore.gst.submission.adapters.persistence.JooqPriorSolutionHoldSto
 import com.dynokore.gst.submission.adapters.persistence.JooqReplayRequeue
 import com.dynokore.gst.submission.adapters.persistence.JooqSubmissionStore
 import com.dynokore.gst.submission.adapters.persistence.jooq.tables.Submission
+import com.dynokore.gst.submission.application.amendment.AmendmentHolds
+import com.dynokore.gst.submission.application.amendment.DecideBaseline
+import com.dynokore.gst.submission.application.amendment.DespatchHistory
+import com.dynokore.gst.submission.application.arrival.CodeRaising
+import com.dynokore.gst.submission.application.arrival.CodeSignals
+import com.dynokore.gst.submission.application.arrival.RaisedCode
+import com.dynokore.gst.submission.application.arrival.RaisedCodes
+import com.dynokore.gst.submission.application.arrival.RegisteredDocument
+import com.dynokore.gst.submission.application.arrival.RegisteredDocuments
 import com.dynokore.gst.submission.application.migration.PriorSolutionHold
+import com.dynokore.gst.submission.application.queue.CatalogueEntry
 import com.dynokore.gst.submission.application.queue.EnqueueResult
+import com.dynokore.gst.submission.application.queue.ErrorCatalogue
 import com.dynokore.gst.submission.application.queue.ReleaseResult
 import com.dynokore.gst.submission.application.queue.SubmissionQueue
 import com.dynokore.gst.submission.application.queue.TenantTransactions
 import com.dynokore.gst.submission.application.queue.WaitingSweeper
 import com.dynokore.gst.submission.application.replay.RequeueOutcome
+import com.dynokore.gst.submission.domain.amendment.EarlierVersion
 import com.dynokore.gst.submission.domain.migration.HoldReason
 import com.dynokore.platform.outboxandqueue.ClaimedItem
 import com.dynokore.platform.outboxandqueue.Lane
@@ -27,6 +39,7 @@ import org.jooq.SQLDialect
 import org.jooq.impl.DSL
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
@@ -90,7 +103,52 @@ class PriorSolutionHeldEnqueueDbTest {
     private val versions = JooqInFlightStore(dsl)
     private val store = JooqSubmissionStore(dsl)
     private val holds = JooqPriorSolutionHoldStore(dsl)
-    private val submissions = SubmissionQueue(tenants, runner, store, versions, workQueue)
+
+    /** A baseline decision over in-memory ports and an empty history: every version is a first submission. */
+    private val emptyBaseline =
+        DecideBaseline(
+            object : DespatchHistory {
+                override fun versionsBelow(
+                    tenant: TenantId,
+                    docUuid: String,
+                    version: Int,
+                ): List<EarlierVersion> = emptyList()
+            },
+            object : AmendmentHolds {
+                override fun insert(
+                    tenant: TenantId,
+                    docUuid: String,
+                    version: Int,
+                    holdId: UUID,
+                    entityRef: String,
+                    code: String,
+                    raisedAt: Instant,
+                ) = error("not used")
+            },
+            object : RegisteredDocuments {
+                override fun find(
+                    tenant: TenantId,
+                    docUuid: String,
+                ): RegisteredDocument? = null
+            },
+            CodeRaising(
+                ErrorCatalogue { CatalogueEntry(it, "Tax operations", null) },
+                object : RaisedCodes {
+                    override fun append(
+                        tenant: TenantId,
+                        raised: RaisedCode,
+                        raisedAt: Instant,
+                    ): Boolean = error("not used")
+                },
+                object : CodeSignals {
+                    override fun stage(raised: RaisedCode) = error("not used")
+                },
+                Clock.systemUTC(),
+            ),
+            Clock.systemUTC(),
+        ) { UUID.randomUUID() }
+
+    private val submissions = SubmissionQueue(tenants, runner, store, versions, workQueue, emptyBaseline)
     private val scope = TenantTransactions(tenants, runner, WorkloadPrincipal("submission-svc"))
     private val sweeper = WaitingSweeper({ listOf(id) }, scope, versions, submissions)
     private val requeue = JooqReplayRequeue(dsl, runner, versions, workQueue)

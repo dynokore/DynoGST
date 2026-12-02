@@ -207,11 +207,19 @@ class SupersedeBeforeTransmissionDbTest {
         for (s in keep) {
             val u = doc()
             seed(u, s)
+            val held = s == LifecycleState.DEAD_LETTERED || s == LifecycleState.SUPERSEDED
+            if (held) register(u, null, null, RowKind.INVOICE)
             arrive(u, 2)
             state(u, 1) shouldBe s.name
             if (s in inFlight) {
                 state(u, 2) shouldBe "READY"
                 f.itemStates(tenant, u) shouldBe emptyList()
+            }
+            if (held) {
+                state(u, 2) shouldBe "READY"
+                f.itemStates(tenant, u) shouldBe emptyList()
+                f.holds(tenant, u) shouldBe listOf(2 to "SUB-015")
+                f.raisedCodes(tenant, u) shouldBe listOf(2 to "SUB-015")
             }
         }
     }

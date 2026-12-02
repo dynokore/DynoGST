@@ -1,6 +1,16 @@
 package com.dynokore.gst.submission.application.queue
 
+import com.dynokore.gst.submission.application.amendment.AmendmentHolds
+import com.dynokore.gst.submission.application.amendment.DecideBaseline
+import com.dynokore.gst.submission.application.amendment.DespatchHistory
+import com.dynokore.gst.submission.application.arrival.CodeRaising
+import com.dynokore.gst.submission.application.arrival.CodeSignals
+import com.dynokore.gst.submission.application.arrival.RaisedCode
+import com.dynokore.gst.submission.application.arrival.RaisedCodes
+import com.dynokore.gst.submission.application.arrival.RegisteredDocument
+import com.dynokore.gst.submission.application.arrival.RegisteredDocuments
 import com.dynokore.gst.submission.application.drain.SafetyMarginAnswer
+import com.dynokore.gst.submission.domain.amendment.EarlierVersion
 import com.dynokore.gst.submission.domain.ordering.LifecycleState
 import com.dynokore.gst.submission.domain.retry.DeadLetterReason
 import com.dynokore.gst.submission.domain.retry.FailureResult
@@ -128,6 +138,50 @@ class AttemptOutcomeFailureClassTest {
     private fun dispatch(attempt: Int) =
         Dispatch(doc, 1, "E-001", attempt, UUID.randomUUID(), null, ClaimedItem(1L, tenant, doc, Lane.LIVE))
 
+    /** A baseline decision over in-memory ports and an empty history: every version is a first submission. */
+    private val emptyBaseline =
+        DecideBaseline(
+            object : DespatchHistory {
+                override fun versionsBelow(
+                    tenant: TenantId,
+                    docUuid: String,
+                    version: Int,
+                ): List<EarlierVersion> = emptyList()
+            },
+            object : AmendmentHolds {
+                override fun insert(
+                    tenant: TenantId,
+                    docUuid: String,
+                    version: Int,
+                    holdId: UUID,
+                    entityRef: String,
+                    code: String,
+                    raisedAt: Instant,
+                ) = error("not used")
+            },
+            object : RegisteredDocuments {
+                override fun find(
+                    tenant: TenantId,
+                    docUuid: String,
+                ): RegisteredDocument? = null
+            },
+            CodeRaising(
+                ErrorCatalogue { CatalogueEntry(it, "Tax operations", null) },
+                object : RaisedCodes {
+                    override fun append(
+                        tenant: TenantId,
+                        raised: RaisedCode,
+                        raisedAt: Instant,
+                    ): Boolean = error("not used")
+                },
+                object : CodeSignals {
+                    override fun stage(raised: RaisedCode) = error("not used")
+                },
+                Clock.systemUTC(),
+            ),
+            Clock.systemUTC(),
+        ) { UUID.randomUUID() }
+
     private fun applier(row: LockedSubmission) =
         AttemptOutcomeApplier(
             Clock.fixed(now, ZoneOffset.UTC),
@@ -136,7 +190,7 @@ class AttemptOutcomeFailureClassTest {
             scope,
             store(row),
             queue,
-            SubmissionQueue(tenants, runner, store(row), versions, queue),
+            SubmissionQueue(tenants, runner, store(row), versions, queue, emptyBaseline),
             noReporting,
             AcknowledgementDeadlines(
                 { _, _ -> AcknowledgementBasis(null, SafetyMarginAnswer.Unavailable) },

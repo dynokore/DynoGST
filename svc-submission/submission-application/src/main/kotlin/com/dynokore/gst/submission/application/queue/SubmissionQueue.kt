@@ -1,5 +1,7 @@
 package com.dynokore.gst.submission.application.queue
 
+import com.dynokore.gst.submission.application.amendment.DecideBaseline
+import com.dynokore.gst.submission.domain.amendment.BaselineCase
 import com.dynokore.gst.submission.domain.listing.SubmissionKind
 import com.dynokore.gst.submission.domain.ordering.InFlight
 import com.dynokore.gst.submission.domain.ordering.LifecycleState
@@ -81,7 +83,11 @@ class InFlightBreach(
  * serialised: a version that finds another one in flight gets [EnqueueResult.Waiting] and writes nothing (INV-REQ-571
  * behaviour 2, INV-AC-610); [releaseNext] enqueues it once the other leaves flight.
  *
- * The caller's tenant is the one bound in the calling thread (ARC-21). This decides no hold.
+ * The caller's tenant is the one bound in the calling thread (ARC-21). After the scheduled-path, prior-solution and
+ * amendment-hold checks, the one gate [DecideBaseline] decides the baseline case of the version in the same
+ * transaction (INV-REQ-577 behaviour 4): `Unsafe` writes the SUB-015 hold and code and answers
+ * [EnqueueResult.AmendmentHeld] with no state change and no queue item; `FirstSubmission` and `Compare` queue as
+ * before (the comparison request is a later slice). A throw of the gate rolls the transaction back (fail closed).
  */
 class SubmissionQueue(
     private val tenants: TenantContext,
@@ -89,6 +95,7 @@ class SubmissionQueue(
     private val store: SubmissionStore,
     private val versions: InFlightStore,
     private val queue: WorkQueue,
+    private val baseline: DecideBaseline,
 ) {
     /**
      * [lane] is the lane of the queue item; the default is the routine lane (LIVE).
@@ -115,6 +122,8 @@ class SubmissionQueue(
     /**
      * In one tenant transaction: when no version of the Doc UUID is in flight, enqueues the lowest `READY` version
      * that has no prior-solution hold row exactly as [enqueue] does; otherwise, or when there is none, writes nothing.
+     * The answer is [ReleaseResult.NothingToRelease] also when the version became held by the baseline decision: a
+     * SUB-015 hold and code may then have been written.
      */
     fun releaseNext(docUuid: String): ReleaseResult {
         val doc = UUID.fromString(docUuid).toString()
@@ -160,6 +169,10 @@ class SubmissionQueue(
             }
 
             row.amendmentHeld -> {
+                EnqueueResult.AmendmentHeld
+            }
+
+            baseline.decide(tenants.current(), doc, version) == BaselineCase.Unsafe -> {
                 EnqueueResult.AmendmentHeld
             }
 

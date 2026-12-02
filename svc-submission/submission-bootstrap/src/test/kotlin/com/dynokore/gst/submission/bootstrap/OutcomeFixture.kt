@@ -1,10 +1,14 @@
 package com.dynokore.gst.submission.bootstrap
 
+import com.dynokore.gst.submission.adapters.persistence.jooq.tables.AmendmentHold
+import com.dynokore.gst.submission.adapters.persistence.jooq.tables.Outbox
+import com.dynokore.gst.submission.adapters.persistence.jooq.tables.RaisedCode
 import com.dynokore.gst.submission.adapters.persistence.jooq.tables.Submission
 import com.dynokore.gst.submission.adapters.persistence.jooq.tables.SubmissionAttempt
 import com.dynokore.gst.submission.adapters.persistence.jooq.tables.WorkQueue
 import com.dynokore.gst.submission.adapters.persistence.jooq.tables.records.SubmissionAttemptRecord
 import com.dynokore.gst.submission.adapters.persistence.jooq.tables.records.SubmissionRecord
+import com.dynokore.gst.submission.application.amendment.DecideBaseline
 import com.dynokore.gst.submission.application.queue.AcknowledgementDeadlines
 import com.dynokore.gst.submission.application.queue.AttemptOutcomeApplier
 import com.dynokore.gst.submission.application.queue.DespatchCycle
@@ -25,7 +29,12 @@ import com.dynokore.gst.submission.application.queue.TenantTransactions
 import com.dynokore.gst.submission.application.queue.TransportClient
 import com.dynokore.gst.submission.application.queue.TransportRequest
 import com.dynokore.gst.submission.application.queue.TransportResult
+import com.dynokore.gst.submission.application.register.RegisterEntry
+import com.dynokore.gst.submission.application.register.RegisterEntryStore
+import com.dynokore.gst.submission.domain.listing.Direction
+import com.dynokore.gst.submission.domain.metrics.RowKind
 import com.dynokore.gst.submission.domain.ordering.LifecycleState
+import com.dynokore.gst.submission.domain.register.ListFacts
 import com.dynokore.platform.outboxandqueue.Lane
 import com.dynokore.platform.outboxandqueue.QueueEntry
 import com.dynokore.platform.tenancykernel.TenantContext
@@ -33,9 +42,11 @@ import com.dynokore.platform.tenancykernel.TenantId
 import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
 import org.springframework.context.ApplicationContext
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
@@ -67,7 +78,7 @@ class FakeTransport(
 
 /** The real beans of the service composed with a fixed clock and fakes at the ports (P109). */
 class OutcomeFixture(
-    context: ApplicationContext,
+    private val context: ApplicationContext,
 ) {
     val actor = "svc:submission-svc"
     val payload = "<Invoice/>".toByteArray()
@@ -79,6 +90,7 @@ class OutcomeFixture(
     val queue: SubmissionQueue = context.getBean(SubmissionQueue::class.java)
     val workQueue: WorkQueuePort = context.getBean(WorkQueuePort::class.java)
     val versions: InFlightStore = context.getBean(InFlightStore::class.java)
+    private val baseline: DecideBaseline = context.getBean(DecideBaseline::class.java)
     val store: SubmissionStore = context.getBean(SubmissionStore::class.java)
     val worker: SubmissionWorker = context.getBean(SubmissionWorker::class.java)
     val sent: SentTransaction = context.getBean(SentTransaction::class.java)
@@ -110,7 +122,7 @@ class OutcomeFixture(
             object : WorkQueuePort by workQueue {
                 override fun enqueue(entry: QueueEntry) = error("enqueue refused")
             }
-        return SubmissionQueue(tenants, runner, store, versions, refusing)
+        return SubmissionQueue(tenants, runner, store, versions, refusing, baseline)
     }
 
     /** Seeds a second `READY` version (2) of the Doc UUID, waiting behind version 1. */
@@ -248,6 +260,70 @@ class OutcomeFixture(
                 .from(WorkQueue.WORK_QUEUE)
                 .where(WorkQueue.WORK_QUEUE.PARTITION_KEY.eq(doc))
                 .fetch(WorkQueue.WORK_QUEUE.STATE)
+                .map { checkNotNull(it) }
+        }
+
+    /** Upserts the register entry of the Doc UUID for entity `E-001`, period `2026-Q1`, which a held version needs. */
+    fun register(
+        tenant: UUID,
+        doc: String,
+    ) {
+        val facts =
+            ListFacts(
+                "N-1",
+                "380",
+                Direction.SALE,
+                "Acme",
+                "201912345A",
+                BigDecimal("1.00"),
+                BigDecimal("0.09"),
+                emptySet(),
+            )
+        val entry =
+            RegisterEntry(doc, "E-001", "2026-Q1", LocalDate.of(2026, 4, 18), true, RowKind.INVOICE, facts, 1)
+        val entries = context.getBean(RegisterEntryStore::class.java)
+        asTenant(tenant) { entries.upsert(TenantId(tenant), entry) }
+    }
+
+    /** The (version, code) pairs of `submission.amendment_hold` for the Doc UUID, by version. */
+    fun holds(
+        tenant: UUID,
+        doc: String,
+    ): List<Pair<Int, String>> =
+        asTenant(tenant) {
+            dsl
+                .selectFrom(AmendmentHold.AMENDMENT_HOLD)
+                .where(AmendmentHold.AMENDMENT_HOLD.DOC_UUID.eq(doc))
+                .orderBy(AmendmentHold.AMENDMENT_HOLD.VERSION)
+                .fetch()
+                .map { it.version!! to it.code!! }
+        }
+
+    /** The (version, code) pairs of `submission.raised_code` for the Doc UUID, by version. */
+    fun raisedCodes(
+        tenant: UUID,
+        doc: String,
+    ): List<Pair<Int, String>> =
+        asTenant(tenant) {
+            dsl
+                .selectFrom(RaisedCode.RAISED_CODE)
+                .where(RaisedCode.RAISED_CODE.DOC_UUID.eq(doc))
+                .orderBy(RaisedCode.RAISED_CODE.VERSION)
+                .fetch()
+                .map { it.version!! to it.code!! }
+        }
+
+    /** The outbox event types written for the Doc UUID. */
+    fun outboxTypes(
+        tenant: UUID,
+        doc: String,
+    ): List<String> =
+        asTenant(tenant) {
+            dsl
+                .select(Outbox.OUTBOX.TYPE)
+                .from(Outbox.OUTBOX)
+                .where(Outbox.OUTBOX.DOC_UUID.eq(UUID.fromString(doc)))
+                .fetch(Outbox.OUTBOX.TYPE)
                 .map { checkNotNull(it) }
         }
 

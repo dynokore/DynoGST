@@ -1,7 +1,12 @@
 package com.dynokore.gst.submission.bootstrap
 
+import com.dynokore.gst.submission.adapters.persistence.JooqAmendmentHoldStore
+import com.dynokore.gst.submission.adapters.persistence.JooqDespatchHistory
 import com.dynokore.gst.submission.adapters.persistence.JooqInFlightStore
 import com.dynokore.gst.submission.adapters.persistence.JooqSubmissionStore
+import com.dynokore.gst.submission.application.amendment.DecideBaseline
+import com.dynokore.gst.submission.application.arrival.CodeRaising
+import com.dynokore.gst.submission.application.arrival.RegisteredDocuments
 import com.dynokore.gst.submission.application.queue.InFlightStore
 import com.dynokore.gst.submission.application.queue.SentTransaction
 import com.dynokore.gst.submission.application.queue.SubmissionQueue
@@ -16,6 +21,8 @@ import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import java.time.Clock
+import java.util.UUID
 
 /**
  * The partition-ordered queue of the `submission` schema (INV-REQ-1194). service-runtime creates `WorkQueue` and
@@ -37,13 +44,30 @@ class QueueConfiguration(
     fun inFlightStore(dsl: DSLContext): InFlightStore = JooqInFlightStore(dsl)
 
     @Bean
+    fun decideBaseline(
+        dsl: DSLContext,
+        register: RegisteredDocuments,
+        codes: CodeRaising,
+        clock: Clock,
+    ): DecideBaseline =
+        DecideBaseline(
+            JooqDespatchHistory(dsl),
+            JooqAmendmentHoldStore(dsl),
+            register,
+            codes,
+            clock,
+        ) { UUID.randomUUID() }
+
+    @Bean
+    @Suppress("LongParameterList")
     fun submissionQueue(
         tenants: TenantContext,
         transactions: TransactionRunner,
         store: SubmissionStore,
         versions: InFlightStore,
         queue: WorkQueue,
-    ): SubmissionQueue = SubmissionQueue(tenants, transactions, store, versions, queue)
+        baseline: DecideBaseline,
+    ): SubmissionQueue = SubmissionQueue(tenants, transactions, store, versions, queue, baseline)
 
     @Bean
     fun sentTransaction(

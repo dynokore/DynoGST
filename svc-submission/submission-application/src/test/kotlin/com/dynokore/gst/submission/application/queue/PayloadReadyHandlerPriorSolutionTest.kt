@@ -1,5 +1,8 @@
 package com.dynokore.gst.submission.application.queue
 
+import com.dynokore.gst.submission.application.amendment.AmendmentHolds
+import com.dynokore.gst.submission.application.amendment.DecideBaseline
+import com.dynokore.gst.submission.application.amendment.DespatchHistory
 import com.dynokore.gst.submission.application.arrival.ArrivalMetrics
 import com.dynokore.gst.submission.application.arrival.ArrivalPlanning
 import com.dynokore.gst.submission.application.arrival.ArrivingDocument
@@ -26,6 +29,7 @@ import com.dynokore.gst.submission.application.ordering.HeldVersion
 import com.dynokore.gst.submission.application.ordering.HoldStore
 import com.dynokore.gst.submission.application.ordering.ReleaseAloneAt
 import com.dynokore.gst.submission.application.startdate.MigrationCutoverDates
+import com.dynokore.gst.submission.domain.amendment.EarlierVersion
 import com.dynokore.gst.submission.domain.listing.SubmissionKind
 import com.dynokore.gst.submission.domain.metrics.RowKind
 import com.dynokore.gst.submission.domain.migration.ImportedPriorRecord
@@ -391,11 +395,55 @@ class PayloadReadyHandlerPriorSolutionTest {
             ZoneOffset.UTC,
         )
 
+    /** A baseline decision over in-memory ports and an empty history: every version is a first submission. */
+    private val emptyBaseline =
+        DecideBaseline(
+            object : DespatchHistory {
+                override fun versionsBelow(
+                    tenant: TenantId,
+                    docUuid: String,
+                    version: Int,
+                ): List<EarlierVersion> = emptyList()
+            },
+            object : AmendmentHolds {
+                override fun insert(
+                    tenant: TenantId,
+                    docUuid: String,
+                    version: Int,
+                    holdId: UUID,
+                    entityRef: String,
+                    code: String,
+                    raisedAt: Instant,
+                ) = error("not used")
+            },
+            object : RegisteredDocuments {
+                override fun find(
+                    tenant: TenantId,
+                    docUuid: String,
+                ): RegisteredDocument? = null
+            },
+            CodeRaising(
+                ErrorCatalogue { CatalogueEntry(it, "Tax operations", null) },
+                object : RaisedCodes {
+                    override fun append(
+                        tenant: TenantId,
+                        raised: RaisedCode,
+                        raisedAt: Instant,
+                    ): Boolean = error("not used")
+                },
+                object : CodeSignals {
+                    override fun stage(raised: RaisedCode) = error("not used")
+                },
+                Clock.systemUTC(),
+            ),
+            Clock.systemUTC(),
+        ) { UUID.randomUUID() }
+
     private fun handler(arriving: Pair<String, Int>) =
         PayloadReadyHandler(
             tenants,
             store,
-            SubmissionQueue(tenants, transactions, store, inFlight, workQueue),
+            SubmissionQueue(tenants, transactions, store, inFlight, workQueue, emptyBaseline),
             { PayloadReadyData(arriving.first, arriving.second, "1B", "1", bytes, sha) },
             inFlight,
             planning,

@@ -1,10 +1,22 @@
 package com.dynokore.gst.submission.application.ordering
 
+import com.dynokore.gst.submission.application.amendment.AmendmentHolds
+import com.dynokore.gst.submission.application.amendment.DecideBaseline
+import com.dynokore.gst.submission.application.amendment.DespatchHistory
+import com.dynokore.gst.submission.application.arrival.CodeRaising
+import com.dynokore.gst.submission.application.arrival.CodeSignals
+import com.dynokore.gst.submission.application.arrival.RaisedCode
+import com.dynokore.gst.submission.application.arrival.RaisedCodes
+import com.dynokore.gst.submission.application.arrival.RegisteredDocument
+import com.dynokore.gst.submission.application.arrival.RegisteredDocuments
+import com.dynokore.gst.submission.application.queue.CatalogueEntry
+import com.dynokore.gst.submission.application.queue.ErrorCatalogue
 import com.dynokore.gst.submission.application.queue.InFlightStore
 import com.dynokore.gst.submission.application.queue.SubmissionQueue
 import com.dynokore.gst.submission.application.queue.SubmissionStore
 import com.dynokore.gst.submission.application.queue.VersionNotReady
 import com.dynokore.gst.submission.application.queue.VersionState
+import com.dynokore.gst.submission.domain.amendment.EarlierVersion
 import com.dynokore.gst.submission.domain.listing.SubmissionKind
 import com.dynokore.gst.submission.domain.ordering.LifecycleState
 import com.dynokore.platform.outboxandqueue.ClaimedItem
@@ -18,6 +30,8 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
+import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 
 /** The release of held credit notes at the acknowledgement of the preceding document (INV-AC-24522). */
@@ -113,7 +127,51 @@ class HeldReleaseTest {
             override fun release(item: ClaimedItem) = error("not used")
         }
 
-    private val queue = SubmissionQueue(tenants, runner, submissions, inFlight, workQueue)
+    /** A baseline decision over in-memory ports and an empty history: every version is a first submission. */
+    private val emptyBaseline =
+        DecideBaseline(
+            object : DespatchHistory {
+                override fun versionsBelow(
+                    tenant: TenantId,
+                    docUuid: String,
+                    version: Int,
+                ): List<EarlierVersion> = emptyList()
+            },
+            object : AmendmentHolds {
+                override fun insert(
+                    tenant: TenantId,
+                    docUuid: String,
+                    version: Int,
+                    holdId: UUID,
+                    entityRef: String,
+                    code: String,
+                    raisedAt: Instant,
+                ) = error("not used")
+            },
+            object : RegisteredDocuments {
+                override fun find(
+                    tenant: TenantId,
+                    docUuid: String,
+                ): RegisteredDocument? = null
+            },
+            CodeRaising(
+                ErrorCatalogue { CatalogueEntry(it, "Tax operations", null) },
+                object : RaisedCodes {
+                    override fun append(
+                        tenant: TenantId,
+                        raised: RaisedCode,
+                        raisedAt: Instant,
+                    ): Boolean = error("not used")
+                },
+                object : CodeSignals {
+                    override fun stage(raised: RaisedCode) = error("not used")
+                },
+                Clock.systemUTC(),
+            ),
+            Clock.systemUTC(),
+        ) { UUID.randomUUID() }
+
+    private val queue = SubmissionQueue(tenants, runner, submissions, inFlight, workQueue, emptyBaseline)
 
     private val store =
         object : HoldStore {
