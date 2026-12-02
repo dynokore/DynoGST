@@ -41,8 +41,9 @@ class CanonicalDocumentWriter {
         val lines = linesOf(content, lineTax)
         val subs =
             subtotals.map {
-                mapOf(
+                linkedMapOf(
                     "taxCode" to it.taxCode,
+                    "taxRate" to it.rate,
                     "taxableAmount" to it.taxableAmount,
                     "taxAmount" to it.taxAmount,
                 )
@@ -124,6 +125,7 @@ class CanonicalDocumentWriter {
             o["unitPrice"] = checkNotNull(l.unitPrice)
             o["lineAmount"] = l.lineAmount
             o["taxCode"] = lineTax[i].categoryCode
+            o["taxRate"] = lineTax[i].rate
             l.unitCode?.let { o["unitCode"] = it }
             o["taxAmount"] = l.taxAmount ?: TaxSubtotals.taxOf(BigDecimal(l.lineAmount), lineTax[i].rate)
             o

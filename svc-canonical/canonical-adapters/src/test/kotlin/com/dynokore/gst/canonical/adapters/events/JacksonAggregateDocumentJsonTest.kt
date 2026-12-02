@@ -78,4 +78,39 @@ class JacksonAggregateDocumentJsonTest {
         doc["parties"]["value"]["buyer"] shouldBe party("POS")
         text.contains("STI") shouldBe false
     }
+
+    private val twoRateLines =
+        listOf(
+            MergedLine("S", BigDecimal("100.00"), BigDecimal("0.09")),
+            MergedLine("Z", BigDecimal("50.00"), BigDecimal("0.00")),
+        )
+    private val twoRateAmounts =
+        AggregateAmounts(
+            listOf(
+                TaxSubtotal("S", BigDecimal("100.00"), BigDecimal("9.00")),
+                TaxSubtotal("Z", BigDecimal("50.00"), BigDecimal("0.00")),
+            ),
+            BigDecimal("150.00"),
+            BigDecimal("9.00"),
+            BigDecimal("159.00"),
+        )
+
+    @Test
+    fun `INV-AC-30177 POS lines and subtotals carry the taxRate of their category code`() {
+        val doc =
+            mapper.readTree(JacksonAggregateDocumentJson().build(twoRateLines, twoRateAmounts, false, "POS", identity))
+        doc["lines"]["value"].toList().map { it["taxRate"].asString() } shouldBe listOf("0.09", "0.00")
+        doc["taxSubtotals"]["value"].associate { it["taxCode"].asString() to it["taxRate"].asString() } shouldBe
+            mapOf("S" to "0.09", "Z" to "0.00")
+    }
+
+    @Test
+    fun `INV-AC-30177 PCP with null rates has no node named taxRate`() {
+        val nullRates = twoRateLines.map { it.copy(rate = null) }
+        val text = JacksonAggregateDocumentJson().build(nullRates, twoRateAmounts, false, "PCP", identity)
+        var found = false
+        mapper.readTree(text).forEach { n -> found = found || n.toString().contains("taxRate") }
+        found shouldBe false
+        text.contains("taxRate") shouldBe false
+    }
 }

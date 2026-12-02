@@ -43,11 +43,13 @@ class JacksonAggregateDocumentJson : AggregateDocumentJson {
             put("supplierId", supplier.supplierId)
             put("supplierGstn", supplier.supplierGstn)
         }
+        val rateByCode = lines.associate { it.categoryCode to it.rate }
         lines(wrap(root, "lines", NONE).putArray(VALUE), lines, amounts)
         val subtotals = wrap(root, "taxSubtotals", NONE).putArray(VALUE)
         amounts.subtotals.forEach {
             subtotals.addObject().apply {
                 put("taxCode", it.categoryCode)
+                rateByCode[it.categoryCode]?.let { rate -> put("taxRate", text(rate)) }
                 put("taxableAmount", text(it.taxableAmount))
                 put("taxAmount", text(it.taxAmount))
             }
@@ -106,6 +108,7 @@ class JacksonAggregateDocumentJson : AggregateDocumentJson {
                 put("unitCode", AGGREGATE_UNIT)
                 put("unitPrice", text(subtotal.taxableAmount))
                 put("taxCode", line.categoryCode)
+                line.rate?.let { put("taxRate", text(it)) }
                 put("lineAmount", text(subtotal.taxableAmount))
                 put("taxAmount", text(subtotal.taxAmount))
             }

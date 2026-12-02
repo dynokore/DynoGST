@@ -6,11 +6,16 @@ import com.dynokore.gst.canonical.application.document.ContentParty
 import com.dynokore.gst.canonical.application.document.ContentTotals
 import com.dynokore.gst.canonical.application.document.DocumentContent
 import com.dynokore.gst.canonical.application.document.LineTaxFact
+import com.dynokore.gst.canonical.adapters.NetContractSchemas
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.IntNode
+import tools.jackson.databind.node.ObjectNode
 import java.math.BigDecimal
 
 class CanonicalDocumentWriterTest {
@@ -163,5 +168,27 @@ class CanonicalDocumentWriterTest {
     @Test
     fun `INV-AC-24847 the look-alike zero_rated is carried unchanged`() {
         winner(listOf("100.00"), listOf("zero_rated")) shouldBe "zero_rated"
+    }
+
+    @Test
+    fun `INV-AC-30177 lines and subtotals carry taxRate as a string and the pinned schema accepts the text`() {
+        val c = content()
+        val text = writer.write(c, "INVOICE", listOf(LineTaxFact("SR", "9.00"), LineTaxFact("ZR", "0")))
+        val doc = mapper.readTree(text)
+        val lines = doc["lines"]["value"]
+        lines[0]["taxRate"].asString() shouldBe "9.00"
+        lines[1]["taxRate"].asString() shouldBe "0"
+        val subs = doc["taxSubtotals"]["value"]
+        subs.associate { it["taxCode"].asString() to it["taxRate"].asString() } shouldBe
+            mapOf("SR" to "9.00", "ZR" to "0")
+        NetContractSchemas.errors(NetContractSchemas.canonicalDocumentSchema(), text).shouldBeEmpty()
+
+        val badLine = mapper.readTree(text)
+        ((badLine["lines"]["value"] as tools.jackson.databind.node.ArrayNode)[0] as ObjectNode).set("taxRate", IntNode(9))
+        NetContractSchemas.errors(NetContractSchemas.canonicalDocumentSchema(), badLine.toString()).shouldNotBeEmpty()
+        val badSub = mapper.readTree(text)
+        ((badSub["taxSubtotals"]["value"] as tools.jackson.databind.node.ArrayNode)[0] as ObjectNode)
+            .set("taxRate", IntNode(9))
+        NetContractSchemas.errors(NetContractSchemas.canonicalDocumentSchema(), badSub.toString()).shouldNotBeEmpty()
     }
 }
