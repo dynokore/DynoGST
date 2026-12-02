@@ -270,6 +270,29 @@ open class ArmingHarness(
             }
         }
 
+    /**
+     * The snapshot now against [before]: exactly one added outbox row, an AuditEntryRecorded row whose action is
+     * [action], and every other row of every table equal (INV-T-30770).
+     */
+    protected fun shouldAddOnlyAudit(
+        before: Map<String, List<String>>,
+        action: String,
+    ) {
+        val after = snapshot()
+        val known = before.getValue("outbox").toSet()
+        val added = after.getValue("outbox").filter { it !in known }
+        added.size shouldBe 1
+        val row =
+            tools.jackson.databind.json
+                .JsonMapper()
+                .readTree(added.single())
+        row.get("type").asString() shouldBe
+            com.dynokore.platform.productruntime.PlatformEventCatalogue.AUDIT_ENTRY_RECORDED.eventType
+        row.get("data").get("action").asString() shouldBe action
+        after.getValue("outbox").filter { it in known } shouldBe before.getValue("outbox")
+        after.filterKeys { it != "outbox" } shouldBe before.filterKeys { it != "outbox" }
+    }
+
     protected fun version() = "t" + UUID.randomUUID().toString().take(8)
 
     /** An APPROVED platform pack of [type] with `effective_from` [effective]; no artefact. */
@@ -656,7 +679,7 @@ class RegulatoryPackArmingBoundaryTest(
         status(TYPE, v) shouldBe "APPROVED"
         val once = snapshot()
         acknowledge("u-ack", TYPE, v).statusCode() shouldBe 200
-        snapshot() shouldBe once
+        shouldAddOnlyAudit(once, "acknowledgePackDelta")
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.dynokore.gst.rules.adapters.persistence.JooqPackCorrectionStore
 import com.dynokore.gst.rules.adapters.persistence.JooqPackOperationAudit
 import com.dynokore.gst.rules.adapters.persistence.JooqRateSourceAcceptanceStore
 import com.dynokore.gst.rules.adapters.persistence.MappingImportRecordRow
+import com.dynokore.gst.rules.adapters.persistence.PackCallBinding
 import com.dynokore.gst.rules.adapters.web.MappingPackMapping.activationOf
 import com.dynokore.gst.rules.adapters.web.MappingPackMapping.approvalOf
 import com.dynokore.gst.rules.adapters.web.MappingPackMapping.entryOf
@@ -431,7 +432,10 @@ open class PacksController(
         version: String,
         idempotencyKey: UUID,
     ): ResponseEntity<RegulatoryPack> {
-        val result = deltaAcknowledgements.execute(tenants.current().toString(), packType, version, actor())
+        val result =
+            PackCallBinding.bind(actor(), idempotencyKey) {
+                deltaAcknowledgements.execute(tenants.current().toString(), packType, version, actor())
+            }
         RegulatoryPackArmingMapping.refusalOf(result)?.let { throw it }
         val acknowledged = result as AcknowledgePackDeltaResult.Acknowledged
         return ResponseEntity.ok(RegulatoryPackArmingMapping.acknowledged(packType, version, acknowledged))
@@ -488,7 +492,10 @@ open class PacksController(
         activatePackRequest: ActivatePackRequest,
     ): ResponseEntity<RegulatoryPack> {
         val effectiveFrom = activatePackRequest.effectiveFrom
-        val result = arming.execute(packType, version, effectiveFrom, actor())
+        val result =
+            PackCallBinding.bind(actor(), idempotencyKey) {
+                arming.execute(packType, version, effectiveFrom, actor())
+            }
         if (result is ArmRegulatoryPackResult.Aborted) {
             LoggerFactory.getLogger(PacksController::class.java).warn(
                 "regulatory pack activation abandoned: packType={} version={} failed={} missing={} armingFailed={}",

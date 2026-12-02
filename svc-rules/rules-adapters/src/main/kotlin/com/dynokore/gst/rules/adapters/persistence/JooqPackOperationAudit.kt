@@ -12,6 +12,7 @@ import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.outboxandqueue.EventContext
 import com.dynokore.platform.serviceruntime.logging.CorrelationContext
 import com.dynokore.platform.tenancykernel.TenantContext
+import com.dynokore.platform.tenancykernel.TenantId
 import org.jooq.Condition
 import org.jooq.DSLContext
 import tools.jackson.databind.json.JsonMapper
@@ -20,11 +21,45 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 /**
- * The audit entries of `acceptSourceClassEntry`, `activateMappingPack` and `importMappingSpreadsheet` (INV-REQ-2588):
+ * The calling user ID and the Idempotency-Key of the call that runs on this thread (INV-REQ-2588), opened by
+ * `PacksController` around `arming.execute` and `deltaAcknowledgements.execute` and always cleared. The arming store
+ * writes the entries of `armRegulatoryPack` and `acknowledgePackDelta` from it, never from the principal that binds
+ * the platform tenant. Without a bound call [current] throws (fail closed). The store runs on the controller's thread.
+ */
+object PackCallBinding {
+    class Call(
+        val userId: String,
+        val idempotencyKey: UUID,
+    )
+
+    private val bound = ThreadLocal<Call>()
+
+    /** Runs [block] with the call bound; the binding is removed after it returns or throws. */
+    fun <T> bind(
+        userId: String,
+        idempotencyKey: UUID,
+        block: () -> T,
+    ): T {
+        bound.set(Call(userId, idempotencyKey))
+        try {
+            return block()
+        } finally {
+            bound.remove()
+        }
+    }
+
+    /** The bound call; throws where none is bound. */
+    fun current(): Call = checkNotNull(bound.get()) { "no pack call is bound" }
+}
+
+/**
+ * The audit entries of `acceptSourceClassEntry`, `activateMappingPack`, `importMappingSpreadsheet`,
+ * `armRegulatoryPack` and `acknowledgePackDelta` (INV-REQ-2588):
  * actor, action, scope, reason and prior state, written on the open transaction of the call after its use case
  * succeeded, so a failure of the writer rolls the change back (INV-REQ-1226). The registry row of the pack is locked
  * before the prior state is read, so two calls on one pack are serialised. No role name is recorded (INV-Q-10647).
  */
+@Suppress("TooManyFunctions") // one recorder for the pack operations of INV-REQ-2588, a before/record pair for each
 class JooqPackOperationAudit(
     private val dsl: DSLContext,
     private val tenants: TenantContext,
@@ -114,7 +149,8 @@ class JooqPackOperationAudit(
             before.acceptance?.takeIf { storedAcceptance(version, entryId)?.acceptedAt != it.acceptedAt }
         val scope = "$packId:$entryId"
         record(
-            before.entityRef,
+            tenants.current(),
+            EntityRef(before.entityRef),
             scope,
             AuditEntry(
                 actor = actor(),
@@ -157,7 +193,8 @@ class JooqPackOperationAudit(
                 )
             }
         record(
-            before.entityRef,
+            tenants.current(),
+            EntityRef(before.entityRef),
             packId,
             AuditEntry(
                 actor = actor(),
@@ -176,13 +213,60 @@ class JooqPackOperationAudit(
     ) {
         val pack = checkNotNull(dsl.selectFrom(PACK_REGISTRY).where(mine(packId)).fetchOne()) { "no pack $packId" }
         record(
-            checkNotNull(pack.entityRef),
+            tenants.current(),
+            EntityRef(checkNotNull(pack.entityRef)),
             packId,
             AuditEntry(
                 actor = actor(),
                 action = "importMappingSpreadsheet",
                 scope = packId,
                 reason = idempotencyKey.toString(),
+                priorStateJson = null,
+            ),
+        )
+    }
+
+    /**
+     * Records the arming on the open platform-bound transaction of the arming store: actor is the bound calling user,
+     * the prior state is the registry status read before `rules.arm_platform_pack` ran.
+     */
+    fun recordArming(
+        packType: String,
+        version: String,
+        priorStatus: String,
+        call: PackCallBinding.Call,
+    ) {
+        val scope = "$packType@$version"
+        record(
+            TenantId.PLATFORM,
+            EntityRef.PLATFORM,
+            scope,
+            AuditEntry(
+                actor = call.userId,
+                action = "armRegulatoryPack",
+                scope = scope,
+                reason = call.idempotencyKey.toString(),
+                priorStateJson = mapper.writeValueAsString(linkedMapOf("status" to priorStatus)),
+            ),
+        )
+    }
+
+    /** Records an acknowledgement (a repeat included) in the calling tenant, with no prior state. */
+    fun recordAcknowledgement(
+        packType: String,
+        version: String,
+        call: PackCallBinding.Call,
+    ) {
+        val scope = "$packType@$version"
+        record(
+            tenants.current(),
+            EntityRef.TENANT_WIDE,
+            scope,
+            AuditEntry(
+                actor = call.userId,
+                action = "acknowledgePackDelta",
+                scope = scope,
+                reason = call.idempotencyKey.toString(),
                 priorStateJson = null,
             ),
         )
@@ -201,7 +285,8 @@ class JooqPackOperationAudit(
     private fun actor(): String = checkNotNull(tenants.currentActor()) { "no actor is bound" }
 
     private fun record(
-        entityRef: String,
+        tenant: TenantId,
+        entity: EntityRef,
         scope: String,
         entry: AuditEntry,
     ) {
@@ -210,8 +295,8 @@ class JooqPackOperationAudit(
         writer.record(
             entry,
             EventContext(
-                tenant = tenants.current(),
-                entity = EntityRef(entityRef),
+                tenant = tenant,
+                entity = entity,
                 docUuid = null,
                 transactionDate = null,
                 aggregateKey = scope,

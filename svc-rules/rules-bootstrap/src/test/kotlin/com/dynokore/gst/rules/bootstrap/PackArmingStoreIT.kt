@@ -3,6 +3,8 @@ package com.dynokore.gst.rules.bootstrap
 import com.dynokore.gst.rules.adapters.events.PackReadinessAcknowledgedHandler
 import com.dynokore.gst.rules.adapters.events.PackReadinessEvents
 import com.dynokore.gst.rules.adapters.persistence.JooqPackArmingStore
+import com.dynokore.gst.rules.adapters.persistence.JooqPackOperationAudit
+import com.dynokore.gst.rules.adapters.persistence.PackCallBinding
 import com.dynokore.gst.rules.application.ActivationReview
 import com.dynokore.gst.rules.application.ArmingWrite
 import com.dynokore.gst.rules.application.DeltaAcknowledgement
@@ -24,6 +26,7 @@ import com.dynokore.platform.outboxandqueue.JdbcInboxConsumer
 import com.dynokore.platform.outboxandqueue.LogRecord
 import com.dynokore.platform.outboxandqueue.RebuildRequiredSink
 import com.dynokore.platform.outboxandqueue.TenantScope
+import com.dynokore.platform.productruntime.PlatformEventCatalogue
 import com.dynokore.platform.rulepackkernel.fence.ReadinessFailure
 import com.dynokore.platform.rulepackkernel.fence.ReadinessOutcome
 import com.dynokore.platform.tenancyjooq.TenancyProbe
@@ -39,6 +42,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import tools.jackson.databind.json.JsonMapper
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
@@ -50,6 +54,7 @@ import java.util.UUID
 private const val PACK_TYPE = "SCHEMATRON"
 private const val PACK_ID = "SCHEMATRON-pack"
 private const val PLATFORM_ACTOR = "svc:rules-svc/op:test"
+private const val CALLER = "u-caller"
 private val TICK_1 = Instant.parse("2026-11-10T01:00:00Z")
 private val TICK_2 = Instant.parse("2026-11-10T02:00:00Z")
 private val TICK_3 = Instant.parse("2026-11-10T03:00:00Z")
@@ -70,10 +75,12 @@ class PackArmingStoreIT(
     @Autowired private val emitter: PackEventEmitter,
     @Autowired private val scope: TenantScope,
     @Autowired private val sink: RebuildRequiredSink,
+    @Autowired private val audit: JooqPackOperationAudit,
 ) {
     private val pg = PostgresRules.pg
+    private val mapper = JsonMapper()
     private val runtime = TenancyProbe.connect(pg.jdbcUrl, "rules_runtime", "rules_runtime_pw")
-    private val store get() = JooqPackArmingStore(db, platform, tx, emitter)
+    private val store get() = JooqPackArmingStore(db, platform, tx, emitter, audit)
 
     private fun superuser(): Connection = DriverManager.getConnection(pg.jdbcUrl, pg.username, pg.password)
 
@@ -151,7 +158,33 @@ class PackArmingStoreIT(
         by: String = "u-ack",
         at: Instant = TICK_1,
     ) = tenants.bind(who, by) {
-        tx.inTransaction { store.recordOnce(DeltaAcknowledgement(who.toString(), PACK_TYPE, version, by, at)) }
+        PackCallBinding.bind(by, UUID.randomUUID()) {
+            tx.inTransaction { store.recordOnce(DeltaAcknowledgement(who.toString(), PACK_TYPE, version, by, at)) }
+        }
+    }
+
+    private fun <T> called(block: () -> T): T = PackCallBinding.bind(CALLER, UUID.randomUUID(), block)
+
+    /**
+     * The snapshot now against [before]: exactly [count] added outbox rows, each an AuditEntryRecorded row whose
+     * action is [action], and every other row of every table equal.
+     */
+    private fun shouldAddOnlyAudit(
+        before: Map<String, List<String>>,
+        action: String,
+        count: Int = 1,
+    ) {
+        val after = snapshot()
+        val known = before.getValue("outbox").toSet()
+        val added = after.getValue("outbox").filter { it !in known }
+        added.size shouldBe count
+        added.forEach {
+            val row = mapper.readTree(it)
+            row.get("type").asString() shouldBe PlatformEventCatalogue.AUDIT_ENTRY_RECORDED.eventType
+            row.get("data").get("action").asString() shouldBe action
+        }
+        after.getValue("outbox").filter { it in known } shouldBe before.getValue("outbox")
+        after.filterKeys { it != "outbox" } shouldBe before.filterKeys { it != "outbox" }
     }
 
     private fun sqlState(e: Throwable): String? {
@@ -365,13 +398,15 @@ class PackArmingStoreIT(
                 }
             }
         shouldThrow<IllegalStateException> {
-            JooqPackArmingStore(db, platform, tx, failing).arm(write)
+            PackCallBinding.bind(CALLER, UUID.randomUUID()) {
+                JooqPackArmingStore(db, platform, tx, failing, audit).arm(write)
+            }
         }
         snapshot() shouldBe before
         status(v) shouldBe "APPROVED"
         reviews(v) shouldBe ""
         outboxRows(v) shouldBe "0"
-        store.arm(write)
+        called { store.arm(write) }
         status(v) shouldBe "ARMED"
         reviews(v) shouldBe
             listOf(one, two).sortedBy { it.toString() }.joinToString(",") {
@@ -382,7 +417,7 @@ class PackArmingStoreIT(
         store.find(PACK_TYPE, v)?.status shouldBe PackStatus.ARMED
         // an armed pack is not armed a second time, and nothing changes
         val armed = snapshot()
-        shouldThrow<Exception> { store.arm(write) }
+        shouldThrow<Exception> { called { store.arm(write) } }
         snapshot() shouldBe armed
     }
 
@@ -395,14 +430,14 @@ class PackArmingStoreIT(
         acknowledge(one, v, "u-first", TICK_1)
         val before = snapshot()
         acknowledge(one, v, "u-second", TICK_3)
-        snapshot() shouldBe before
+        shouldAddOnlyAudit(before, "acknowledgePackDelta")
         val row = tenants.bind(one, "u-first") { tx.inTransaction { store.find(one.toString(), PACK_TYPE, v) } }
         row?.acknowledgedBy shouldBe "u-first"
         row?.acknowledgedAt shouldBe TICK_1
         // the acting user ID is never blank and never holds a control character
         shouldThrow<Exception> { acknowledge(newTenant(), v, "u-bad\n") }
         shouldThrow<Exception> { acknowledge(newTenant(), v, " ") }
-        snapshot() shouldBe before
+        shouldAddOnlyAudit(before, "acknowledgePackDelta")
     }
 
     // (f) the readiness answers

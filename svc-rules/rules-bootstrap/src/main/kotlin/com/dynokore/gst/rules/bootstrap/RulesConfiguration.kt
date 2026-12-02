@@ -546,7 +546,8 @@ class RulesConfiguration {
         platform: PlatformTenantBinding,
         transactions: TransactionRunner,
         emitter: PackEventEmitter,
-    ): JooqPackArmingStore = JooqPackArmingStore(dsl, platform, transactions, emitter)
+        audit: JooqPackOperationAudit,
+    ): JooqPackArmingStore = JooqPackArmingStore(dsl, platform, transactions, emitter, audit)
 
     /**
      * rules-svc is the subscriber of `gst.platform.pack-readiness-acknowledged.v1` (platform-contracts

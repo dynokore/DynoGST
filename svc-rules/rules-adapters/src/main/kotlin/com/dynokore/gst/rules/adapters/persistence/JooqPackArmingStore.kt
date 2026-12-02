@@ -51,6 +51,7 @@ class JooqPackArmingStore(
     private val platform: PlatformTenantBinding,
     private val transactions: TransactionRunner,
     private val events: PackEventEmitter,
+    private val audit: JooqPackOperationAudit,
 ) : RegistryRowReader,
     CompleteDeltaReader,
     StoredReadinessReader,
@@ -138,8 +139,20 @@ class JooqPackArmingStore(
      * outbox row. Any failure rolls the three back together.
      */
     override fun arm(write: ArmingWrite) {
+        val call = PackCallBinding.current()
         platform.bindPlatform(ARMER) {
             transactions.inTransaction {
+                val prior =
+                    checkNotNull(
+                        dsl
+                            .select(PACK_REGISTRY.STATUS)
+                            .from(PACK_REGISTRY)
+                            .where(PACK_REGISTRY.PACK_TYPE.eq(write.packType))
+                            .and(PACK_REGISTRY.PACK_VERSION.eq(write.version))
+                            .and(PACK_REGISTRY.TENANT_ID.eq(TenantId.PLATFORM.value))
+                            .and(PACK_REGISTRY.LAYER.eq(REGULATORY))
+                            .fetchOne(PACK_REGISTRY.STATUS),
+                    ) { "no regulatory pack ${write.packType}@${write.version}" }
                 dsl
                     .select(
                         DSL.function(
@@ -156,6 +169,7 @@ class JooqPackArmingStore(
                     listOf(PackEvent.RulePackActivated(write.packType, write.version, write.effectiveFrom)),
                     activationContext(write),
                 )
+                audit.recordArming(write.packType, write.version, prior, call)
             }
         }
     }
@@ -210,6 +224,7 @@ class JooqPackArmingStore(
 
     /** Tenant-bound; the first row stays: a second call changes nothing, not even the acknowledging user. */
     override fun recordOnce(acknowledgement: DeltaAcknowledgement) {
+        val call = PackCallBinding.current()
         dsl
             .insertInto(PACK_DELTA_ACK)
             .set(PACK_DELTA_ACK.TENANT_ID, UUID.fromString(acknowledgement.tenantId))
@@ -219,6 +234,7 @@ class JooqPackArmingStore(
             .set(PACK_DELTA_ACK.ACKNOWLEDGED_AT, acknowledgement.acknowledgedAt.atOffset(ZoneOffset.UTC))
             .onConflictDoNothing()
             .execute()
+        audit.recordAcknowledgement(acknowledgement.packType, acknowledgement.version, call)
     }
 
     override fun find(
