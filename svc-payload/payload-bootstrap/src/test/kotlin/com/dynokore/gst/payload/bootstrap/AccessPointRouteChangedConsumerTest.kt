@@ -135,7 +135,9 @@ class AccessPointRouteChangedConsumerTest {
     ) = envelope(
         tenant,
         AccessPointRouteChangedConsumerConfiguration.TYPE,
-        """{"connectionRef":"$connection","version":$version,"entityRefs":[${entities.joinToString(",") { "\"$it\"" }}]}""",
+        """{"connectionRef":"$connection","version":$version,"entityRefs":[${entities.joinToString(
+            ",",
+        ) { "\"$it\"" }}]}""",
     )
 
     private fun decision(tenant: TenantId) =
@@ -202,7 +204,8 @@ class AccessPointRouteChangedConsumerTest {
         subscription.consumer shouldBe "payload-svc"
         subscription.topic shouldBe "gst.transport.access-point-route-changed.v1"
         subscription.schema shouldBe "payload"
-        AccessPointRouteChangedConsumerConfiguration.TYPE shouldBe "com.dynokore.gst.transport.AccessPointRouteChanged.v1"
+        AccessPointRouteChangedConsumerConfiguration.TYPE shouldBe
+            "com.dynokore.gst.transport.AccessPointRouteChanged.v1"
         (port === connections) shouldBe true
     }
 
