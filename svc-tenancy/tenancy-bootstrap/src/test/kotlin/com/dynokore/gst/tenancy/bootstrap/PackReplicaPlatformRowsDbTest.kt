@@ -225,12 +225,12 @@ class PackReplicaPlatformRowsDbTest {
         }
     }
 
-    /** The SQLSTATE the runtime login's statement is refused with under [tenant] (null: unbound); null if accepted. */
-    private fun refusal(
+    /** The refusal of the runtime login's statement under [tenant] (null: unbound); null if it was accepted. */
+    private fun refusalOf(
         tenant: TenantId?,
         sql: String,
         parameter: String? = null,
-    ): String? =
+    ): SQLException? =
         BoundaryFixture.asRuntime { c ->
             c.autoCommit = false
             if (tenant != null) bind(c, tenant)
@@ -244,9 +244,16 @@ class PackReplicaPlatformRowsDbTest {
                 null
             } catch (e: SQLException) {
                 c.rollback(savepoint)
-                e.sqlState
+                e
             }
         }
+
+    /** The SQLSTATE of [refusalOf]. */
+    private fun refusal(
+        tenant: TenantId?,
+        sql: String,
+        parameter: String? = null,
+    ): String? = refusalOf(tenant, sql, parameter)?.sqlState
 
     private fun columns(table: String): List<String> =
         BoundaryFixture.asSuperuser { c ->
@@ -365,10 +372,12 @@ class PackReplicaPlatformRowsDbTest {
             deliver(s)
             val before = snapshot()
             FUNCTION_CALLS.forEach { call ->
-                assertThat(refusal(s.t1, call)).describedAs("$call under T1").isEqualTo(INSUFFICIENT_PRIVILEGE)
-                assertThat(refusal(null, call))
-                    .describedAs("$call with no tenant bound")
-                    .isEqualTo(INSUFFICIENT_PRIVILEGE)
+                // the function's own platform-binding test refuses (not the row-level security under it)
+                listOf(s.t1 to "under T1", null to "with no tenant bound").forEach { (tenant, label) ->
+                    val refused = refusalOf(tenant, call)
+                    assertThat(refused?.sqlState).describedAs("$call $label").isEqualTo(INSUFFICIENT_PRIVILEGE)
+                    assertThat(refused?.message).describedAs("$call $label").contains("platform binding only")
+                }
             }
             assertThat(snapshot()).isEqualTo(before)
             // the same calls are accepted under the platform binding (the production path of the consumers)
