@@ -1,12 +1,12 @@
 package com.dynokore.gst.canonical.adapters.persistence
 
+import com.dynokore.gst.canonical.adapters.NetContractSchemas
 import com.dynokore.gst.canonical.application.document.ContentAddress
 import com.dynokore.gst.canonical.application.document.ContentLine
 import com.dynokore.gst.canonical.application.document.ContentParty
 import com.dynokore.gst.canonical.application.document.ContentTotals
 import com.dynokore.gst.canonical.application.document.DocumentContent
 import com.dynokore.gst.canonical.application.document.LineTaxFact
-import com.dynokore.gst.canonical.adapters.NetContractSchemas
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
@@ -184,7 +184,10 @@ class CanonicalDocumentWriterTest {
         NetContractSchemas.errors(NetContractSchemas.canonicalDocumentSchema(), text).shouldBeEmpty()
 
         val badLine = mapper.readTree(text)
-        ((badLine["lines"]["value"] as tools.jackson.databind.node.ArrayNode)[0] as ObjectNode).set("taxRate", IntNode(9))
+        ((badLine["lines"]["value"] as tools.jackson.databind.node.ArrayNode)[0] as ObjectNode).set(
+            "taxRate",
+            IntNode(9),
+        )
         NetContractSchemas.errors(NetContractSchemas.canonicalDocumentSchema(), badLine.toString()).shouldNotBeEmpty()
         val badSub = mapper.readTree(text)
         ((badSub["taxSubtotals"]["value"] as tools.jackson.databind.node.ArrayNode)[0] as ObjectNode)
