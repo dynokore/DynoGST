@@ -9,6 +9,7 @@ import com.dynokore.gst.tenancy.application.offboarding.UnsubmittedDocuments
 import com.dynokore.gst.tenancy.contract.model.DeregisterEntityRequest
 import com.dynokore.gst.tenancy.contract.model.EntityResponse
 import com.dynokore.gst.tenancy.contract.model.GoLiveRequest
+import com.dynokore.gst.tenancy.contract.model.RenditionResponsibilityRequest
 import com.dynokore.gst.tenancy.contract.model.SuspendEntityRequest
 import com.dynokore.gst.tenancy.contract.model.UnsubmittedOverrideAcknowledgement
 import com.dynokore.gst.tenancy.domain.CertificationOutcome
@@ -45,7 +46,10 @@ class EntityLifecycleHttpTest {
                 val answer = callGoLive(env, entity)
                 assertThat(listOf(answer.status, answer.code)).isEqualTo(listOf(422, "POL-014"))
                 assertThat(answer.detail).contains(GoLiveGate.COVERAGE_UNKNOWN)
-                assertThat(answer.detail).contains(GoLiveGate.RENDITION_UNKNOWN)
+                listOf("TYPE_1A", "TYPE_1B", "TYPE_2", "TYPE_3").forEach {
+                    assertThat(answer.detail).contains("RENDITION_RESPONSIBILITY_INCOMPLETE: $it")
+                }
+                assertThat(answer.detail).doesNotContain(GoLiveGate.RENDITION_UNKNOWN)
                 assertThat(storedState(entity)).isNotEqualTo("LIVE")
                 assertThat(profileEventRows(entity)).isEmpty()
             }
@@ -169,6 +173,37 @@ class EntityLifecycleHttpTest {
                 assertThat(change[0]["attribute"].asString()).isEqualTo("lifecycleState")
                 assertThat(change[0]["newValue"].asString()).isEqualTo("LIVE")
                 assertThat(rows.last()["effectiveDate"].asString()).isEqualTo(l.today.toString())
+            }
+        }
+    }
+
+    @Test
+    fun `INV-AC-27910 goLive over the database is refused for the four classes then passes once recorded`() {
+        lifecycleRun(substituteRendition = false) { l ->
+            l.env.withEntity { _, entity ->
+                lifecycleReady(l, entity)
+                val refused = callGoLive(l.env, entity)
+                assertThat(listOf(refused.status, refused.code)).isEqualTo(listOf(422, "POL-014"))
+                listOf("TYPE_1A", "TYPE_1B", "TYPE_2", "TYPE_3").forEach {
+                    assertThat(refused.detail).contains("RENDITION_RESPONSIBILITY_INCOMPLETE: $it")
+                }
+                assertThat(storedState(entity)).isNotEqualTo("LIVE")
+                listOf("TYPE_1A", "TYPE_1B", "TYPE_2", "TYPE_3").forEach {
+                    val recorded =
+                        l.env.api.recordRenditionResponsibility(
+                            entity.entityRef,
+                            UUID.randomUUID(),
+                            RenditionResponsibilityRequest(
+                                it,
+                                RenditionResponsibilityRequest.Renderer.SELF,
+                                l.people.caller,
+                            ),
+                        )
+                    assertThat(recorded.statusCode.value()).isEqualTo(201)
+                }
+                val answer = callGoLive(l.env, entity)
+                assertThat(answer.status).describedAs(answer.detail).isEqualTo(200)
+                assertThat(storedState(entity)).isEqualTo("LIVE")
             }
         }
     }

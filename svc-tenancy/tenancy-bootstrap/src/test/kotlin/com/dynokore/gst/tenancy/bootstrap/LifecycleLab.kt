@@ -93,7 +93,11 @@ internal class TickingClock(
 
 internal fun primaryBean() = BeanDefinitionCustomizer { it.isPrimary = true }
 
-internal fun lifecycleRun(block: (Lab) -> Unit) {
+/** [substituteRendition] false leaves the rendition port to the service's own `JooqRenditionStore` (INV-AC-27910). */
+internal fun lifecycleRun(
+    substituteRendition: Boolean = true,
+    block: (Lab) -> Unit,
+) {
     val log = TopicLog()
     val ports = Ports()
     val clock = TickingClock(Instant.now())
@@ -102,8 +106,17 @@ internal fun lifecycleRun(block: (Lab) -> Unit) {
         .withBean(Clock::class.java, { clock }, primaryBean())
         .withBean(EventLogReader::class.java, { log })
         .withBean(TriggerCoverage::class.java, { TriggerCoverage { ports.uncovered } }, primaryBean())
-        .withBean(RenditionCoverage::class.java, { RenditionCoverage { ports.missingRendition } }, primaryBean())
-        .withBean(TenantExport::class.java, {
+        .let {
+            if (substituteRendition) {
+                it.withBean(
+                    RenditionCoverage::class.java,
+                    { RenditionCoverage { ports.missingRendition } },
+                    primaryBean(),
+                )
+            } else {
+                it
+            }
+        }.withBean(TenantExport::class.java, {
             TenantExport { order: ExportOrder ->
                 ExportManifest("EXP-${order.offboardingRef}", ExportState.READY, ExportContent.entries)
             }

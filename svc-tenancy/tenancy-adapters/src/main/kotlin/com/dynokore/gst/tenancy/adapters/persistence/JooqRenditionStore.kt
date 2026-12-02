@@ -4,6 +4,8 @@ import com.dynokore.gst.tenancy.adapters.persistence.jooq.tables.references.ENTI
 import com.dynokore.gst.tenancy.adapters.persistence.jooq.tables.references.RENDITION_ATTESTATION
 import com.dynokore.gst.tenancy.adapters.persistence.jooq.tables.references.RENDITION_ATTESTATION_HISTORY
 import com.dynokore.gst.tenancy.adapters.persistence.jooq.tables.references.RENDITION_FINDING_SEQUENCE
+import com.dynokore.gst.tenancy.application.lifecycle.RenditionCoverage
+import com.dynokore.gst.tenancy.application.offboarding.UnavailableInput
 import com.dynokore.gst.tenancy.application.rendition.RenditionAttestation
 import com.dynokore.gst.tenancy.application.rendition.RenditionAttestationHistory
 import com.dynokore.gst.tenancy.application.rendition.RenditionAttestationRecord
@@ -14,9 +16,12 @@ import com.dynokore.gst.tenancy.application.rendition.RenditionHistoryPage
 import com.dynokore.gst.tenancy.application.rendition.RenditionHistoryPosition
 import com.dynokore.gst.tenancy.application.rendition.RenditionRecordKind
 import com.dynokore.gst.tenancy.domain.AttestationState
+import com.dynokore.gst.tenancy.domain.DocumentClasses
+import com.dynokore.gst.tenancy.domain.GoLiveGate
 import com.dynokore.gst.tenancy.domain.Renderer
 import com.dynokore.platform.tenancykernel.TenantContext
 import org.jooq.DSLContext
+import org.jooq.exception.DataAccessException
 import org.jooq.impl.DSL
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -34,7 +39,8 @@ class JooqRenditionStore(
     private val clock: () -> Instant,
 ) : RenditionAttestationStore,
     RenditionEntities,
-    RenditionAttestationHistory {
+    RenditionAttestationHistory,
+    RenditionCoverage {
     override fun exists(entityRef: String): Boolean = entityId(entityRef) != null
 
     override fun put(attestation: RenditionAttestation) {
@@ -98,6 +104,34 @@ class JooqRenditionStore(
                     AttestationState.valueOf(it[RENDITION_ATTESTATION.STATE].column("state")),
                 )
             }
+
+    /**
+     * The classes of [DocumentClasses.ALL], in that order, that the entity has no CURRENT row for (INV-AC-27910). A
+     * row of another entity, a REQUESTED_AGAIN row and a row of a class outside the list do not count; a database
+     * failure is [UnavailableInput], never an empty list (fail closed).
+     */
+    override fun missing(entityRef: String): List<String> {
+        val current =
+            try {
+                dsl
+                    .select(RENDITION_ATTESTATION.DOCUMENT_CLASS)
+                    .from(RENDITION_ATTESTATION)
+                    .join(ENTITY)
+                    .on(
+                        ENTITY.TENANT_ID
+                            .eq(RENDITION_ATTESTATION.TENANT_ID)
+                            .and(ENTITY.ID.eq(RENDITION_ATTESTATION.ENTITY_ID)),
+                    ).where(
+                        ENTITY.REF
+                            .eq(entityRef)
+                            .and(RENDITION_ATTESTATION.STATE.eq(AttestationState.CURRENT.name)),
+                    ).fetch(RENDITION_ATTESTATION.DOCUMENT_CLASS)
+                    .toSet()
+            } catch (_: DataAccessException) {
+                throw UnavailableInput(GoLiveGate.RENDITION_UNKNOWN)
+            }
+        return DocumentClasses.ALL.filter { it !in current }
+    }
 
     override fun setStateForEntity(
         entityRef: String,
