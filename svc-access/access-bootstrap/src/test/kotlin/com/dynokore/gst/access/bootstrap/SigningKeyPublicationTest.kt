@@ -504,6 +504,8 @@ class SigningKeyPublicationTest {
     @Test
     fun `INV-AC-30975 over six valid keys the record leaves out only the earliest retired key and logs its kid`() =
         withEnv { env ->
+            // the start state has no next key of any use
+            Files.delete(env.mount.resolve(files.getValue(operator).second))
             env.run(t0)
             val retired = retireAll(env, t0.plus(min(20))).toMutableList()
             val again = env.slot(machine, false).kid
@@ -527,6 +529,8 @@ class SigningKeyPublicationTest {
     @Test
     fun `INV-AC-30975 three current and three retired keys fill the record, a new next key is not stored and logged`() =
         withEnv { env ->
+            // the start state has no next key of any use
+            Files.delete(env.mount.resolve(files.getValue(operator).second))
             env.run(t0)
             retireAll(env, t0.plus(min(20)))
             val before = lastRecord()
