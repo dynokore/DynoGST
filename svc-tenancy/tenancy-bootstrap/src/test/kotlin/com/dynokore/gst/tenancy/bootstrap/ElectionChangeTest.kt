@@ -51,6 +51,7 @@ private fun ready(
     tenant: TenantId,
     entity: EntityResponse,
 ) {
+    clearPackReplicas()
     e.usualPeople(entity)
     e.staged(tenant, "SCOPE-SG", "1.0", sources = TWO_SOURCES)
     e.activated(tenant, "SCOPE-SG", "1.0", TODAY.minusDays(30))

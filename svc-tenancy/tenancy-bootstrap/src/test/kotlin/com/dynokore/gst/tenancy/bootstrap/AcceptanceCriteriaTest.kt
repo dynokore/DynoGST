@@ -256,6 +256,11 @@ class AcceptanceCriteriaTest {
                     "inv.tenancy.platform-scoped-tables[3]",
                     "inv.tenancy.platform-scoped-tables[4]",
                     "inv.tenancy.platform-scoped-tables[5]",
+                    // INV-T-30675: the pack replica tables are REFERENCE tables (the platform rows every tenant reads)
+                    "inv.tenancy.reference-tables[0]",
+                    "inv.tenancy.reference-tables[1]",
+                    "inv.tenancy.reference-tables[2]",
+                    "inv.tenancy.reference-tables[3]",
                     // INV-T-22967: the export limit of the offboarding, a service property with its default PT24H
                     "tenancy.offboarding.export-timeout",
                 )

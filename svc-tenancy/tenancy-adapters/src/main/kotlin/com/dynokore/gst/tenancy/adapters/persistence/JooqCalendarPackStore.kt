@@ -75,8 +75,9 @@ class JooqCalendarPackReplica(
 
 /**
  * The production binding of the port `CalendarPackSource` (INV-Q-9725 A): the pack version in force on a date is the
- * `PackRegistry.resolve` of rulepack-kernel over the activated calendar versions of the platform tenant (every tenant reads them) (the most
- * recently activated version whose activation date is on or before the date), decoded by the decoder of INV-T-5055.
+ * `PackRegistry.resolve` of rulepack-kernel over the activated calendar versions of the platform tenant, which every
+ * tenant reads (the most recently activated version whose activation date is on or before the date), decoded by the
+ * decoder of INV-T-5055.
  * Null when none is activated for the date, or when the stored payload no longer decodes (fail closed).
  */
 class JooqCalendarPackSource(

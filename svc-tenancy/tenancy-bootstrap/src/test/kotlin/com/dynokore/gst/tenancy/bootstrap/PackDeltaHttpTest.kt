@@ -8,7 +8,6 @@ import com.dynokore.gst.tenancy.syncedge.EntityFactsIdentity
 import com.dynokore.platform.outboxandqueue.EntityRef
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
 import com.dynokore.platform.tenancykernel.PlatformTenantBinding
-import com.dynokore.platform.tenancykernel.TenantId
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -36,10 +35,7 @@ class PackDeltaHttpTest {
             "\"daysAfterEnd\":0},\"F8\":{\"monthsAfterEnd\":3,\"endOfMonth\":true,\"daysAfterEnd\":0}}," +
             "\"weekend\":[\"SATURDAY\",\"SUNDAY\"],\"holidays\":[]}}}"
 
-    private fun stage(
-        env: ProfileEnv,
-        tenant: TenantId,
-    ) {
+    private fun stage(env: ProfileEnv) {
         val context = env.context
         val handler =
             CalendarPackStagedHandler(
@@ -73,7 +69,7 @@ class PackDeltaHttpTest {
                 env.withEntity { tenant, entity ->
                     PeriodEnv(env).actAs(entity, "tax.approver")
                     clearPackReplicas()
-                    stage(env, tenant)
+                    stage(env)
                     EntityFactsIdentity.principal =
                         EndUserPrincipal("user-a", tenant, setOf(EntityRef(entity.entityRef)))
                     val port = context.environment.getProperty("local.server.port")
