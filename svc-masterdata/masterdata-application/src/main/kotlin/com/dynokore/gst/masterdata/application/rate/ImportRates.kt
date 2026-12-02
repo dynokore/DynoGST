@@ -238,7 +238,10 @@ class ImportRates(
             command.rangeTo,
         )
 
-    /** The load and its record finish in one transaction; a throw marks the record FAILED and propagates. */
+    /**
+     * The load, its record, the ReferenceRateLoaded outbox row and the recording step run in one transaction; a throw
+     * marks the record FAILED and propagates.
+     */
     private fun work(
         command: ImportRatesCommand,
         recording: (List<ExchangeRate>) -> Unit,
@@ -254,6 +257,7 @@ class ImportRates(
                         result.second.size,
                         result.second,
                     )
+                    publishLoaded(command, result.first)
                     recording(result.first)
                     result
                 }
@@ -263,7 +267,6 @@ class ImportRates(
                 tx.inTransaction { imports.fail(command.importId) }
                 throw e
             }
-        publishLoaded(command, stored)
         return stored.size to rejected
     }
 

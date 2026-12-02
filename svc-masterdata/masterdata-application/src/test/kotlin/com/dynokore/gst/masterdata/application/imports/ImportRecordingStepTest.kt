@@ -182,7 +182,7 @@ class ImportRecordingStepTest {
         assertEquals(saved, seen.calls.single())
         assertEquals(listOf("USD", "EUR"), seen.calls.single().map { it.baseCurrency })
         val tail = trace.log.dropWhile { it != "finish" }
-        assertEquals(listOf("finish", "recording", "commit"), tail.take(3))
+        assertEquals(listOf("finish", "publish", "recording", "commit"), tail.take(4))
         assertEquals(RecordState.SUCCEEDED, rateRecords.state)
     }
 
@@ -230,8 +230,8 @@ class ImportRecordingStepTest {
         assertEquals(1, seen.calls.size)
         assertEquals(RecordState.FAILED, rateRecords.state)
         val afterFinish = trace.log.dropWhile { it != "finish" }
-        assertEquals("rollback", afterFinish[1])
-        assertFalse(trace.log.contains("publish"), "no event after a failed load")
+        // INV-T-30530: the event is appended inside the load transaction, so the rollback takes it back
+        assertEquals(listOf("finish", "publish", "rollback"), afterFinish.take(3))
     }
 
     // ---- counterparties ----

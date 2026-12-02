@@ -211,6 +211,7 @@ private fun key(): UUID = UUID.randomUUID()
  * election and the approved sources are the test's.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Suppress("LargeClass") // one class for the rate-file operations over one database, as ImportTest is for imports
 class RateDryRunDbTest {
     private val database = RateDatabase()
     private val executor = Executors.newFixedThreadPool(2)
@@ -415,6 +416,82 @@ class RateDryRunDbTest {
         val thrown = catchThrowable(call)
         assertThat(thrown).describedAs(case).isInstanceOf(ApiRefusal::class.java)
         assertThat((thrown as ApiRefusal).code).describedAs(case).isEqualTo(code)
+    }
+
+    /** Rejects, in the database, every insert of the ReferenceRateLoaded outbox row and no other; removed after. */
+    private fun <T> withRejectedOutboxInsert(block: () -> T): T {
+        val setup =
+            listOf(
+                "create function masterdata.t30530_reject() returns trigger language plpgsql as " +
+                    "\$\$ begin raise exception 'ReferenceRateLoaded insert rejected' using errcode = 'P0001'; " +
+                    "end \$\$",
+                "create trigger t30530_reject before insert on masterdata.outbox for each row " +
+                    "when (new.type = '${ReferenceRateLoadedOutbox.EVENT_TYPE}') " +
+                    "execute function masterdata.t30530_reject()",
+            )
+        database.superuser { c -> c.createStatement().use { st -> setup.forEach { st.execute(it) } } }
+        try {
+            return block()
+        } finally {
+            database.superuser { c ->
+                c.createStatement().use {
+                    it.execute("drop trigger t30530_reject on masterdata.outbox")
+                    it.execute("drop function masterdata.t30530_reject()")
+                }
+            }
+        }
+    }
+
+    private fun scalar(sql: String): List<String> =
+        database.superuser { c ->
+            c.createStatement().use { st ->
+                st.executeQuery(sql).use {
+                    val out = mutableListOf<String>()
+                    while (it.next()) out += it.getString(1)
+                    out
+                }
+            }
+        }
+
+    @Test
+    fun `INV-AC-30529 a rejected ReferenceRateLoaded insert fails the apply and commits no rate and no outbox row`() {
+        val tenant = newTenant()
+        val id = dryRun(tenant)
+
+        val thrown =
+            withRejectedOutboxInsert {
+                catchThrowable { bound(tenant) { importRates.handle(request(dryRunId = id), key()) } }
+            }
+
+        assertThat(thrown).isNotNull()
+        assertThat(count("exchange_rate", tenant)).isZero()
+        assertThat(count("outbox", tenant)).isZero()
+        assertThat(scalar("select state from masterdata.rate_import where tenant_id = '${tenant.value}'"))
+            .containsExactly("FAILED")
+    }
+
+    @Test
+    fun `INV-AC-30529 an accepted insert commits the rates, the SUCCEEDED record and one row in one transaction`() {
+        val tenant = newTenant()
+        val id = dryRun(tenant)
+
+        val applied = bound(tenant) { importRates.handle(request(dryRunId = id), key()) }
+
+        assertThat(applied.statusCode.value()).isEqualTo(CREATED)
+        assertThat(written(tenant)).isEqualTo(Triple(2, 1, 1))
+        assertThat(scalar("select state from masterdata.rate_import where tenant_id = '${tenant.value}'"))
+            .containsExactly("SUCCEEDED")
+        assertThat(
+            scalar(
+                "select count(*) from masterdata.outbox where tenant_id = '${tenant.value}' " +
+                    "and type = '${ReferenceRateLoadedOutbox.EVENT_TYPE}'",
+            ),
+        ).containsExactly("1")
+        val outboxXmin = scalar("select xmin::text from masterdata.outbox where tenant_id = '${tenant.value}'")
+        val rateXmins = scalar("select xmin::text from masterdata.exchange_rate where tenant_id = '${tenant.value}'")
+        assertThat(rateXmins).hasSize(2)
+        assertThat(outboxXmin).hasSize(1)
+        assertThat(rateXmins).containsOnly(outboxXmin.single())
     }
 
     @Test

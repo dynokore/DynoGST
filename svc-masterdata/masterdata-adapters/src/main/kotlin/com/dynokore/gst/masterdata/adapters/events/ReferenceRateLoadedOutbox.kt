@@ -18,9 +18,10 @@ import java.util.UUID
 
 /**
  * TPL-05: maps a load that stored records to the contract event ReferenceRateLoaded (INV-REQ-506) and appends it
- * through outbox-and-queue. The use case requests it once per load that stored at least one record, after its commit,
- * so the append runs in its own transaction. The aggregate key is the import id. The payload is the
- * `reference-rate-loaded-payload` schema: source, currency pairs and the date range.
+ * through outbox-and-queue. The use case requests it once per load that stored at least one record, inside the load
+ * transaction, so the row is appended in that transaction and commits or rolls back with the rates. The aggregate key
+ * is the import id. The payload is the `reference-rate-loaded-payload` schema: source, currency pairs and the date
+ * range.
  */
 class ReferenceRateLoadedOutbox(
     private val outbox: OutboxWriter,
