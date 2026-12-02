@@ -484,3 +484,5 @@ withdrawSourceClassAcceptance.default	operation_response	openapi.yaml	INV-REQ-72
 mdeScenarios	property	schemas/scenario-pack-handlers.schema.json	INV-REQ-483
 mdeScenarios	property	openapi.yaml	INV-REQ-483
 creditNoteSyntaxPath	property	schemas/mde-pack-contents.schema.json	INV-REQ-480
+DryRunResult.firstVersion	schema_property	openapi.yaml	INV-REQ-489
+DryRunFirstVersion.candidateContent	schema_property	openapi.yaml	INV-REQ-489

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: rules API
-  version: 2.14.0
+  version: 2.15.0
   description: >-
     Contract-first source of truth for rules (API-01, STK-44). The
     `rules-contract` module generates its server interfaces and DTOs
@@ -1334,6 +1334,19 @@ paths:
         (FR-K.7); a partial load aborts the activation entirely, never
         partially. There is no un-arm (FR-AC.6) — the remedy is
         `rollbackPack` plus `reprocessPopulation`.
+
+
+        First version (INV-REQ-489 behaviour 5 (d2), (e), owner ruling
+        r1201b): arming a first-version reviewed version (at least one
+        completed dry-run run, every completed run a first-version run) is
+        refused with 409 SRT-008 while the registry holds, for the platform,
+        another REGULATORY version of the type whose status is ARMED or
+        SUPERSEDED, whatever its `effective_from` (later than, equal to or
+        earlier than the date of the version being armed, and whether or not
+        that date has come). The refusal writes nothing. The producer decides
+        this again in the transaction that writes ARMED, so of two concurrent
+        armings of first-version reviewed versions of one type at most one
+        succeeds. The fence and every other rule of arming are unchanged.
       tags: [regulatory-packs]
       x-principal: filing-workflow
       x-caller-auth: end-user
@@ -1379,7 +1392,13 @@ paths:
                 default:
                   value: { packType: "SCOPE", version: "2026.4", status: "ARMED", effectiveFrom: "2026-04-01" }
         '409':
-          description: The pack is not APPROVED or not every instance has acknowledged it (SRT-008).
+          description: >-
+            The pack is not APPROVED or not every instance has acknowledged it
+            (SRT-008), or the version is first-version reviewed and the
+            registry holds, for the platform, another REGULATORY version of the
+            type whose status is ARMED or SUPERSEDED, whatever its
+            `effective_from` (INV-REQ-489 behaviour 5 (d2)); the refusal
+            writes nothing.
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
@@ -1395,7 +1414,18 @@ paths:
         who staged the pack, is refused with 403 SRT-004 and a detail that
         names no person. The audit record keeps the user ID and never a
         role. A repeat answers 200 and changes nothing. How ARMED and
-        ACKNOWLEDGED consume APPROVED is decided by the arming task. The
+        ACKNOWLEDGED consume APPROVED is decided by the arming task.
+
+
+        First version (INV-REQ-489 behaviour 5 (d), owner ruling r1201b): a
+        version is first-version reviewed when it has at least one completed
+        dry-run run and every completed run of it is a first-version run (a
+        result with `firstVersion`). For such a version the approver reviews
+        the candidate content itself, with no change figures, and approval
+        is unchanged, also while another version of the type is armed for a
+        date still to come; once its type has been in force, approval
+        answers as for a missing dry run (409 SRT-008). The
+        approver is still never the user who staged the pack. The
         closed SRT refusals are not listed in `x-error-codes`.
       tags: [regulatory-packs]
       x-principal: filing-workflow
@@ -1437,7 +1467,12 @@ paths:
           description: The pack does not exist (SRT-005).
           $ref: '#/components/responses/Error'
         '409':
-          description: The pack is not STAGED or its dry-run delta is missing (SRT-008).
+          description: >-
+            The pack is not STAGED or its dry-run delta is missing (SRT-008).
+            A first-version reviewed version (every completed dry-run run of it
+            has `firstVersion`) whose pack type has been in force is refused as
+            for a missing dry run (INV-REQ-489 behaviour 5 (d1)); before the
+            type has been in force approval is unchanged.
           $ref: '#/components/responses/Error'
         '503':
           description: A dependency is unavailable (SRT-013). Nothing is decided or changed; the caller retries later.
@@ -1555,7 +1590,9 @@ paths:
 
         Totals by change type (INV-REQ-1020, INV-AC-1997, INV-Q-6283 A):
         `changeTypeTotals` is present on every `result` of `getDryRun` and on
-        the `200` answer of `dryRun`. These rules are enforced by the producer
+        the `200` answer of `dryRun`, except a result with `firstVersion`,
+        which writes none of the four total and listing members (see the
+        first-version paragraph below). These rules are enforced by the producer
         (rules-svc) and are not expressible in the schema: the items come in
         the order CODE_CHANGED, NEWLY_REFUSED, NEWLY_ACCEPTED, one per type; a
         changed document is one whose outcome under the candidate pack differs
@@ -1574,8 +1611,25 @@ paths:
 
         Totals by supply type (INV-Q-10703 B'): `supplyTypeTotals` is present
         next to `changeTypeTotals` on every `result` of `getDryRun` and on the
-        `200` answer of `dryRun`; see `DryRunResult.supplyTypeTotals`.
+        `200` answer of `dryRun`, except a result with `firstVersion`; see
+        `DryRunResult.supplyTypeTotals`.
 
+
+        First version of a pack type (INV-REQ-489 behaviour 5, owner ruling
+        r1201b): for a STAGED regulatory pack of a type that has never been in
+        force, the call completes in the same call with `200` and a `result`
+        that has `firstVersion.candidateContent` and writes none of
+        `changeTypeTotals`, `supplyTypeTotals`, `byPeriod` and
+        `straddlingCreditNotes`; `sample` is absent or empty, and `changedCount`
+        0 is then a placeholder because the member is required, not a change
+        figure, so a consumer shows no change figure. A pack type has been in
+        force when the registry holds, for the platform, a REGULATORY row of the
+        type whose status is ARMED or SUPERSEDED and whose `effective_from` is
+        not after the current UTC date. If the candidate content cannot be read,
+        the call and `getDryRun` fail closed and give no result without it.
+        Where a version of the type is in force today the comparison runs as
+        before; a type that has been in force but has no version in force today
+        is refused as before; a mapping pack is not affected.
 
         Long command (INV-Q-3438 A, INV-Q-3466 A, API-17): a dry run
         finished within x-timeout returns `200` with `DryRunResult`; one
@@ -1590,7 +1644,7 @@ paths:
       x-sync-edge: console-bff->rules-svc
       x-timeout: 2000
       x-error-codes: []
-      x-requirements: [INV-REQ-957, INV-REQ-1010, FR-B.3, FR-G.8]
+      x-requirements: [INV-REQ-957, INV-REQ-1010, FR-B.3, FR-G.8, INV-REQ-489]
       x-operation:
         kind: PERMISSION
         permission: pack.dry-run
@@ -1699,7 +1753,9 @@ paths:
 
         Totals by change type (INV-REQ-1020, INV-AC-1997, INV-Q-6283 A):
         `changeTypeTotals` is present on every `result` of `getDryRun` and on
-        the `200` answer of `dryRun`. These rules are enforced by the producer
+        the `200` answer of `dryRun`, except a result with `firstVersion`,
+        which writes none of the four total and listing members (see the
+        first-version paragraph below). These rules are enforced by the producer
         (rules-svc) and are not expressible in the schema: the items come in
         the order CODE_CHANGED, NEWLY_REFUSED, NEWLY_ACCEPTED, one per type; a
         changed document is one whose outcome under the candidate pack differs
@@ -1718,14 +1774,31 @@ paths:
 
         Totals by supply type (INV-Q-10703 B'): `supplyTypeTotals` is present
         next to `changeTypeTotals` on every `result` of `getDryRun` and on the
-        `200` answer of `dryRun`; see `DryRunResult.supplyTypeTotals`.
+        `200` answer of `dryRun`, except a result with `firstVersion`; see
+        `DryRunResult.supplyTypeTotals`.
+
+        First version of a pack type (INV-REQ-489 behaviour 5, owner ruling
+        r1201b): for a STAGED regulatory pack of a type that has never been in
+        force, the call completes in the same call with `200` and a `result`
+        that has `firstVersion.candidateContent` and writes none of
+        `changeTypeTotals`, `supplyTypeTotals`, `byPeriod` and
+        `straddlingCreditNotes`; `sample` is absent or empty, and `changedCount`
+        0 is then a placeholder because the member is required, not a change
+        figure, so a consumer shows no change figure. A pack type has been in
+        force when the registry holds, for the platform, a REGULATORY row of the
+        type whose status is ARMED or SUPERSEDED and whose `effective_from` is
+        not after the current UTC date. If the candidate content cannot be read,
+        the call and `getDryRun` fail closed and give no result without it.
+        Where a version of the type is in force today the comparison runs as
+        before; a type that has been in force but has no version in force today
+        is refused as before; a mapping pack is not affected.
       tags: [dry-runs]
       x-principal: filing-workflow
       x-caller-auth: end-user
       x-sync-edge: console-bff->rules-svc
       x-timeout: 2000
       x-error-codes: []
-      x-requirements: [FR-B.3, FR-G.8, INV-REQ-1232]
+      x-requirements: [FR-B.3, FR-G.8, INV-REQ-1232, INV-REQ-489]
       parameters:
         - name: packRef
           in: path
@@ -2695,6 +2768,16 @@ components:
         `valuesAbsentCount` and left out of `taxableValue` and `gstValue`
         (INV-Q-10786 A). These rules are enforced by the producer (rules-svc)
         and are not expressible in the schema.
+
+
+        First version (INV-REQ-489 behaviour 5 (b), owner ruling r1201b): a
+        result of a STAGED regulatory pack of a type that has never been in
+        force has `firstVersion`, writes none of `changeTypeTotals`,
+        `supplyTypeTotals`, `byPeriod` and `straddlingCreditNotes`, has
+        `sample` absent or empty, and its `changedCount` 0 is a placeholder
+        (the member is required), not a change figure; a consumer shows no
+        change figure when `firstVersion` is present. Every sentence below
+        that says a member is present on every result has this exception.
       properties:
         packRef:
           type: string
@@ -2702,6 +2785,12 @@ components:
         changedCount:
           type: integer
           minimum: 0
+          description: >-
+            Number of changed documents. With `firstVersion` it is 0 only
+            because the member is required: a placeholder that a consumer does
+            not show.
+        firstVersion:
+          $ref: '#/components/schemas/DryRunFirstVersion'
         sample:
           type: array
           description: >-
@@ -2709,7 +2798,8 @@ components:
             `sgdValuesAbsent` is listed and never omitted, with the flag true and
             `0.00` in both values; for any other item the member is not written.
             Straddling credit notes are not listed here, see
-            `straddlingCreditNotes`.
+            `straddlingCreditNotes`. Absent or empty when `firstVersion` is
+            present.
           items:
             type: object
             properties:
@@ -2773,7 +2863,8 @@ components:
             in the schema so a 1.1 body stays valid; the producer always sets it.
             Totals by change type (INV-REQ-1020, INV-AC-1997, INV-Q-6283 A):
             `changeTypeTotals` is present on every `result` of `getDryRun` and on
-            the `200` answer of `dryRun`. These rules are enforced by the producer
+            the `200` answer of `dryRun`, except a result with `firstVersion`,
+            which writes none of the four total and listing members. These rules are enforced by the producer
             (rules-svc) and are not expressible in the schema: the items come in
             the order CODE_CHANGED, NEWLY_REFUSED, NEWLY_ACCEPTED, one per type; a
             changed document is one whose outcome under the candidate pack differs
@@ -2806,7 +2897,8 @@ components:
             documents; the items come in the order STANDARD_RATED, ZERO_RATED,
             EXEMPT, OUT_OF_SCOPE, IMPORTS and then any other member in ascending
             order of its string. It is present on every `result` of `getDryRun`
-            and on the `200` answer of `dryRun`, and is optional in the schema so
+            and on the `200` answer of `dryRun`, except a result with
+            `firstVersion`, and is optional in the schema so
             that a 1.7 body stays valid.
         byPeriod:
           type: array
@@ -2823,7 +2915,8 @@ components:
             items come in the calendar's order of periods; `taxableValue`,
             `gstValue` and `valuesAbsentCount` of an item follow the rule of
             `changeTypeTotals`. It is present on every `result` of `getDryRun` and
-            on the `200` answer of `dryRun`, with an empty array when there is
+            on the `200` answer of `dryRun`, except a result with `firstVersion`,
+            with an empty array when there is
             nothing to list, and is optional in the schema so that a 1.9 body
             stays valid.
         straddlingCreditNotes:
@@ -2839,9 +2932,24 @@ components:
             and `precedingDocumentDate` lie on different sides of the effective
             date of the candidate pack, and those credit notes are not in
             `sample`. It is present on every `result` of `getDryRun` and on the
-            `200` answer of `dryRun`, with an empty array when there is nothing to
-            list, and is optional in the schema so that a 1.9 body stays valid.
+            `200` answer of `dryRun`, except a result with `firstVersion`, with an
+            empty array when there is nothing to list, and is optional in the schema so that a 1.9 body stays valid.
       required: [packRef, changedCount]
+    DryRunFirstVersion:
+      type: object
+      description: >-
+        The first-version result of a dry run (INV-REQ-489 behaviour 5 (b),
+        owner ruling r1201b): there is no baseline, so the approver reviews the
+        candidate content itself. See `DryRunResult`.
+      properties:
+        candidateContent:
+          type: object
+          additionalProperties: true
+          description: >-
+            The JSON document of the `contents.json` of the verified artefact of
+            the candidate that rules-svc holds. Free-form here; its shape is that
+            of the regulatory pack contents schema.
+      required: [candidateContent]
     DryRunPeriodDelta:
       type: object
       description: >-

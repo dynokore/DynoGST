@@ -1,0 +1,10 @@
+{
+ "packRef": "REG-0001",
+ "changedCount": 0,
+ "firstVersion": {
+  "candidateContent": {
+   "packType": "SCOPE",
+   "version": "2026.4"
+  }
+ }
+}
