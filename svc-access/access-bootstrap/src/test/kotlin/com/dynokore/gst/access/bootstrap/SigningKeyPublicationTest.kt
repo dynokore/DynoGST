@@ -602,7 +602,7 @@ class SigningKeyPublicationTest {
     private class MovableClock(
         @Volatile var now: Instant,
     ) : Clock() {
-        override fun getZone() = ZoneOffset.UTC
+        override fun getZone(): java.time.ZoneId = ZoneOffset.UTC
 
         override fun withZone(zone: java.time.ZoneId?): Clock = this
 
