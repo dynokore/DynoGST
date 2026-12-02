@@ -59,6 +59,7 @@ class RunReadiness(
     private val unreviewed: UnreviewedActivationLookup? = null,
     private val memory: ReadinessSignalMemory,
     private val signals: ReadinessSignals,
+    private val relaxedControls: PeriodRelaxedControls? = null,
 ) {
     fun run(
         entityRef: String,
@@ -85,7 +86,8 @@ class RunReadiness(
                 PeriodVerdict.UnableToDetermine -> null
             }
         if (checkVerdict == null || register == null) return ReadinessRunResult.Undetermined
-        val check = recorder.append(entityRef, periodRef, checkVerdict, clock.instant(), approver, heldOutcome(counted))
+        val outcomeValues = outcomeValues(entityRef, periodRef, counted)
+        val check = recorder.append(entityRef, periodRef, checkVerdict, clock.instant(), approver, outcomeValues)
         stageWhenChanged(entityRef, periodRef, check, checkVerdict, counted, register, input.obligationStartDate)
         return ReadinessRunResult.Determined(
             verdict,
@@ -126,8 +128,23 @@ class RunReadiness(
         }
     }
 
-    /** `{"heldDocUuids": [...]}` of the HELD residuals in residual order, or null when none is HELD (INV-REQ-72). */
-    private fun heldOutcome(counted: ReadinessResult): String? {
+    /**
+     * The outcome values: `heldDocUuids` only when a residual is HELD (INV-REQ-72), then `relaxedControls` only when
+     * the period source is wired (INV-REQ-1244); null when neither member exists. A failed read propagates.
+     */
+    private fun outcomeValues(
+        entityRef: String,
+        periodRef: String,
+        counted: ReadinessResult,
+    ): String? {
+        val held = heldMember(counted)
+        val relaxed = relaxedControls?.json(entityRef, periodRef)?.let { """"$RELAXED_KEY":$it""" }
+        val members = listOfNotNull(held, relaxed)
+        return if (members.isEmpty()) null else members.joinToString(",", "{", "}")
+    }
+
+    /** `"heldDocUuids":[...]` of the HELD residuals in residual order, or null when none is HELD. */
+    private fun heldMember(counted: ReadinessResult): String? {
         val residual =
             when (counted) {
                 is ReadinessResult.Ready -> counted.residual
@@ -135,7 +152,7 @@ class RunReadiness(
                 else -> emptyList()
             }
         val held = residual.filter { it.state == LifecycleState.HELD }.map { it.docUuid }
-        return if (held.isEmpty()) null else """{"$HELD_KEY":[${held.joinToString(",") { quoted(it) }}]}"""
+        return if (held.isEmpty()) null else """"$HELD_KEY":[${held.joinToString(",") { quoted(it) }}]"""
     }
 
     private fun quoted(text: String): String {
@@ -153,5 +170,6 @@ class RunReadiness(
 
     private companion object {
         const val HELD_KEY = "heldDocUuids"
+        const val RELAXED_KEY = "relaxedControls"
     }
 }

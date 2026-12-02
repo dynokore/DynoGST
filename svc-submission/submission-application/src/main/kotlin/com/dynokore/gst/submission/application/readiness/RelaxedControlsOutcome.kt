@@ -12,11 +12,15 @@ data class RelaxedControlEntry(
     val acknowledgedAt: Instant,
 )
 
-/** Port: the relaxed-control entries in force for an entity on a date; null means they cannot be read. */
+/**
+ * Port: the relaxed-control entries (one per acknowledgement) in force for an entity on any day from [from] to [to],
+ * both included; null means they cannot be read.
+ */
 fun interface RelaxedControlSource {
-    fun entriesOn(
+    fun entriesDuring(
         entityRef: String,
-        on: LocalDate,
+        from: LocalDate,
+        to: LocalDate,
     ): List<RelaxedControlEntry>?
 }
 
@@ -30,11 +34,14 @@ class RelaxedControlsOutcome(
 ) {
     fun json(
         entityRef: String,
-        on: LocalDate,
+        from: LocalDate,
+        to: LocalDate,
     ): String {
         require(entityRef.isNotBlank()) { "entityRef must not be blank" }
+        require(!to.isBefore(from)) { "to must not be before from" }
         val entries =
-            source.entriesOn(entityRef, on) ?: throw RelaxedControlsUnreadable("relaxed controls cannot be read")
+            source.entriesDuring(entityRef, from, to)
+                ?: throw RelaxedControlsUnreadable("relaxed controls cannot be read")
         if (entries.size > MAX_ENTRIES) throw RelaxedControlsUnreadable("more than $MAX_ENTRIES relaxed controls")
         entries.forEach { check(it) }
         val sorted =

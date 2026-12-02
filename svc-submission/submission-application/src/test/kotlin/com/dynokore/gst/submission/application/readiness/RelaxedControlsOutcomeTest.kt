@@ -21,18 +21,19 @@ class RelaxedControlsOutcomeTest {
     private class Fake(
         private val answer: List<RelaxedControlEntry>?,
     ) : RelaxedControlSource {
-        val calls = mutableListOf<Pair<String, LocalDate>>()
+        val calls = mutableListOf<Triple<String, LocalDate, LocalDate>>()
 
-        override fun entriesOn(
+        override fun entriesDuring(
             entityRef: String,
-            on: LocalDate,
+            from: LocalDate,
+            to: LocalDate,
         ): List<RelaxedControlEntry>? {
-            calls += entityRef to on
+            calls += Triple(entityRef, from, to)
             return answer
         }
     }
 
-    private fun render(vararg e: RelaxedControlEntry) = RelaxedControlsOutcome(Fake(e.toList())).json("ent-1", day)
+    private fun render(vararg e: RelaxedControlEntry) = RelaxedControlsOutcome(Fake(e.toList())).json("ent-1", day, day)
 
     private fun obj(
         vp: String,
@@ -81,7 +82,9 @@ class RelaxedControlsOutcomeTest {
 
     @Test
     fun `INV-AC-26644 R4 a null source answer is refused and not rendered as empty`() {
-        assertThrows(RelaxedControlsUnreadable::class.java) { RelaxedControlsOutcome(Fake(null)).json("ent-1", day) }
+        assertThrows(
+            RelaxedControlsUnreadable::class.java,
+        ) { RelaxedControlsOutcome(Fake(null)).json("ent-1", day, day) }
     }
 
     @Test
@@ -100,7 +103,9 @@ class RelaxedControlsOutcomeTest {
 
     @Test
     fun `INV-AC-26644 R5 a blank entityRef is an illegal argument`() {
-        assertThrows(IllegalArgumentException::class.java) { RelaxedControlsOutcome(Fake(emptyList())).json(" ", day) }
+        assertThrows(
+            IllegalArgumentException::class.java,
+        ) { RelaxedControlsOutcome(Fake(emptyList())).json(" ", day, day) }
     }
 
     @Test
@@ -135,18 +140,28 @@ class RelaxedControlsOutcomeTest {
     }
 
     @Test
-    fun `INV-AC-26644 R7 the source is asked once with the entityRef and date passed in`() {
+    fun `INV-AC-26644 R7 the source is asked once with the entityRef and both dates passed in`() {
         val fake = Fake(listOf(entry()))
-        RelaxedControlsOutcome(fake).json("ent-9", day)
-        fake.calls shouldBe listOf("ent-9" to day)
+        RelaxedControlsOutcome(fake).json("ent-9", day, day)
+        fake.calls shouldBe listOf(Triple("ent-9", day, day))
     }
 
     @Test
     fun `INV-AC-26644 R8 exactly 200 entries render and 201 are refused`() {
         fun many(n: Int) = (1..n).map { entry(vp = "VP-$it") }
-        RelaxedControlsOutcome(Fake(many(200))).json("ent-1", day).split("{\"variationPoint\"").size shouldBe 201
+        RelaxedControlsOutcome(Fake(many(200))).json("ent-1", day, day).split("{\"variationPoint\"").size shouldBe 201
         assertThrows(
             RelaxedControlsUnreadable::class.java,
-        ) { RelaxedControlsOutcome(Fake(many(201))).json("ent-1", day) }
+        ) { RelaxedControlsOutcome(Fake(many(201))).json("ent-1", day, day) }
+    }
+
+    @Test
+    fun `INV-AC-31860 to before from is an illegal argument and from to to are passed on`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RelaxedControlsOutcome(Fake(emptyList())).json("ent-1", day, day.minusDays(1))
+        }
+        val fake = Fake(emptyList())
+        RelaxedControlsOutcome(fake).json("ent-1", day, day.plusDays(30))
+        fake.calls shouldBe listOf(Triple("ent-1", day, day.plusDays(30)))
     }
 }
