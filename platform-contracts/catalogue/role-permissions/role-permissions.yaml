@@ -23,6 +23,8 @@
 # reconciliation.run, reconciliation.annotate and reconciliation.attest also give tax.approver PERMITTED
 # (INV-T-24866, owner ruling of 2026-11-18, option A).
 #
+# filing.confirm-by-signed-link (INV-T-30599, owner ruling of 2026-11-30): the text of record is INV-REQ-915 (FR-AF.37), held by client.signatory WITHIN_SCOPE in both forms.
+#
 # vp-01.set to vp-81.set (INV-T-10132, INV-Q-10127 A): one key per variation point, row "Set a variation point"
 # of INV-NOTE-10136; the holders of vp-NN.set are the set_by roles of VP-NN.
 # vp-82.set (INV-T-10283, INV-Q-10280 A): the key of VP-82 (INV-REQ-9271), held by tenant.admin in both forms.
@@ -1599,3 +1601,9 @@ permissions:
     cells:
       - {role: tax.approver, form: SAAS, allowance: PERMITTED}
       - {role: tax.approver, form: PRIVATE, allowance: PERMITTED}
+  - key: filing.confirm-by-signed-link
+    kind: WRITE
+    row: "Record a filing through the signed link"
+    cells:
+      - {role: client.signatory, form: SAAS, allowance: WITHIN_SCOPE}
+      - {role: client.signatory, form: PRIVATE, allowance: WITHIN_SCOPE}

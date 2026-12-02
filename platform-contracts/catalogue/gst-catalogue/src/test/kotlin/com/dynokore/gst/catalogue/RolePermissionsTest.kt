@@ -12,6 +12,7 @@ class RolePermissionsTest {
     private val privateForm = DeploymentForm.PRIVATE
     private val both = listOf(saas, privateForm)
     private val y = RoleAllowance.PERMITTED
+    private val wi = RoleAllowance.WITHIN_SCOPE
     private val ws = RoleAllowance.WITHIN_SCOPE
 
     private fun cell(
@@ -94,6 +95,7 @@ class RolePermissionsTest {
                 Req("job.operate-whole-job", PermissionKind.WRITE, "deployment.operator", y, listOf(privateForm)),
             ) +
             Req("filing.confirm", PermissionKind.WRITE, "tax.approver", y, both) +
+            Req("filing.confirm-by-signed-link", PermissionKind.WRITE, "client.signatory", wi, both) +
             listOf(
                 Req("filing-frequency.change", PermissionKind.WRITE, "entity.admin", y, both),
                 Req("period.confirm", PermissionKind.WRITE, "entity.admin", y, both),
@@ -1044,5 +1046,26 @@ class AmendmentHoldResolveKeyTest {
             assertEquals(mapOf("tax.approver" to RoleAllowance.PERMITTED), held, "$key $form")
         }
         assertNull(RolePermissions.kind("amendment-hold.resolves"))
+    }
+}
+
+class SignedLinkFilingKeyTest {
+    @Test
+    fun `INV-AC-30594 signed link key is WRITE for client signatory only, filing confirm unchanged`() {
+        val key = "filing.confirm-by-signed-link"
+        assertEquals(PermissionKind.WRITE, RolePermissions.kind(key))
+        DeploymentForm.values().forEach { form ->
+            val cells = RolePermissions.cells(form)
+
+            fun holders(k: String) = cells.mapNotNull { (r, p) -> p[k]?.let { r to it } }.toMap()
+            assertEquals(mapOf("client.signatory" to RoleAllowance.WITHIN_SCOPE), holders(key), "$key $form")
+            assertEquals(
+                mapOf("tax.approver" to RoleAllowance.PERMITTED, "agent.operator" to RoleAllowance.WITHIN_SCOPE),
+                holders("filing.confirm"),
+                "filing.confirm $form",
+            )
+        }
+        assertNull(RolePermissions.kind("filing.confirm-by-signed-links"))
+        assertNull(RolePermissions.kind("filing.confirm-by-signed-link.full"))
     }
 }
