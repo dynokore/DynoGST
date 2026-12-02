@@ -630,7 +630,7 @@ class PackReplicaPlatformRowsDbTest {
     }
 
     @Test
-    fun `INV-AC-30674 order case 1 equal dates resolve the activation with the earlier recorded_at`() {
+    fun `INV-AC-30674 order case 1 earlier recorded_at wins`() {
         // physical and key order are the wrong answer: the later recorded_at has the smaller label and is inserted first
         assertThat(
             inForceAfterInserting(
@@ -641,7 +641,7 @@ class PackReplicaPlatformRowsDbTest {
     }
 
     @Test
-    fun `INV-AC-30674 order case 2 equal recorded_at resolves the smaller pack_identifier`() {
+    fun `INV-AC-30674 order case 2 smaller pack_identifier wins`() {
         // two different version labels: the same label under two identifiers fails closed in the registry
         assertThat(
             inForceAfterInserting(
@@ -652,7 +652,7 @@ class PackReplicaPlatformRowsDbTest {
     }
 
     @Test
-    fun `INV-AC-30674 order case 3 equal recorded_at and identifier resolves the smaller pack_version`() {
+    fun `INV-AC-30674 order case 3 smaller pack_version wins`() {
         assertThat(
             inForceAfterInserting(
                 ActivationFixture("cal-a", "2026.2", "2026-01-01T00:00:00Z"),
