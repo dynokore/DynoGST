@@ -129,7 +129,7 @@ class AcceptanceCalendarPackContentsTest {
     fun `INV-AC-30706 look-alike pack types get no refusal and the constant is exact`() {
         PackTypes.ACCEPTANCE_CALENDAR.value shouldBe "acceptance-calendar"
         val bad = "not json"
-        listOf("ACCEPTANCE_CALENDAR", "acceptance-calendar ", "acceptance_calendar").forEach {
+        listOf("ACCEPTANCE_CALENDAR", "acceptance-calendar ", "acceptance_calendar", "Acceptance-Calendar").forEach {
             refusal(bad, it).shouldBeNull()
         }
     }
