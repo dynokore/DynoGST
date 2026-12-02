@@ -49,6 +49,12 @@ interface CompleteDeltaReader {
         version: String,
     ): List<TenantDelta>
 
+    /** Platform-bound: true when arming this first-version reviewed pack is refused (another version is in force). */
+    fun firstVersionArmRefused(
+        packType: String,
+        version: String,
+    ): Boolean
+
     /** Tenant-bound: the `completed_at` of the calling tenant's latest COMPLETE delta, or null when none. */
     fun completedAt(
         tenantId: String,
@@ -101,6 +107,11 @@ data class ArmingWrite(
     val effectiveFrom: LocalDate,
     val reviews: List<ActivationReview>,
 )
+
+/** Thrown by [ArmingStore.arm] when the write refuses a first-version reviewed pack (SQLSTATE RB001). */
+class FirstVersionArmRefused(
+    cause: Throwable? = null,
+) : RuntimeException("arming of a first-version reviewed pack is refused", cause)
 
 /** One atomic step: registry status ARMED, the review records, and `RulePackActivated` through the outbox. */
 fun interface ArmingStore {

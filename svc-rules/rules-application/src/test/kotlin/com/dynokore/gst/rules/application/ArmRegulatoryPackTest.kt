@@ -5,6 +5,7 @@ import com.dynokore.gst.rules.application.ArmRegulatoryPackResult.Acknowledgemen
 import com.dynokore.gst.rules.application.ArmRegulatoryPackResult.Armed
 import com.dynokore.gst.rules.application.ArmRegulatoryPackResult.Denied
 import com.dynokore.gst.rules.application.ArmRegulatoryPackResult.EffectiveDateMismatch
+import com.dynokore.gst.rules.application.ArmRegulatoryPackResult.NoBaselineReview
 import com.dynokore.gst.rules.application.ArmRegulatoryPackResult.NotArmable
 import com.dynokore.gst.rules.application.ArmRegulatoryPackResult.NotFound
 import com.dynokore.gst.rules.application.ArmRegulatoryPackResult.WindowOpen
@@ -48,6 +49,8 @@ class ArmRegulatoryPackTest {
         var effectiveFrom: LocalDate = today
         var registeredAt: Instant = Instant.parse("2026-11-01T00:00:00Z")
         var allowed = true
+        var refuseFirstVersion = false
+        var storeThrows: RuntimeException? = null
         var row: Boolean = true
         var participants = setOf("rules-svc", "payload-svc")
         val tenants = mutableListOf<TenantDelta>()
@@ -92,6 +95,11 @@ class ArmRegulatoryPackTest {
                             version: String,
                         ): List<TenantDelta> = tenants.also { reads += "deltas" }
 
+                        override fun firstVersionArmRefused(
+                            packType: String,
+                            version: String,
+                        ): Boolean = refuseFirstVersion.also { reads += "firstVersion" }
+
                         override fun completedAt(
                             tenantId: String,
                             packType: String,
@@ -104,6 +112,7 @@ class ArmRegulatoryPackTest {
                 armer = "rules-svc",
                 store =
                     ArmingStore {
+                        storeThrows?.let { t -> throw t }
                         armWrites += it
                         status = PackStatus.ARMED
                     },
@@ -308,6 +317,11 @@ class ArmRegulatoryPackTest {
                         version: String,
                     ) = emptyList<TenantDelta>()
 
+                    override fun firstVersionArmRefused(
+                        packType: String,
+                        version: String,
+                    ) = false
+
                     override fun completedAt(
                         tenantId: String,
                         packType: String,
@@ -324,5 +338,49 @@ class ArmRegulatoryPackTest {
             )
         failing.execute("PINT-SG", "1.1", e.today, "u-op") shouldBe
             Aborted("PINT-SG", "1.1", emptySet(), emptySet(), true)
+    }
+
+    @Test
+    fun `INV-AC-31384 a refusing reader gives NoBaselineReview, reads no policy or readiness and writes nothing`() {
+        val e = Env().apply { threeTenants() }
+        e.refuseFirstVersion = true
+        e.arm() shouldBe NoBaselineReview
+        e.reads shouldBe listOf("permission", "registry", "firstVersion")
+        e.armWrites shouldBe emptyList()
+        e.status shouldBe PackStatus.APPROVED
+    }
+
+    @Test
+    fun `INV-AC-31384 a store that throws FirstVersionArmRefused gives NoBaselineReview, not Aborted`() {
+        val e = Env().apply { threeTenants() }
+        e.storeThrows = FirstVersionArmRefused()
+        e.arm() shouldBe NoBaselineReview
+        e.armWrites shouldBe emptyList()
+        e.status shouldBe PackStatus.APPROVED
+    }
+
+    @Test
+    fun `INV-AC-31384 any other failure of the write stays Aborted with armingFailed`() {
+        val e = Env().apply { threeTenants() }
+        e.storeThrows = IllegalStateException("db down")
+        e.arm() shouldBe Aborted("PINT-SG", "1.1", emptySet(), emptySet(), true)
+    }
+
+    @Test
+    fun `INV-AC-31384 a reader that answers false leaves every earlier result unchanged`() {
+        val e = Env().apply { threeTenants() }
+        e.allowed = false
+        e.arm() shouldBe Denied
+        e.allowed = true
+        e.row = false
+        e.arm() shouldBe NotFound
+        e.row = true
+        e.status = PackStatus.STAGED
+        e.refuseFirstVersion = true
+        e.arm() shouldBe NotArmable(PackStatus.STAGED)
+        e.status = PackStatus.APPROVED
+        e.arm(e.today.plusDays(1)) shouldBe EffectiveDateMismatch(e.today.plusDays(1), e.today)
+        e.refuseFirstVersion = false
+        e.arm() shouldBe Armed
     }
 }

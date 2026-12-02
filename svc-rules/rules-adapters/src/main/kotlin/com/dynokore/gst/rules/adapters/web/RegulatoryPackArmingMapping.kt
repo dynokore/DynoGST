@@ -48,6 +48,13 @@ object RegulatoryPackArmingMapping {
                 closed(ClosedErrorCode.NOT_FOUND, null)
             }
 
+            ArmRegulatoryPackResult.NoBaselineReview -> {
+                closed(
+                    ClosedErrorCode.STALE_AGGREGATE,
+                    "the first-version pack is not armed while another version is in force",
+                )
+            }
+
             is ArmRegulatoryPackResult.NotArmable -> {
                 closed(ClosedErrorCode.STALE_AGGREGATE, "the pack is not APPROVED")
             }

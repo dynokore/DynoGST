@@ -10,6 +10,7 @@ import com.dynokore.gst.rules.application.ArmingWrite
 import com.dynokore.gst.rules.application.CompleteDeltaReader
 import com.dynokore.gst.rules.application.DeltaAcknowledgement
 import com.dynokore.gst.rules.application.DeltaAcknowledgementStore
+import com.dynokore.gst.rules.application.FirstVersionArmRefused
 import com.dynokore.gst.rules.application.PackEvent
 import com.dynokore.gst.rules.application.PackEventEmitter
 import com.dynokore.gst.rules.application.RegistryPackRow
@@ -31,6 +32,7 @@ import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.jooq.impl.SQLDataType
+import java.sql.SQLException
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -100,6 +102,27 @@ class JooqPackArmingStore(
             }
         }
 
+    /** Platform-bound: the guard `rules.first_version_arm_refused` is the one copy of the rule. */
+    override fun firstVersionArmRefused(
+        packType: String,
+        version: String,
+    ): Boolean =
+        platform.bindPlatform(READER) {
+            transactions.inTransaction {
+                checkNotNull(
+                    dsl
+                        .select(
+                            DSL.function(
+                                DSL.name("rules", "first_version_arm_refused"),
+                                SQLDataType.BOOLEAN,
+                                DSL.`val`(packType, SQLDataType.CLOB),
+                                DSL.`val`(version, SQLDataType.CLOB),
+                            ),
+                        ).fetchOne(0, Boolean::class.javaObjectType),
+                ) { "rules.first_version_arm_refused returned no value" }
+            }
+        }
+
     /** Tenant-bound: the row-level policy of `rules.dry_run_delta` admits the calling tenant's own rows only. */
     override fun completedAt(
         tenantId: String,
@@ -138,7 +161,24 @@ class JooqPackArmingStore(
      * One transaction: the review rows and the status ARMED through the definer function, then the `RulePackActivated`
      * outbox row. Any failure rolls the three back together.
      */
+    @Suppress("TooGenericExceptionCaught") // every other error is rethrown unchanged
     override fun arm(write: ArmingWrite) {
+        try {
+            armInTransaction(write)
+        } catch (e: RuntimeException) {
+            throw if (sqlStateOf(e) == FIRST_VERSION_REFUSED) FirstVersionArmRefused(e) else e
+        }
+    }
+
+    /** The SQLSTATE of the first [SQLException] in the cause chain, or null. */
+    private fun sqlStateOf(error: Throwable): String? =
+        generateSequence(error) { it.cause?.takeIf { c -> c !== it } }
+            .take(CAUSE_DEPTH)
+            .filterIsInstance<SQLException>()
+            .firstOrNull()
+            ?.sqlState
+
+    private fun armInTransaction(write: ArmingWrite) {
         val call = PackCallBinding.current()
         platform.bindPlatform(ARMER) {
             transactions.inTransaction {
@@ -298,5 +338,9 @@ class JooqPackArmingStore(
         const val ARMER = READER
         const val REGULATORY = "REGULATORY"
         const val COMPLETE = "COMPLETE"
+
+        /** The SQLSTATE `rules.arm_platform_pack` raises for a refused first-version reviewed pack. */
+        const val FIRST_VERSION_REFUSED = "RB001"
+        const val CAUSE_DEPTH = 16
     }
 }

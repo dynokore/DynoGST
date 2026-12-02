@@ -38,6 +38,11 @@ class AcknowledgePackDeltaTest {
                         version: String,
                     ) = emptyList<TenantDelta>()
 
+                    override fun firstVersionArmRefused(
+                        packType: String,
+                        version: String,
+                    ) = false
+
                     override fun completedAt(
                         tenantId: String,
                         packType: String,

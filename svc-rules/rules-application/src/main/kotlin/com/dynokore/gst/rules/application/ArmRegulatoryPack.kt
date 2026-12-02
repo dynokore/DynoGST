@@ -25,6 +25,9 @@ sealed interface ArmRegulatoryPackResult {
 
     data object NotFound : ArmRegulatoryPackResult
 
+    /** Arming a first-version reviewed pack is refused: another version of the type is already in force. */
+    data object NoBaselineReview : ArmRegulatoryPackResult
+
     /** Neither APPROVED nor ACKNOWLEDGED. */
     data class NotArmable(
         val status: PackStatus,
@@ -81,9 +84,18 @@ class ArmRegulatoryPack(
         val allowed = permission.mayArm(actor)
         val row = if (allowed) registry.find(packType, version) else null
         return when {
-            !allowed -> ArmRegulatoryPackResult.Denied
-            row == null -> ArmRegulatoryPackResult.NotFound
-            else -> precondition(row, effectiveFrom) ?: decide(packType, version, row)
+            !allowed -> {
+                ArmRegulatoryPackResult.Denied
+            }
+
+            row == null -> {
+                ArmRegulatoryPackResult.NotFound
+            }
+
+            else -> {
+                precondition(row, effectiveFrom) ?: firstVersionRefusal(packType, version)
+                    ?: decide(packType, version, row)
+            }
         }
     }
 
@@ -104,6 +116,12 @@ class ArmRegulatoryPack(
                 null
             }
         }
+
+    private fun firstVersionRefusal(
+        packType: String,
+        version: String,
+    ): ArmRegulatoryPackResult? =
+        if (deltas.firstVersionArmRefused(packType, version)) ArmRegulatoryPackResult.NoBaselineReview else null
 
     private fun decide(
         packType: String,
@@ -147,6 +165,7 @@ class ArmRegulatoryPack(
         write: ArmingWrite,
         row: RegistryPackRow,
     ): ArmRegulatoryPackResult {
+        val refused = AtomicBoolean(false)
         val id = PackId(packType)
         val label = PackVersionLabel(version)
         val fence =
@@ -157,14 +176,32 @@ class ArmRegulatoryPack(
                 window,
                 StagedStartClock(row.registeredAt, clock),
             ) { _, _ ->
-                store.arm(write)
+                try {
+                    store.arm(write)
+                } catch (e: FirstVersionArmRefused) {
+                    // The fence turns every write failure into Aborted; this one is recorded and answered apart.
+                    refused.set(true)
+                    throw e
+                }
             }
         readiness.answers(packType, version).forEach {
             fence.record(PackReadinessAcknowledgement(id, label, it.instance, it.outcome))
         }
         // The coordinator counts its own prepared state (INV-AC-30746): recorded last, so it is the armer's answer.
         fence.record(PackReadinessAcknowledgement(id, label, armer, ReadinessOutcome.Loaded))
-        return when (val outcome = fence.evaluate()) {
+        val outcome = fence.evaluate()
+        return when {
+            refused.get() -> ArmRegulatoryPackResult.NoBaselineReview
+            else -> answer(outcome, packType, version)
+        }
+    }
+
+    private fun answer(
+        outcome: FenceOutcome,
+        packType: String,
+        version: String,
+    ): ArmRegulatoryPackResult =
+        when (outcome) {
             FenceOutcome.Armed -> {
                 ArmRegulatoryPackResult.Armed
             }
@@ -183,7 +220,6 @@ class ArmRegulatoryPack(
                 )
             }
         }
-    }
 
     /** The first reading is the staging instant, every later reading is the real clock. */
     private class StagedStartClock(
