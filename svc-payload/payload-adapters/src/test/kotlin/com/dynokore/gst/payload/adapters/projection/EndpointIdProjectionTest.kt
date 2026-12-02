@@ -53,6 +53,7 @@ class EndpointIdProjectionTest {
             type,
             EndpointInputs(onNetwork, MdePackOffNetworkPrefix(resource(pack))),
             emptyList(),
+            null,
         )
 
     private fun texts(
@@ -115,6 +116,7 @@ class EndpointIdProjectionTest {
                 SubmissionType.TYPE_2,
                 inputs(fixturePack),
                 emptyList(),
+                null,
             )
         val b =
             one.build(
@@ -125,6 +127,7 @@ class EndpointIdProjectionTest {
                 SubmissionType.TYPE_2,
                 inputs(changedPack),
                 emptyList(),
+                null,
             )
         (a as BuildResult.Built).xml shouldBe first
         (b as BuildResult.Built).xml shouldBe second
@@ -159,6 +162,7 @@ class EndpointIdProjectionTest {
                 SubmissionType.TYPE_2,
                 pack,
                 emptyList(),
+                null,
             ).shouldBe(BuildResult.Refused(com.dynokore.gst.payload.domain.party.RefusalReason.IDENTITY_TRIPLE_ABSENT))
         // an unpublished Customization ID pair is refused before the endpoint (which would be ReachabilityUnknown)
         val result =
@@ -170,6 +174,7 @@ class EndpointIdProjectionTest {
                 SubmissionType.TYPE_1B,
                 pack,
                 emptyList(),
+                null,
             )
         (result is BuildResult.CustomizationIdUnpublished) shouldBe true
     }

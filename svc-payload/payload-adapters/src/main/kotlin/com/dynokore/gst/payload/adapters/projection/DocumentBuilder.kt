@@ -65,6 +65,7 @@ interface DocumentBuilder {
         submissionType: SubmissionType,
         endpoint: EndpointInputs,
         lines: List<LineInput>,
+        tax: TaxBreakdown?,
     ): BuildResult
 }
 

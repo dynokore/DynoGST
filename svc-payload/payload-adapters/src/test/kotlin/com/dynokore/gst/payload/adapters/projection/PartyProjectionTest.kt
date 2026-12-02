@@ -35,6 +35,7 @@ class PartyProjectionTest {
             SubmissionType.TYPE_2,
             EndpointInputs(true, MdePackOffNetworkPrefix("{}")),
             emptyList(),
+            null,
         )
     }
 

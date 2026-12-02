@@ -62,6 +62,7 @@ class LineBuildersTest {
                 SubmissionType.TYPE_2,
                 EndpointInputs(true, MdePackOffNetworkPrefix("{}")),
                 given,
+                null,
             ) as BuildResult.Built
         ).xml
 

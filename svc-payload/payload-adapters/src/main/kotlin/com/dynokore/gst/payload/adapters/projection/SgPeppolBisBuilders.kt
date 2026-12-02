@@ -24,9 +24,10 @@ class SgPeppolBisInvoiceBuilder : DocumentBuilder {
         submissionType: SubmissionType,
         endpoint: EndpointInputs,
         lines: List<LineInput>,
+        tax: TaxBreakdown?,
     ): BuildResult {
         require(family == SpecificationFamily.SG_PEPPOL_BIS) { "the builder $key refuses the family $family" }
-        return delegate.build(input, header, direction, family, submissionType, endpoint, lines)
+        return delegate.build(input, header, direction, family, submissionType, endpoint, lines, tax)
     }
 }
 
@@ -45,8 +46,9 @@ class SgPeppolBisCreditNoteBuilder : DocumentBuilder {
         submissionType: SubmissionType,
         endpoint: EndpointInputs,
         lines: List<LineInput>,
+        tax: TaxBreakdown?,
     ): BuildResult {
         require(family == SpecificationFamily.SG_PEPPOL_BIS) { "the builder $key refuses the family $family" }
-        return delegate.build(input, header, direction, family, submissionType, endpoint, lines)
+        return delegate.build(input, header, direction, family, submissionType, endpoint, lines, tax)
     }
 }

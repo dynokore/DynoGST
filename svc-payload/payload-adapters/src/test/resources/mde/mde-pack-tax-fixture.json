@@ -1,0 +1,957 @@
+{
+  "rows": [
+    {
+      "businessTermId": "IBT-001",
+      "canonicalSource": "canonicalDocument.documentNumber.value",
+      "dataType": "IDENTIFIER",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): contract canonical/schemas/canonical-version-created-payload.schema.json (platform-contracts e92e0736)",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:ID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:ID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-002",
+      "canonicalSource": "canonicalDocument.documentDate.value",
+      "dataType": "DATE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): contract canonical/schemas/canonical-version-created-payload.schema.json (platform-contracts e92e0736)",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:IssueDate"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:IssueDate"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-047",
+      "canonicalSource": "canonicalDocument.parties.value.buyer.identifierValue",
+      "dataType": "IDENTIFIER",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "MANDATORY",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): INV-REQ-485 and INV-REQ-463",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-030",
+      "canonicalSource": "canonicalDocument.identityTriple.value.supplierId",
+      "dataType": "IDENTIFIER",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "MANDATORY",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): INV-REQ-485 and INV-REQ-463",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity/cbc:CompanyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-031",
+      "canonicalSource": "canonicalDocument.identityTriple.value.supplierGstn",
+      "dataType": "IDENTIFIER",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "MANDATORY",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): INV-REQ-485 and INV-REQ-463",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme/cbc:CompanyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme/cbc:CompanyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-023",
+      "canonicalSource": "directionFamilySubmissionType.profileId",
+      "dataType": "IDENTIFIER",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "MANDATORY",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): INV-REQ-508 and INV-Q-7180 A; the paths are the EN 16931 UBL syntax bindings",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:ProfileID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:ProfileID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-024",
+      "canonicalSource": "directionFamilySubmissionType.customizationId",
+      "dataType": "IDENTIFIER",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "MANDATORY",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): INV-REQ-508 and INV-Q-7180 A; the paths are the EN 16931 UBL syntax bindings",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:CustomizationID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:CustomizationID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-049",
+      "canonicalSource": "endpointId.built",
+      "dataType": "IDENTIFIER",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "MANDATORY",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): INV-REQ-321 and INV-Q-7189 A (added by INV-T-7193); the path is the EN 16931 UBL syntax binding",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cac:AccountingCustomerParty/cac:Party/cbc:EndpointID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cac:AccountingCustomerParty/cac:Party/cbc:EndpointID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-901",
+      "canonicalSource": "canonicalDocument.lineNumber",
+      "dataType": "INTEGER",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:ID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:ID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:ID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:ID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-902",
+      "canonicalSource": "canonicalDocument.lines.value[].quantity",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:InvoicedQuantity",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:CreditedQuantity"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:InvoicedQuantity",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:CreditedQuantity"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-903",
+      "canonicalSource": "canonicalDocument.lines.value[].unitCode",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:InvoicedQuantity/@unitCode",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:CreditedQuantity/@unitCode"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:InvoicedQuantity/@unitCode",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:CreditedQuantity/@unitCode"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-904",
+      "canonicalSource": "canonicalDocument.lines.value[].lineAmount",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:LineExtensionAmount",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:LineExtensionAmount",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-905",
+      "canonicalSource": "canonicalDocument.currency.value",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:LineExtensionAmount/@currencyID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount/@currencyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cbc:LineExtensionAmount/@currencyID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cbc:LineExtensionAmount/@currencyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-906",
+      "canonicalSource": "canonicalDocument.lines.value[].unitPrice",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Price/cbc:PriceAmount",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Price/cbc:PriceAmount"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Price/cbc:PriceAmount",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Price/cbc:PriceAmount"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-907",
+      "canonicalSource": "canonicalDocument.currency.value",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Price/cbc:PriceAmount/@currencyID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Price/cbc:PriceAmount/@currencyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Price/cbc:PriceAmount/@currencyID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Price/cbc:PriceAmount/@currencyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-908",
+      "canonicalSource": "canonicalDocument.lines.value[].description",
+      "dataType": "STRING",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Item/cbc:Description",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Item/cbc:Description"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Item/cbc:Description",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Item/cbc:Description"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-909",
+      "canonicalSource": "canonicalDocument.lines.value[].taxCode",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-910",
+      "canonicalSource": "literal.GST",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): line leaf of INV-T-30230",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cac:TaxScheme/cbc:ID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Item/cac:ClassifiedTaxCategory/cac:TaxScheme/cbc:ID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cac:TaxScheme/cbc:ID",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Item/cac:ClassifiedTaxCategory/cac:TaxScheme/cbc:ID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-911",
+      "canonicalSource": "canonicalDocument.currency.value",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:DocumentCurrencyCode"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cbc:DocumentCurrencyCode"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-912",
+      "canonicalSource": "literal.SGD",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cbc:TaxCurrencyCode"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cbc:TaxCurrencyCode"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-913",
+      "canonicalSource": "canonicalDocument.totals.value.totalTax",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cbc:TaxAmount"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cbc:TaxAmount"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-914",
+      "canonicalSource": "canonicalDocument.currency.value",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cbc:TaxAmount/@currencyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "EXACTLY_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cbc:TaxAmount/@currencyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-915",
+      "canonicalSource": "canonicalDocument.totals.value.sgdTotalTax",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[not(cac:TaxSubtotal)]/cbc:TaxAmount"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[not(cac:TaxSubtotal)]/cbc:TaxAmount"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-916",
+      "canonicalSource": "literal.SGD",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[not(cac:TaxSubtotal)]/cbc:TaxAmount/@currencyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[not(cac:TaxSubtotal)]/cbc:TaxAmount/@currencyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-917",
+      "canonicalSource": "canonicalDocument.taxSubtotals.value[].taxableAmount",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cbc:TaxableAmount"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cbc:TaxableAmount"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-918",
+      "canonicalSource": "canonicalDocument.currency.value",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cbc:TaxableAmount/@currencyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cbc:TaxableAmount/@currencyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-919",
+      "canonicalSource": "canonicalDocument.taxSubtotals.value[].taxAmount",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cbc:TaxAmount"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cbc:TaxAmount"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-920",
+      "canonicalSource": "canonicalDocument.currency.value",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cbc:TaxAmount/@currencyID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cbc:TaxAmount/@currencyID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-921",
+      "canonicalSource": "canonicalDocument.taxSubtotals.value[].taxCode",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cac:TaxCategory/cbc:ID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cac:TaxCategory/cbc:ID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-922",
+      "canonicalSource": "canonicalDocument.taxSubtotals.value[].taxRate",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cac:TaxCategory/cbc:Percent"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cac:TaxCategory/cbc:Percent"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-923",
+      "canonicalSource": "literal.GST",
+      "dataType": "CODE",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cac:TaxCategory/cac:TaxScheme/cbc:ID"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ONE_OR_MORE",
+          "syntaxPath": "/Invoice/cac:TaxTotal[cac:TaxSubtotal]/cac:TaxSubtotal/cac:TaxCategory/cac:TaxScheme/cbc:ID"
+        }
+      ]
+    },
+    {
+      "businessTermId": "IBT-924",
+      "canonicalSource": "canonicalDocument.lines.value[].taxRate",
+      "dataType": "DECIMAL",
+      "documentTypeCodes": [
+        "380",
+        "381"
+      ],
+      "submissionTypes": [
+        "TYPE_1A",
+        "TYPE_1B",
+        "TYPE_2",
+        "TYPE_3"
+      ],
+      "irasStatus": "NOT_MDE",
+      "sourceReference": "FIXTURE-ONLY (INV-T-7178; not product reference data): tax leaf of INV-T-30281",
+      "specifications": [
+        {
+          "specificationVersion": "PINT-SG-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:Percent",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Item/cac:ClassifiedTaxCategory/cbc:Percent"
+        },
+        {
+          "specificationVersion": "SG-PEPPOL-BIS-1.0",
+          "pintCardinality": "ZERO_OR_ONE",
+          "syntaxPath": "/Invoice/cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:Percent",
+          "creditNoteSyntaxPath": "/CreditNote/cac:CreditNoteLine/cac:Item/cac:ClassifiedTaxCategory/cbc:Percent"
+        }
+      ]
+    }
+  ],
+  "offNetworkEndpoint": {
+    "prefix": "C5UID"
+  }
+}

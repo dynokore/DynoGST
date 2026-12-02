@@ -7,6 +7,8 @@ import com.dynokore.gst.payload.adapters.projection.DocumentBuilder
 import com.dynokore.gst.payload.adapters.projection.DocumentBuilderRegistry
 import com.dynokore.gst.payload.adapters.projection.EndpointInputs
 import com.dynokore.gst.payload.adapters.projection.LineInput
+import com.dynokore.gst.payload.adapters.projection.TaxBreakdown
+import com.dynokore.gst.payload.adapters.projection.TaxSubtotalInput
 import com.dynokore.gst.payload.application.build.BuildInput
 import com.dynokore.gst.payload.application.build.BuildNotReady
 import com.dynokore.gst.payload.application.build.PayloadProjector
@@ -75,6 +77,7 @@ class PintSgPayloadProjector(
                         literal?.takeIf { it == "POS" || it == "STI" },
                     ),
                     LineReader { detail -> blockingOf(LINE_INCOMPLETE, detail) }.read(document),
+                    TaxReader { detail -> blockingOf(TAX_BREAKDOWN_INCOMPLETE, detail) }.read(document),
                 )
             projection(result, pack)
         }
@@ -189,6 +192,7 @@ class PintSgPayloadProjector(
         const val AGGREGATE_LITERAL_INVALID = "AGGREGATE_LITERAL_INVALID"
         const val AGGREGATE_LITERAL_TERM_UNSUPPORTED = "AGGREGATE_LITERAL_TERM_UNSUPPORTED"
         const val LINE_INCOMPLETE = "LINE_INCOMPLETE"
+        const val TAX_BREAKDOWN_INCOMPLETE = "TAX_BREAKDOWN_INCOMPLETE"
         const val PARTY_ABSENT = "PARTY_IDENTIFIER_ABSENT"
     }
 }
@@ -272,6 +276,16 @@ private class LineReader(
         return node.mapIndexed { index, item -> line(index, item, currency) }
     }
 
+    /** The stored percentage text of a line; an absent member is null, another JSON type is a failure. */
+    private fun optionalRate(
+        index: Int,
+        item: JsonNode,
+    ): String? {
+        val rate = item.path("taxRate")
+        if (rate.isMissingNode) return null
+        return DocumentFields.text(rate) ?: throw fail(listOf("index" to index.toString(), "member" to "taxRate"))
+    }
+
     private fun line(
         index: Int,
         item: JsonNode,
@@ -286,6 +300,7 @@ private class LineReader(
 
         val number = item.path("lineNumber")
         val quantity = item.path("quantity")
+
         if (!number.isIntegralNumber || !number.canConvertToInt()) throw incomplete("lineNumber")
         if (!quantity.isNumber) throw incomplete("quantity")
         return LineInput(
@@ -297,6 +312,63 @@ private class LineReader(
             lineAmount = decimal("lineAmount"),
             taxCode = text("taxCode"),
             currency = currency,
+            taxRate = optionalRate(index, item),
         )
+    }
+}
+
+/**
+ * Reads the stored tax breakdown. No `taxSubtotals.value` member: none (null). With it, anything but a non-empty array
+ * of items with text `taxCode`, `taxableAmount` and `taxAmount` (and a text `taxRate` when present), a text
+ * `totals.value.totalTax` and `currency.value`, a text `totals.value.sgdTotalTax` for a currency other than `SGD`, and
+ * a stored `taxCurrencyCode.value` that, when the member is present, is the text `SGD`, is reported through [fail]:
+ * no default and no skipped item. The SGD figure is the stored one, never computed.
+ */
+private class TaxReader(
+    private val fail: (List<Pair<String, String>>) -> Throwable,
+) {
+    fun read(document: JsonNode): TaxBreakdown? {
+        val node = document.path("taxSubtotals").path("value")
+        if (node.isMissingNode) return null
+        if (!node.isArray || node.isEmpty) throw fail(listOf("member" to "taxSubtotals.value"))
+        val totals = document.path("totals").path("value")
+        val currency = required(document.path("currency").path("value"), "currency.value")
+        checkStoredTaxCurrency(document.path("taxCurrencyCode"))
+        val totalTax = required(totals.path("totalTax"), "totals.value.totalTax")
+        val sgd =
+            if (currency == TAX_CURRENCY) null else required(totals.path("sgdTotalTax"), "totals.value.sgdTotalTax")
+        return TaxBreakdown(currency, totalTax, node.mapIndexed(::item), sgd)
+    }
+
+    private fun required(
+        node: JsonNode,
+        member: String,
+    ): String = DocumentFields.text(node) ?: throw fail(listOf("member" to member))
+
+    /** An absent member blocks nothing; a present one must hold the text `SGD`. */
+    private fun checkStoredTaxCurrency(member: JsonNode) {
+        if (member.isMissingNode) return
+        if (DocumentFields.text(member.path("value")) != TAX_CURRENCY) {
+            throw fail(listOf("member" to "taxCurrencyCode.value"))
+        }
+    }
+
+    private fun item(
+        index: Int,
+        item: JsonNode,
+    ): TaxSubtotalInput {
+        fun text(member: String) =
+            DocumentFields.text(item.path(member))
+                ?: throw fail(listOf("index" to index.toString(), "member" to member))
+
+        val rate = item.path("taxRate")
+        if (!rate.isMissingNode && !rate.isString) {
+            throw fail(listOf("index" to index.toString(), "member" to "taxRate"))
+        }
+        return TaxSubtotalInput(text("taxCode"), text("taxableAmount"), text("taxAmount"), DocumentFields.text(rate))
+    }
+
+    private companion object {
+        const val TAX_CURRENCY = "SGD"
     }
 }

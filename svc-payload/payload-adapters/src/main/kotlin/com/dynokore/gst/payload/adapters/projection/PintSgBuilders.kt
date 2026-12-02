@@ -54,6 +54,7 @@ class PintSgInvoiceBuilder : DocumentBuilder {
         submissionType: SubmissionType,
         endpoint: EndpointInputs,
         lines: List<LineInput>,
+        tax: TaxBreakdown?,
     ): BuildResult {
         val (parties, resolved) = PartyXml.parties(input)
         val customization = CustomizationId.expected(family, submissionType)
@@ -86,6 +87,7 @@ class PintSgInvoiceBuilder : DocumentBuilder {
                         accountingCustomerParty = PartyXml.withEndpoint(parties.buyer, endpointId.value)
                         accountingSupplierParty = parties.supplier
                         invoiceLine.addAll(LineXml.invoiceLines(lines))
+                        TaxXml.writeTo(this, tax)
                     }
                 val xml = PartyXml.marshal(InvoiceFactory().createInvoice(invoice), InvoiceFactory::class.java)
                 BuildResult.Built(xml, parties.senderId)
@@ -107,6 +109,7 @@ class PintSgCreditNoteBuilder : DocumentBuilder {
         submissionType: SubmissionType,
         endpoint: EndpointInputs,
         lines: List<LineInput>,
+        tax: TaxBreakdown?,
     ): BuildResult {
         val (parties, resolved) = PartyXml.parties(input)
         val customization = CustomizationId.expected(family, submissionType)
@@ -139,6 +142,7 @@ class PintSgCreditNoteBuilder : DocumentBuilder {
                         accountingCustomerParty = PartyXml.withEndpoint(parties.buyer, endpointId.value)
                         accountingSupplierParty = parties.supplier
                         creditNoteLine.addAll(LineXml.creditNoteLines(lines))
+                        TaxXml.writeTo(this, tax)
                     }
                 val xml = PartyXml.marshal(CreditNoteFactory().createCreditNote(note), CreditNoteFactory::class.java)
                 BuildResult.Built(xml, parties.senderId)

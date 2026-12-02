@@ -38,6 +38,7 @@ class DocumentHeaderProjectionTest {
                 SubmissionType.TYPE_2,
                 EndpointInputs(true, MdePackOffNetworkPrefix("{}")),
                 emptyList(),
+                null,
             )
 
     private fun texts(

@@ -44,6 +44,7 @@ class TableConformanceGateTest {
                 SubmissionType.TYPE_2,
                 EndpointInputs(true, MdePackOffNetworkPrefix("{}")),
                 emptyList(),
+                null,
             ) as BuildResult.Built
         ).xml
 

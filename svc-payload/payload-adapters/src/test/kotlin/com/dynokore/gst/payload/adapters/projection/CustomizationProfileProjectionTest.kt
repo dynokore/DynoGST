@@ -44,6 +44,7 @@ class CustomizationProfileProjectionTest {
                 type,
                 EndpointInputs(true, MdePackOffNetworkPrefix("{}")),
                 emptyList(),
+                null,
             )
 
     private fun texts(

@@ -37,6 +37,7 @@ class CreditNoteMdeTest {
                 SubmissionType.TYPE_2,
                 EndpointInputs(true, MdePackOffNetworkPrefix("{}")),
                 emptyList(),
+                null,
             )
         return (result as BuildResult.Built).xml
     }
