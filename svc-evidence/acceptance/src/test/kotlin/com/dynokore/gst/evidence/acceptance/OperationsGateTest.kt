@@ -44,7 +44,7 @@ class OperationsGateTest {
 
     @Test
     fun `the real table covers the real contract`() {
-        OperationsGate.contractOperations(openapi).size shouldBe 25
+        OperationsGate.contractOperations(openapi).size shouldBe 26
         OperationsGate.contractChannels(asyncapi).size shouldBe 5
         run(done = doneText).shouldBeEmpty()
         val assignedAndLive =
@@ -68,7 +68,7 @@ class OperationsGateTest {
         row.size shouldBe 1
         row.single().kind shouldBe "channel"
         row.single().task shouldBe "INV-T-22956" // assigned by INV-T-22956 (was UNASSIGNED at INV-T-22886)
-        OperationsGate.contractOperations(openapi).size shouldBe 25
+        OperationsGate.contractOperations(openapi).size shouldBe 26
         OperationsGate.contractChannels(asyncapi) shouldBe channelRows.map { it.id }.toSet()
         channelRows.size shouldBe 5
     }
@@ -88,6 +88,18 @@ class OperationsGateTest {
         run(table = tsv.replace("$op\tINV-T-27618", "$op\tunassigned")).shouldNotBeEmpty()
         run(table = tsv.trimEnd() + "\noperation\t$op\tINV-T-27618\n").shouldNotBeEmpty()
         run(table = tsv.lines().filterNot { it.contains("\t$op\t") }.joinToString("\n")).shouldNotBeEmpty()
+    }
+
+    @Test
+    fun `INV-AC-30945 the pinned contract holds getAmendmentClassification and the table lists it once`() {
+        val op = "getAmendmentClassification"
+        OperationsGate.contractOperations(openapi) shouldContain op
+        val rows = OperationsGate.parse(tsv).filter { it.id == op }
+        rows.size shouldBe 1
+        rows.single().kind shouldBe "operation"
+        // probes that must fail: the row left out, and a look-alike id
+        run(table = tsv.lines().filterNot { it.contains("\t$op\t") }.joinToString("\n")).shouldNotBeEmpty()
+        run(table = tsv.replace("\t$op\t", "\t${op}s\t")).shouldNotBeEmpty()
     }
 
     @Test
