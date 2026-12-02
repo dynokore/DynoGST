@@ -350,6 +350,34 @@ internal class ImportAuditEntryDbTest {
         }
 
     @Test
+    fun `INV-AC-30523 counterparties an apply that appends no version writes one entry keyed by the import id`() =
+        runAudit { env ->
+            val entity = env.entity()
+            val rows = listOf(cpRow("C-DUP-1", uen(21), "DUP ONE"), cpRow("C-DUP-2", uen(22), "DUP TWO"))
+            assertThat(env.applyCp(env.dryRunOf(entity, "dup1", rows)).status).isEqualTo(201)
+            val versionsBefore = env.versions()
+            // the UENs are held under other references: every row of this dry run is a duplicate, no version appended
+            val clash = listOf(cpRow("C-DUP-3", uen(21), "DUP ONE"), cpRow("C-DUP-4", uen(22), "DUP TWO"))
+            val key = UUID.randomUUID().toString()
+            val reply = env.applyCp(env.dryRunOf(entity, "dup2", clash), key)
+            assertThat(reply.status).describedAs(reply.body).isEqualTo(201)
+            assertThat(env.versions()).isEqualTo(versionsBefore)
+            assertThat(env.audits()).hasSize(2)
+            val row = env.audits().last()
+            val importId = json(reply.body).get("importId").asString()
+            assertEntry(row, IMPORT_COUNTERPARTIES, entity, key, importId)
+            assertThat(row.subject).isEqualTo(importId)
+            assertThat(row.data.has("priorState")).isFalse()
+            assertThat(env.cpImports("SUCCEEDED")).isEqualTo(2)
+            assertThat(
+                env.count(
+                    "select count(*) from masterdata.counterparty_import where tenant_id = '{tenant}'::uuid " +
+                        "and import_id = '$importId' and state = 'SUCCEEDED'",
+                ),
+            ).isEqualTo(1)
+        }
+
+    @Test
     fun `INV-AC-30523 importCounterparties of 5000 rows that each supersede adds one entry with 5000 prior items`() =
         runAudit { env ->
             val entity = env.entity()

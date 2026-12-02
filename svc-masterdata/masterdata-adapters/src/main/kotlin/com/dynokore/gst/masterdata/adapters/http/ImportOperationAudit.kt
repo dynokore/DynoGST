@@ -64,7 +64,7 @@ class ImportOperationAudit(
         stored: List<ExchangeRate>,
     ) = write(RATES, actor, entity, importId, idempotencyKey, trace, ratePriorState(stored))
 
-    /** The entry of a counterparty load; the aggregate key is the [importId] of the started record, never a version's. */
+    /** The entry of a counterparty load; the aggregate key is the [importId] of the started record. */
     @Suppress("LongParameterList") // the values of one entry
     fun counterpartiesImported(
         actor: String,
