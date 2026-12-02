@@ -7,8 +7,8 @@ import io.kotest.matchers.shouldNotBe
 import org.junit.jupiter.api.Test
 
 /**
- * INV-Q-7444 (A): the eleven pack types, upper snake case except `breach-terms` (INV-AC-29341); another spelling is
- * not a pack type.
+ * INV-Q-7444 (A): the twelve pack types, upper snake case except `breach-terms` (INV-AC-29341) and
+ * `acceptance-calendar`; another spelling is not a pack type.
  */
 class PackTypesTest {
     @Test
@@ -25,10 +25,11 @@ class PackTypesTest {
             PackTypes.RETURN_MAPPING,
             PackTypes.ENDPOINT_ACCEPTANCE,
             PackTypes.BREACH_TERMS,
+            PackTypes.ACCEPTANCE_CALENDAR,
         ) shouldBe
             listOf("SCOPE", "CODE_CATALOGUE", "MDE", "SCHEMATRON", "SEVERITY_OVERRIDE")
                 .plus(listOf("SCENARIO", "CALENDAR", "MAPPING", "RETURN_MAPPING"))
-                .plus(listOf("ENDPOINT_ACCEPTANCE", "breach-terms"))
+                .plus(listOf("ENDPOINT_ACCEPTANCE", "breach-terms", "acceptance-calendar"))
                 .map { PackType(it) }
                 .toSet()
     }
@@ -56,6 +57,7 @@ class PackTypesTest {
                 PackTypes.RETURN_MAPPING,
                 PackTypes.ENDPOINT_ACCEPTANCE,
                 PackTypes.BREACH_TERMS,
+                PackTypes.ACCEPTANCE_CALENDAR,
             )
         listOf(
             "Severity override",
@@ -64,6 +66,9 @@ class PackTypesTest {
             "endpoint_acceptance",
             "Return_Mapping",
             "ENDPOINT_ACCEPTANCE ",
+            "ACCEPTANCE_CALENDAR",
+            "acceptance_calendar",
+            "acceptance-calendar ",
         ).forEach { spelling -> members.forEach { it shouldNotBe PackType(spelling) } }
     }
 }

@@ -7,6 +7,7 @@ import com.dynokore.platform.rulepackkernel.PackType
  * contract examples). The kernel keeps [PackType] opaque (ARC-16); the product vocabulary lives here.
  * The one exception to the upper snake spelling is [BREACH_TERMS]: its wire value is `breach-terms`, as the published
  * breach terms contents schema spells it, and BREACH_TERMS is only the code name (INV-AC-29341).
+ * The second exception is [ACCEPTANCE_CALENDAR]: its wire value is `acceptance-calendar` (INV-AC-30706).
  */
 object PackTypes {
     val SCOPE = PackType("SCOPE")
@@ -20,6 +21,7 @@ object PackTypes {
     val RETURN_MAPPING = PackType("RETURN_MAPPING")
     val ENDPOINT_ACCEPTANCE = PackType("ENDPOINT_ACCEPTANCE")
     val BREACH_TERMS = PackType("breach-terms")
+    val ACCEPTANCE_CALENDAR = PackType("acceptance-calendar")
 
     /**
      * INV-REQ-770 behaviour 3 (INV-AC-1782): the rate and the code catalogue resolve at the preceding document's date

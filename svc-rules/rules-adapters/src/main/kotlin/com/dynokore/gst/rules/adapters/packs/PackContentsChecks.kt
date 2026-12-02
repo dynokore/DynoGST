@@ -33,6 +33,10 @@ class PackContentsChecks : PackContentsCheck {
                 guarded(packType, contents) { decodeRefusal { BreachTermsPackContents.decode(contents) } }
             }
 
+            PackTypes.ACCEPTANCE_CALENDAR.value -> {
+                decodeRefusal { AcceptanceCalendarPackContents.decode(contents) }
+            }
+
             else -> {
                 null
             }
