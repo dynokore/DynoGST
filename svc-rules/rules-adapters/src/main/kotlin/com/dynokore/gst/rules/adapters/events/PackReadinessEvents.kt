@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper
 object PackReadinessEvents {
     const val ACKNOWLEDGED = "com.dynokore.gst.platform.PackReadinessAcknowledged.v1"
     const val ACKNOWLEDGED_TOPIC = "gst.platform.pack-readiness-acknowledged.v1"
-    private val PRODUCERS = setOf("notification-svc", "payload-svc", "reconciliation-svc", "tenancy-svc")
+    internal val PRODUCERS = setOf("notification-svc", "payload-svc", "reconciliation-svc", "tenancy-svc")
 
     /** The answers rules-svc consumes (producers as the pinned contract's topics.yaml lists them). */
     fun acknowledgedEntry() =
@@ -29,7 +29,8 @@ object PackReadinessEvents {
 /**
  * The inbox handler of `PackReadinessAcknowledged`: stores the answer in the consumer's transaction, so the answer, the
  * inbox row and the offset commit together. The fields are those of the contract's payload schema: `packIdentifier`
- * (the pack type), `version`, `instance`, `outcome` (LOADED or FAILED) and, for FAILED, `failureReason`. A payload that
+ * (resolved with `version` to exactly one platform pack type), `version`, `instance` (required, never the fence
+ * participant: that is the service name of the envelope source, exactly `/gst/` and a producer), `outcome` (LOADED or FAILED) and, for FAILED, `failureReason`. A payload that
  * lacks a required field, or holds one of the wrong type or value, is a [ContractViolation]: nothing is stored. The
  * latest answer of an instance wins; the order is the envelope's `time`, and an answer older than the stored one
  * changes nothing ([HandleOutcome.IGNORED]); an answer of the same time keeps the stored row. The reason text is
@@ -41,15 +42,36 @@ class PackReadinessAcknowledgedHandler(
 ) : EventHandler {
     override fun handle(event: Envelope): HandleOutcome {
         val data = parse(event.dataJson)
-        val packType = text(data, "packIdentifier")
+        val packIdentifier = text(data, "packIdentifier")
         val version = text(data, "version")
-        val instance = text(data, "instance")
+        text(data, "instance") // required by the contract; the fence participant is the envelope source, never this
+        val participant = participant(event.source)
+        val packType = resolvePackType(packIdentifier, version)
         val outcome = text(data, "outcome")
         if (outcome != LOADED && outcome != FAILED) bad("outcome is neither LOADED nor FAILED")
         val reason = data.get("failureReason")?.takeUnless { it.isNull }?.let { optionalText(it) }
         val stored =
-            store.recordReadiness(packType, version, instance, outcome, reason.takeIf { outcome == FAILED }, event.time)
+            store.recordReadiness(packType, version, participant, outcome, reason.takeIf { outcome == FAILED }, event.time)
         return if (stored) HandleOutcome.APPLIED else HandleOutcome.IGNORED
+    }
+
+    /** The service name of the source, which must be exactly `/gst/` and one name of [PackReadinessEvents.PRODUCERS]. */
+    private fun participant(source: String): String {
+        val name = source.removePrefix(SOURCE_PREFIX)
+        if (!source.startsWith(SOURCE_PREFIX) || name !in PackReadinessEvents.PRODUCERS) {
+            bad("the source is not /gst/ followed by a pack-holding service")
+        }
+        return name
+    }
+
+    /** The one platform pack type that holds the identifier and version; none or several is a contract violation. */
+    private fun resolvePackType(
+        packIdentifier: String,
+        version: String,
+    ): String {
+        val types = store.platformPackTypes(packIdentifier, version)
+        if (types.size != 1) bad("the pack identifier and version name ${types.size} platform pack types, not one")
+        return types.single()
     }
 
     private fun text(
@@ -77,6 +99,7 @@ class PackReadinessAcknowledgedHandler(
     private fun bad(reason: String): Nothing = throw ContractViolation(reason)
 
     private companion object {
+        const val SOURCE_PREFIX = "/gst/"
         const val LOADED = "LOADED"
         const val FAILED = "FAILED"
         const val MAX_TEXT = 1000

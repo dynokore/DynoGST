@@ -161,6 +161,24 @@ class JooqPackArmingStore(
     }
 
     /**
+     * The distinct pack types of the platform registry rows (platform tenant, layer REGULATORY, as [find] selects)
+     * that hold [packIdentifier] and [version]; read in the caller's open transaction. A tenant row never counts.
+     */
+    fun platformPackTypes(
+        packIdentifier: String,
+        version: String,
+    ): List<String> =
+        dsl
+            .selectDistinct(PACK_REGISTRY.PACK_TYPE)
+            .from(PACK_REGISTRY)
+            .where(PACK_REGISTRY.PACK_ID.eq(packIdentifier))
+            .and(PACK_REGISTRY.PACK_VERSION.eq(version))
+            .and(PACK_REGISTRY.TENANT_ID.eq(TenantId.PLATFORM.value))
+            .and(PACK_REGISTRY.LAYER.eq(REGULATORY))
+            .fetch(PACK_REGISTRY.PACK_TYPE)
+            .map { checkNotNull(it) }
+
+    /**
      * Stores one readiness answer in the caller's open transaction (the inbox consumer's). The latest answer of an
      * instance wins: an answer with an older [receivedAt] than the stored one changes nothing. True when a row was
      * written, false when the stored answer is newer.

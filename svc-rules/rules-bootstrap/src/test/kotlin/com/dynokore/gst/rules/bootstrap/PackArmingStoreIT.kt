@@ -48,6 +48,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 private const val PACK_TYPE = "SCHEMATRON"
+private const val PACK_ID = "SCHEMATRON-pack"
 private const val PLATFORM_ACTOR = "svc:rules-svc/op:test"
 private val TICK_1 = Instant.parse("2026-11-10T01:00:00Z")
 private val TICK_2 = Instant.parse("2026-11-10T02:00:00Z")
@@ -436,24 +437,28 @@ class PackArmingStoreIT(
 
         fun answer(
             version: String,
-            instance: String?,
+            participant: String,
             outcome: String,
             at: Instant,
             reason: String? = null,
+            instance: String? = "pod-$participant-0",
+            source: String = "/gst/$participant",
+            packIdentifier: String = PACK_ID,
+            rawSource: String? = null,
         ) {
             val data =
                 buildString {
-                    append("{\"packIdentifier\":\"$PACK_TYPE\",\"version\":\"$version\",")
+                    append("{\"packIdentifier\":\"$packIdentifier\",\"version\":\"$version\",")
                     if (instance != null) append("\"instance\":\"$instance\",")
                     append("\"outcome\":\"$outcome\"")
                     if (reason != null) append(",\"failureReason\":\"$reason\"")
                     append("}")
                 }
-            log.add(
+            val written =
                 EnvelopeJson().write(
                     Envelope(
                         id = EventId(UUID.randomUUID().toString()),
-                        source = "/gst/notification-svc",
+                        source = source,
                         type = PackReadinessEvents.ACKNOWLEDGED,
                         subject = "$PACK_TYPE@$version",
                         time = at,
@@ -462,13 +467,13 @@ class PackArmingStoreIT(
                         docUuid = null,
                         transactionDate = null,
                         docSequence = null,
-                        instanceId = instance ?: "notification-svc-0",
+                        instanceId = "pod-0",
                         correlation = CorrelationId("corr-1"),
                         causation = CausationId("cause-1"),
                         dataJson = data,
                     ),
-                ),
-            )
+                )
+            log.add(if (rawSource == null) written else written.replace("\"$source\"", "\"$rawSource\""))
         }
     }
 
@@ -479,49 +484,51 @@ class PackArmingStoreIT(
     @Test
     fun `INV-AC-22940 the latest readiness answer of an instance wins and a second instance is separate`() {
         val v = version()
+        seedPack(v)
         val h = Harness()
-        h.answer(v, "i-1", "LOADED", TICK_1)
+        h.answer(v, "payload-svc", "LOADED", TICK_1)
         h.consumer.pollOnce().applied shouldBe 1
-        answers(v)["i-1"] shouldBe StoredReadiness("i-1", ReadinessOutcome.Loaded)
-        h.answer(v, "i-1", "FAILED", TICK_2, "COMPILE_FAILED")
+        answers(v)["payload-svc"] shouldBe StoredReadiness("payload-svc", ReadinessOutcome.Loaded)
+        h.answer(v, "payload-svc", "FAILED", TICK_2, "COMPILE_FAILED")
         h.consumer.pollOnce().applied shouldBe 1
-        answers(v)["i-1"] shouldBe StoredReadiness("i-1", failed)
+        answers(v)["payload-svc"] shouldBe StoredReadiness("payload-svc", failed)
         // an older Loaded changes nothing
         val before = scalar("select to_jsonb(t)::text from rules.pack_readiness_ack t where pack_version = ?", v)
-        h.answer(v, "i-1", "LOADED", TICK_1)
+        h.answer(v, "payload-svc", "LOADED", TICK_1)
         h.consumer.pollOnce().ignored shouldBe 1
-        answers(v)["i-1"] shouldBe StoredReadiness("i-1", failed)
+        answers(v)["payload-svc"] shouldBe StoredReadiness("payload-svc", failed)
         scalar("select to_jsonb(t)::text from rules.pack_readiness_ack t where pack_version = ?", v) shouldBe before
         // a second instance does not change the first
-        h.answer(v, "i-2", "LOADED", TICK_3)
+        h.answer(v, "tenancy-svc", "LOADED", TICK_3)
         h.consumer.pollOnce().applied shouldBe 1
-        answers(v)["i-1"] shouldBe StoredReadiness("i-1", failed)
-        answers(v)["i-2"] shouldBe StoredReadiness("i-2", ReadinessOutcome.Loaded)
+        answers(v)["payload-svc"] shouldBe StoredReadiness("payload-svc", failed)
+        answers(v)["tenancy-svc"] shouldBe StoredReadiness("tenancy-svc", ReadinessOutcome.Loaded)
         answers(v).size shouldBe 2
     }
 
     @Test
     fun `INV-AC-22940 an unknown failure reason reads as VERIFICATION_FAILED and the text is stored verbatim`() {
         val v = version()
+        seedPack(v)
         val h = Harness()
-        h.answer(v, "i-1", "FAILED", TICK_1, "unknown reason")
+        h.answer(v, "payload-svc", "FAILED", TICK_1, "unknown reason")
         h.consumer.pollOnce().applied shouldBe 1
-        answers(v)["i-1"] shouldBe
-            StoredReadiness("i-1", ReadinessOutcome.Failed(ReadinessFailure.VERIFICATION_FAILED, "unknown reason"))
+        answers(v)["payload-svc"] shouldBe
+            StoredReadiness("payload-svc", ReadinessOutcome.Failed(ReadinessFailure.VERIFICATION_FAILED, "unknown reason"))
         scalar("select failure_reason from rules.pack_readiness_ack where pack_version = ?", v) shouldBe
             "unknown reason"
         // a blank and a very long reason are stored as sent, never refused
-        h.answer(v, "i-2", "FAILED", TICK_1, "   ")
-        h.answer(v, "i-3", "FAILED", TICK_1, "x".repeat(5000))
+        h.answer(v, "tenancy-svc", "FAILED", TICK_1, "   ")
+        h.answer(v, "notification-svc", "FAILED", TICK_1, "x".repeat(5000))
         h.consumer.pollOnce().applied shouldBe 2
         scalar(
-            "select failure_reason from rules.pack_readiness_ack where pack_version = ? and instance = 'i-2'",
+            "select failure_reason from rules.pack_readiness_ack where pack_version = ? and instance = 'tenancy-svc'",
             v,
         ) shouldBe
             "   "
         scalar(
             "select length(failure_reason)::text from rules.pack_readiness_ack " +
-                "where pack_version = ? and instance = 'i-3'",
+                "where pack_version = ? and instance = 'notification-svc'",
             v,
         ) shouldBe "5000"
     }
@@ -529,26 +536,120 @@ class PackArmingStoreIT(
     @Test
     fun `INV-AC-22940 an answer of the same time as the stored one changes nothing and keeps the stored row`() {
         val v = version()
+        seedPack(v)
         val h = Harness()
-        h.answer(v, "i-1", "LOADED", TICK_1)
+        h.answer(v, "payload-svc", "LOADED", TICK_1)
         h.consumer.pollOnce().applied shouldBe 1
         val before = scalar("select to_jsonb(t)::text from rules.pack_readiness_ack t where pack_version = ?", v)
-        h.answer(v, "i-1", "FAILED", TICK_1, "COMPILE_FAILED")
+        h.answer(v, "payload-svc", "FAILED", TICK_1, "COMPILE_FAILED")
         h.consumer.pollOnce().ignored shouldBe 1
-        answers(v)["i-1"] shouldBe StoredReadiness("i-1", ReadinessOutcome.Loaded)
+        answers(v)["payload-svc"] shouldBe StoredReadiness("payload-svc", ReadinessOutcome.Loaded)
         scalar("select to_jsonb(t)::text from rules.pack_readiness_ack t where pack_version = ?", v) shouldBe before
     }
 
     @Test
     fun `INV-AC-22940 a readiness payload without the instance field stores nothing`() {
         val v = version()
+        seedPack(v)
         val h = Harness()
         val keep = setOf("inbox", "outbox", "dead_letter", "consumer_offset")
         val before = snapshot().filterKeys { name -> keep.none { name.contains(it) } }
-        h.answer(v, null, "LOADED", TICK_1)
+        h.answer(v, "payload-svc", "LOADED", TICK_1, instance = null)
         h.consumer.pollOnce().applied shouldBe 0
         answers(v) shouldBe emptyMap()
         snapshot().filterKeys { name -> keep.none { name.contains(it) } } shouldBe before
+    }
+
+    private fun storedRows(v: String) =
+        scalar("select count(*)::text from rules.pack_readiness_ack where pack_version = ?", v)
+
+    @Test
+    fun `INV-AC-30747 a answer is counted for the source service and the pack its identifier names`() {
+        val v = version()
+        seedPack(v)
+        val h = Harness()
+        h.answer(v, "payload-svc", "LOADED", TICK_1, instance = "payload-svc-7d9f-x2k")
+        h.consumer.pollOnce().applied shouldBe 1
+        answers(v) shouldBe mapOf("payload-svc" to StoredReadiness("payload-svc", ReadinessOutcome.Loaded))
+        scalar("select pack_type from rules.pack_readiness_ack where pack_version = ?", v) shouldBe PACK_TYPE
+    }
+
+    @Test
+    fun `INV-AC-30747 b a source that is not exactly a producer stores nothing`() {
+        val v = version()
+        seedPack(v)
+        val h = Harness()
+        for (source in listOf("/gst/rules-svc", "/gst/tenancy-svc-x")) {
+            h.answer(v, "payload-svc", "LOADED", TICK_1, source = source)
+        }
+        // the envelope type itself refuses a digit in the source, so this one is rewritten in the raw log record
+        h.answer(v, "payload-svc", "LOADED", TICK_1, rawSource = "/gst/payload-svc-2")
+        h.consumer.pollOnce().applied shouldBe 0
+        storedRows(v) shouldBe "0"
+    }
+
+    @Test
+    fun `INV-AC-30747 c the pack type in place of the identifier, an unknown identifier or version store nothing`() {
+        val v = version()
+        seedPack(v)
+        val h = Harness()
+        h.answer(v, "payload-svc", "LOADED", TICK_1, packIdentifier = PACK_TYPE)
+        h.answer(v, "payload-svc", "LOADED", TICK_1, packIdentifier = "no-such-pack")
+        h.answer(v + "x", "payload-svc", "LOADED", TICK_1)
+        h.consumer.pollOnce().applied shouldBe 0
+        storedRows(v) shouldBe "0"
+        storedRows(v + "x") shouldBe "0"
+    }
+
+    @Test
+    fun `INV-AC-30747 d an identifier and version held by two platform pack types is a contract violation`() {
+        val v = version()
+        seedPack(v)
+        runtime.inTenant(TenantId.PLATFORM) {
+            fetchValue(
+                "select rules.register_platform_pack(?::uuid, ?, 'SCOPE', ?, 'STAGED', '2027-01-01'::date, " +
+                    "null, '1.0.0', null)",
+                UUID.randomUUID().toString(),
+                PACK_ID,
+                v,
+            )
+        }
+        val h = Harness()
+        h.answer(v, "payload-svc", "LOADED", TICK_1)
+        h.consumer.pollOnce().applied shouldBe 0
+        storedRows(v) shouldBe "0"
+    }
+
+    @Test
+    fun `INV-AC-30747 e a tenant pack registry row of another type holding the identifier does not count`() {
+        val v = version()
+        seedPack(v)
+        superuser { c ->
+            // the registering-principal trigger is off for this seed row; the registry key and checks stay on
+            c.autoCommit = false
+            c.createStatement().use { it.execute("set local session_replication_role = replica") }
+            c
+                .prepareStatement(
+                    "insert into rules.pack_registry (id, tenant_id, pack_id, pack_type, pack_version, layer, " +
+                        "status, effective_from, min_engine_version, registered_by, entity_ref) select ?::uuid, ?::uuid, ?, " +
+                        "'MAPPING', ?, 'TENANT_MAPPING', status, effective_from, min_engine_version, " +
+                        "'u-seed', 'entity-1' from rules.pack_registry " +
+                        "where pack_type = ? and pack_version = ?",
+                ).use { ps ->
+                    ps.setString(1, UUID.randomUUID().toString())
+                    ps.setString(2, UUID.randomUUID().toString())
+                    ps.setString(3, PACK_ID)
+                    ps.setString(4, v)
+                    ps.setString(5, PACK_TYPE)
+                    ps.setString(6, v)
+                    ps.executeUpdate()
+                }
+            c.commit()
+        }
+        val h = Harness()
+        h.answer(v, "payload-svc", "LOADED", TICK_1)
+        h.consumer.pollOnce().applied shouldBe 1
+        scalar("select pack_type from rules.pack_readiness_ack where pack_version = ?", v) shouldBe PACK_TYPE
     }
 
     companion object {
