@@ -53,10 +53,10 @@ internal object OperationAudit {
             priorStateJson = prior,
         )
 
-    /** `{"previous": "UP"|"DEGRADED"|"DOWN"|null}`: the status stored before, JSON null where none was stored. */
-    fun priorStatus(before: ConnectionState?): String {
+    /** `{"previous": "UP"|"DEGRADED"|"DOWN"}`: the stored `connection_state` (NOT NULL, default UP), never null. */
+    fun priorStatus(before: ConnectionState): String {
         val root = mapper.createObjectNode()
-        root.put("previous", before?.name)
+        root.put("previous", before.name)
         return mapper.writeValueAsString(root)
     }
 

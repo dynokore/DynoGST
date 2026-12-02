@@ -242,7 +242,13 @@ open class AdministrationController(
                                 user.actor,
                                 adapterRef,
                                 idempotencyKey,
-                                if (stored.changed) OperationAudit.priorStatus(stored.before) else null,
+                                if (stored.changed) {
+                                    OperationAudit.priorStatus(
+                                        checkNotNull(stored.before) { "no stored connection_state" },
+                                    )
+                                } else {
+                                    null
+                                },
                             ),
                             OperationAudit.context(
                                 OperationAudit.TEST_CONNECTION,

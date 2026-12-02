@@ -613,6 +613,44 @@ class AdministrationAuditEntryDbTest {
     }
 
     @Test
+    fun `INV-AC-30472 a connection row just created holds the default UP and DOWN records UP as prior state`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        storedStatus(tenant, adapter) shouldBe "UP"
+        r.fail()
+        r.test(adapter, user).status shouldBe 200
+        r.test(adapter, user).field("state") shouldBe "DOWN"
+        val prior = entries(tenant)[1].second.get("priorState")
+        prior.members() shouldBe setOf("previous")
+        prior.get("previous").asString() shouldBe "UP"
+        prior.toString() shouldBe "{\"previous\":\"UP\"}"
+    }
+
+    @Test
+    fun `INV-AC-30472 a change from DEGRADED to UP records DEGRADED as prior state`(
+        @TempDir dir: Path,
+    ) = run(dir) { r ->
+        val (tenant, adapter, user) = r.configurer()
+        TransportDb.superuser().use { c ->
+            c
+                .prepareStatement(
+                    "update transport.ap_connection set connection_state = 'DEGRADED' " +
+                        "where tenant_id = ? and adapter_id = ?",
+                ).use {
+                    it.setObject(1, tenant)
+                    it.setString(2, adapter)
+                    it.executeUpdate() shouldBe 1
+                }
+        }
+        r.test(adapter, user).field("state") shouldBe "UP"
+        storedStatus(tenant, adapter) shouldBe "UP"
+        val prior = entries(tenant).single().second.get("priorState")
+        prior.members() shouldBe setOf("previous")
+        prior.get("previous").asString() shouldBe "DEGRADED"
+    }
+
+    @Test
     fun `INV-AC-30472 the entry holds no probe free text and the probe runs outside any transaction`(
         @TempDir dir: Path,
     ) = run(dir) { r ->
