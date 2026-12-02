@@ -367,6 +367,7 @@ class DrainControllerTest {
             unusedRunner,
             ZoneId.of("Asia/Singapore"),
             unusedFilingGateOverrides(),
+            unusedOf(),
         )
     }
 

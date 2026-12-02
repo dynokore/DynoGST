@@ -38,7 +38,12 @@ import com.dynokore.gst.submission.contract.model.ReadinessTier
 import com.dynokore.gst.submission.domain.drain.Tier
 import com.dynokore.gst.submission.domain.gate.CheckVerdict
 import com.dynokore.gst.submission.domain.gate.OverrideStatus
+import com.dynokore.platform.auditlog.AuditEntry
+import com.dynokore.platform.auditlog.AuditWriter
+import com.dynokore.platform.outboxandqueue.CausationId
+import com.dynokore.platform.outboxandqueue.CorrelationId
 import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.outboxandqueue.EventContext
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.Problems
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
@@ -116,21 +121,21 @@ open class ReadinessController(
     private val transactions: TransactionRunner,
     private val businessZone: ZoneId,
     private val overrides: FilingGateOverrides,
+    private val audit: AuditWriter,
 ) : ReadinessApi {
     /**
      * INV-REQ-914, INV-REQ-917 (INV-AC-20947): the filing fact over HTTP. The use case decides the permission for every
      * caller kind; this binding converts the instant to the business-zone date and renders the dates back with the
      * start of the day, so a repeat answers its body unchanged. One transaction wraps the call (the store needs it).
      */
+    @Suppress("TooGenericExceptionCaught", "ThrowsCount") // every failure of the call is audited, then rethrown
     override fun confirmFiling(
         entityRef: String,
         periodRef: String,
         confirmFilingRequest: ConfirmFilingRequest,
     ): ResponseEntity<FilingConfirmation> {
         val caller = filingCaller()
-        if (confirmFilingRequest.irasAcknowledgementReference.isBlank()) {
-            throw ComplianceRefusal(ClosedErrorCode.CONTRACT_VIOLATION)
-        }
+        val machine = caller.second.kind == PrincipalKind.MACHINE
         val call =
             ConfirmFilingCall(
                 tenant = caller.first,
@@ -142,10 +147,74 @@ open class ReadinessController(
                 portalRef = confirmFilingRequest.portalReference,
                 correction = confirmFilingRequest.correction ?: false,
             )
-        val result = transactions.inTransaction { confirm.handle(call, deadline()) }
-        if (result !is ConfirmFilingResult.Recorded) throw FilingBinding.refusalOf(result)
+        val result =
+            try {
+                if (confirmFilingRequest.irasAcknowledgementReference.isBlank()) {
+                    throw ComplianceRefusal(ClosedErrorCode.CONTRACT_VIOLATION)
+                }
+                val recorded =
+                    transactions.inTransaction {
+                        val outcome = confirm.handle(call, deadline())
+                        // the success entry shares the transaction of the filing fact: a failed write stores no fact
+                        if (machine && outcome is ConfirmFilingResult.Recorded) {
+                            writeAudit(call, CONFIRM_ACTION, "$entityRef/$periodRef")
+                        }
+                        outcome
+                    }
+                if (recorded !is ConfirmFilingResult.Recorded) throw FilingBinding.refusalOf(recorded)
+                recorded
+            } catch (failure: RuntimeException) {
+                if (machine) auditRefused(call, failure)
+                throw failure
+            }
         val portal = confirmFilingRequest.portalReference
         return ResponseEntity.ok(FilingBinding.confirmation(call, portal, result, businessZone))
+    }
+
+    /**
+     * INV-REQ-587 (INV-AC-30372): the refused entry of a machine call, in a transaction of its own after the refused
+     * work has ended. Its reason is the error code of the refusal, else the simple class name, never the message. A
+     * failed write fails the call; the refusal that caused it stays attached as suppressed.
+     */
+    @Suppress("TooGenericExceptionCaught") // a failed write of the refused entry replaces the refusal
+    private fun auditRefused(
+        call: ConfirmFilingCall,
+        failure: RuntimeException,
+    ) {
+        val reason =
+            when (failure) {
+                is ComplianceRefusal -> failure.code.code
+                is FilingAccessRefusal -> ClosedErrorCode.ACCESS_DENIED.code
+                is FilingPeriodRefusal -> failure.code.code
+                else -> failure.javaClass.simpleName
+            }
+        try {
+            transactions.inTransaction { writeAudit(call, CONFIRM_REFUSED_ACTION, reason) }
+        } catch (writeFailure: RuntimeException) {
+            writeFailure.addSuppressed(failure)
+            throw writeFailure
+        }
+    }
+
+    private fun writeAudit(
+        call: ConfirmFilingCall,
+        action: String,
+        reason: String,
+    ) {
+        val key = "${call.entityRef}/${call.periodRef}"
+        audit.record(
+            AuditEntry(call.principal.id, action, "entity:${call.entityRef}/period:${call.periodRef}", reason),
+            EventContext(
+                tenant = call.tenant,
+                entity = EntityRef(call.entityRef),
+                docUuid = null,
+                transactionDate = null,
+                aggregateKey = key,
+                aggregateVersion = null,
+                correlation = CorrelationId(UUID.randomUUID().toString()),
+                causation = CausationId("$CONFIRM_ACTION:$key"),
+            ),
+        )
     }
 
     /**
@@ -455,6 +524,8 @@ open class ReadinessController(
         const val MAX_LIMIT = 500
         const val UNIQUE_VIOLATION = "23505"
         const val REPEAT_KEY_INDEX = "filing_override_one_per_check"
+        const val CONFIRM_ACTION = "confirmFiling"
+        const val CONFIRM_REFUSED_ACTION = "confirmFiling.refused"
     }
 }
 

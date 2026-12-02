@@ -31,7 +31,12 @@ import com.dynokore.gst.submission.domain.filer.FilerOption
 import com.dynokore.gst.submission.domain.gate.CheckVerdict
 import com.dynokore.gst.submission.domain.gate.GateMode
 import com.dynokore.gst.submission.domain.gate.LatestCheck
+import com.dynokore.platform.auditlog.AuditEntry
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.outboxandqueue.EntityRef
+import com.dynokore.platform.outboxandqueue.Envelope
+import com.dynokore.platform.outboxandqueue.EventContext
+import com.dynokore.platform.outboxandqueue.EventId
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipal
 import com.dynokore.platform.serviceruntime.identity.EndUserPrincipalBindingFilter
@@ -252,7 +257,6 @@ class ConfirmFilingControllerTest {
                     else -> null
                 }
             } as HttpServletRequest
-        val fixture = DrainFixture()
         return ReadinessController(
             GetLatestReadinessCheck(
                 object : ReadinessCheckReader {
@@ -273,12 +277,13 @@ class ConfirmFilingControllerTest {
             object : ObjectProvider<HttpServletRequest> {
                 override fun getObject(): HttpServletRequest = request
             },
-            fixture.preview(),
-            fixture.drain(),
+            DrainFixture().preview(),
+            DrainFixture().drain(),
             confirmUseCase,
             runner,
             zone,
             unusedFilingGateOverrides(),
+            inertAuditWriter(),
         )
     }
 
@@ -618,6 +623,30 @@ internal inline fun <reified T : Any> unusedOf(): T =
     java.lang.reflect.Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ ->
         error("unused port called: ${method.name}")
     } as T
+
+/** An audit writer that accepts every entry (the audit rows are proved in `ConfirmFilingAuditDbTest`). */
+internal fun inertAuditWriter() =
+    object : AuditWriter {
+        override fun record(
+            entry: AuditEntry,
+            context: EventContext,
+        ) = Envelope(
+            EventId("e-1"),
+            "/gst/submission-svc",
+            "com.dynokore.gst.platform.AuditEntryRecorded.v1",
+            context.aggregateKey,
+            Instant.parse("2026-11-01T00:00:00Z"),
+            context.tenant,
+            context.entity,
+            null,
+            null,
+            null,
+            "test",
+            context.correlation,
+            context.causation,
+            "{}",
+        )
+    }
 
 /** The holder of the override use cases for a controller test that never serves the override operations. */
 internal fun unusedFilingGateOverrides() =
