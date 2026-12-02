@@ -248,7 +248,7 @@ class AdministrationAuditEntryDbTest {
         }
 
         fun hold(ref: String) {
-            val file = vault.resolve(ref)
+            val file = vault.resolve("ap").resolve(ref)
             Files.createDirectories(file.parent)
             Files.writeString(file, AUDIT_SECRET)
         }
@@ -404,9 +404,9 @@ class AdministrationAuditEntryDbTest {
         @TempDir dir: Path,
     ) = run(dir) { r ->
         val (tenant, primary, user) = r.prepared()
-        r.hold("vault/cred-c2")
+        r.hold("cred-c2")
         val key = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
-        r.rotate(primary, "vault/cred-c2", user, key).status shouldBe 200
+        r.rotate(primary, "cred-c2", user, key).status shouldBe 200
         val rows = entries(tenant)
         rows.size shouldBe 1
         val (entity, data) = rows.single()
@@ -416,7 +416,7 @@ class AdministrationAuditEntryDbTest {
         data.get("scope").asString() shouldBe "connection:$primary"
         data.get("reason").asString() shouldBe "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
         val previous = data.get("priorState").get("previous")
-        previous.get("currentRef").asString() shouldBe "ap/$primary"
+        previous.get("currentRef").asString() shouldBe "$primary"
         previous.get("previousRef").isNull shouldBe true
         previous.get("overlapEnd").isNull shouldBe true
         data.get("priorState").size() shouldBe 1
@@ -428,11 +428,11 @@ class AdministrationAuditEntryDbTest {
         @TempDir dir: Path,
     ) = run(dir) { r ->
         val (tenant, primary, user) = r.prepared()
-        r.hold("vault/cred-c2")
-        r.hold("vault/cred-c3")
-        r.rotate(primary, "vault/cred-c2", user).status shouldBe 200
+        r.hold("cred-c2")
+        r.hold("cred-c3")
+        r.rotate(primary, "cred-c2", user).status shouldBe 200
         // a second reference while the window is open is refused (SUB-028): no entry
-        r.rotate(primary, "vault/cred-c3", user).status shouldBe 409
+        r.rotate(primary, "cred-c3", user).status shouldBe 409
         entries(tenant).size shouldBe 1
         // the window ends (set in the past, as superuser): the next rotation records the stored state as prior state
         TransportDb.superuser().use { c ->
@@ -446,12 +446,12 @@ class AdministrationAuditEntryDbTest {
                     it.executeUpdate() shouldBe 1
                 }
         }
-        r.rotate(primary, "vault/cred-c3", user).status shouldBe 200
+        r.rotate(primary, "cred-c3", user).status shouldBe 200
         val rows = entries(tenant)
         rows.size shouldBe 2
         val previous = rows[1].second.get("priorState").get("previous")
-        previous.get("currentRef").asString() shouldBe "vault/cred-c2"
-        previous.get("previousRef").asString() shouldBe "ap/$primary"
+        previous.get("currentRef").asString() shouldBe "cred-c2"
+        previous.get("previousRef").asString() shouldBe "$primary"
         previous.get("overlapEnd").asString() shouldBe "2020-01-02T03:04:05Z"
     }
 
@@ -460,10 +460,10 @@ class AdministrationAuditEntryDbTest {
         @TempDir dir: Path,
     ) = run(dir) { r ->
         val (tenant, primary, user) = r.prepared()
-        r.hold("vault/cred-c2")
+        r.hold("cred-c2")
         val key = UUID.randomUUID().toString()
-        r.rotate(primary, "vault/cred-c2", user, key).status shouldBe 200
-        r.rotate(primary, "vault/cred-c2", user, key).status shouldBe 200
+        r.rotate(primary, "cred-c2", user, key).status shouldBe 200
+        r.rotate(primary, "cred-c2", user, key).status shouldBe 200
         val rows = entries(tenant)
         rows.size shouldBe 2
         rows[1].second.get("reason").asString() shouldBe key
@@ -477,10 +477,10 @@ class AdministrationAuditEntryDbTest {
         @TempDir dir: Path,
     ) = run(dir) { r ->
         val (tenant, primary, user) = r.prepared()
-        r.hold("vault/cred-c2")
-        r.rotate(primary, "vault/cred-c2", user).status shouldBe 200
+        r.hold("cred-c2")
+        r.rotate(primary, "cred-c2", user).status shouldBe 200
         val other = UUID.randomUUID().toString()
-        r.rotate(primary, "vault/cred-c2", user, other).status shouldBe 200
+        r.rotate(primary, "cred-c2", user, other).status shouldBe 200
         val rows = entries(tenant)
         rows.size shouldBe 2
         rows[1].second.get("reason").asString() shouldBe other
@@ -493,9 +493,9 @@ class AdministrationAuditEntryDbTest {
         @TempDir dir: Path,
     ) = run(dir) { r ->
         val (tenant, primary, user) = r.prepared()
-        r.rotate(primary, "ap/$primary", user).status shouldBe 422
-        r.rotate(primary, "vault/absent", user).status shouldBe 422
-        r.rotate(primary, "vault/cred-c2", r.user(tenant)).status shouldBe 403
+        r.rotate(primary, "$primary", user).status shouldBe 422
+        r.rotate(primary, "absent", user).status shouldBe 422
+        r.rotate(primary, "cred-c2", r.user(tenant)).status shouldBe 403
         entries(tenant).size shouldBe 0
         r.rotationRows(tenant, primary) shouldBe 0
     }
@@ -505,7 +505,7 @@ class AdministrationAuditEntryDbTest {
         @TempDir dir: Path,
     ) = run(dir) { r ->
         val (tenant, primary, user) = r.prepared()
-        r.hold("vault/cred-c2")
+        r.hold("cred-c2")
         val key = UUID.randomUUID().toString()
         val fault = "audit_fault_${UUID.randomUUID().toString().take(UNIQUE).replace("-", "")}"
         TransportDb.superuser().use { c ->
@@ -523,7 +523,7 @@ class AdministrationAuditEntryDbTest {
             }
         }
         try {
-            r.rotate(primary, "vault/cred-c2", user, key).status shouldBe 500
+            r.rotate(primary, "cred-c2", user, key).status shouldBe 500
             r.rotationRows(tenant, primary) shouldBe 0
             r.stateRows(tenant, primary) shouldBe 0
             keyRecords(tenant, key) shouldBe 0
@@ -537,7 +537,7 @@ class AdministrationAuditEntryDbTest {
             }
         }
         // the fault removed: the same key now succeeds once
-        r.rotate(primary, "vault/cred-c2", user, key).status shouldBe 200
+        r.rotate(primary, "cred-c2", user, key).status shouldBe 200
         entries(tenant).size shouldBe 1
         r.rotationRows(tenant, primary) shouldBe 1
         keyRecords(tenant, key) shouldBe 1
@@ -548,9 +548,9 @@ class AdministrationAuditEntryDbTest {
         @TempDir dir: Path,
     ) = run(dir) { r ->
         val (tenant, primary, user) = r.prepared()
-        r.hold("vault/cred-c2")
-        r.rotate(primary, "vault/cred-c2", user).status shouldBe 200
-        r.rotate(primary, "vault/cred-c2", user).status shouldBe 200
+        r.hold("cred-c2")
+        r.rotate(primary, "cred-c2", user).status shouldBe 200
+        r.rotate(primary, "cred-c2", user).status shouldBe 200
         val all = entries(tenant).joinToString { it.second.toString() }
         (all.isNotEmpty()) shouldBe true
         all shouldNotContain AUDIT_SECRET
