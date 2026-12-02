@@ -13,7 +13,6 @@ import com.dynokore.platform.serviceruntime.binding.Secret
 import com.dynokore.platform.serviceruntime.binding.SecretRef
 import com.dynokore.platform.serviceruntime.binding.SecretStore
 import com.dynokore.platform.tenancykernel.TransactionRunner
-import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.BeanFactory
@@ -26,7 +25,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
-import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
@@ -105,25 +103,15 @@ class ConnectionCredentialNameTest {
         private fun <T : Any> get(type: Class<T>): T = beans.getBean(type)
     }
 
-    /** The endpoint of the records: it keeps the Authorization header of every request. */
-    private class Endpoint : AutoCloseable {
-        val requests = CopyOnWriteArrayList<List<String>>()
-        private val server: HttpServer =
-            HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).also { server ->
-                server.createContext("/") { exchange ->
-                    requests += exchange.requestHeaders["Authorization"].orEmpty().toList()
-                    exchange.sendResponseHeaders(OK, -1)
-                    exchange.close()
-                }
-                server.start()
-            }
-        val url: String get() = "http://127.0.0.1:${server.address.port}/check"
-
-        override fun close() = server.stop(0)
-
-        private companion object {
-            const val OK = 200
-        }
+    /**
+     * The endpoint of the records (INV-T-30857): the trusted TLS front over the register simulator. It keeps the
+     * Authorization header of every request it forwards.
+     */
+    private class Endpoint(
+        private val front: TlsSimulatorFront,
+    ) {
+        val requests: List<List<String>> get() = front.forwarded
+        val url: String get() = "${front.baseUrl}/lookup/${Simulators.UEN_REGISTERED}"
     }
 
     private class Subject(
@@ -135,8 +123,8 @@ class ConnectionCredentialNameTest {
     private fun subject(block: Subject.() -> Unit) {
         val secrets = RecordingSecretStore()
         val wiring = RecordingWiring(secrets)
-        Endpoint().use { endpoint ->
-            runRegistry(
+        run {
+            runRegistryOverTls(
                 customize = { runner: WebApplicationContextRunner ->
                     runner
                         .withPropertyValues(
@@ -156,7 +144,8 @@ class ConnectionCredentialNameTest {
                             secrets.delegate = MountedFileSecretStore(root)
                         }.withBean(RecordingWiring::class.java, { wiring })
                 },
-            ) { env ->
+            ) { env, front ->
+                val endpoint = Endpoint(front)
                 assertThat(env.context.getBean(RotationSettings::class.java).overlap).isEqualTo(Duration.ofHours(1))
                 assertThat(wiring.replaced).containsExactlyInAnyOrder("rotationSecretStore", "connectionTester")
                 assertMount(secrets.delegate)

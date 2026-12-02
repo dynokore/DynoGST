@@ -39,13 +39,18 @@ class ConnectionHealthWiringTest {
     private fun on(
         overlap: String? = "PT1H",
         block: (RegistryEnv) -> Unit,
-    ) = runRegistry(
+    ) = runRegistryOverTls(
         customize = { runner: WebApplicationContextRunner ->
             val withEnv = runner.withPropertyValues("masterdata.installation-environment=SANDBOX")
             if (overlap == null) withEnv else withEnv.withPropertyValues("masterdata.connections.overlap=$overlap")
         },
-        block = block,
-    )
+    ) { env, tls ->
+        front = tls
+        block(env)
+    }
+
+    /** The trusted TLS front (INV-T-30857) of the running case: every connection of this class points at it. */
+    private lateinit var front: TlsSimulatorFront
 
     private fun RegistryEnv.mvc(): MockMvc =
         MockMvcBuilders.webAppContextSetup(context.sourceApplicationContext as WebApplicationContext).build()
@@ -78,7 +83,7 @@ class ConnectionHealthWiringTest {
                 "POST",
                 connections,
                 body =
-                    """{"externalService":"CHECK_GST_REGISTER","endpoint":"${Simulators.register.baseUrl}""" +
+                    """{"externalService":"CHECK_GST_REGISTER","endpoint":"${front.baseUrl}""" +
                         """/lookup/${Simulators.UEN_REGISTERED}",""" +
                         """"credentialRef":"${TestSecrets.CONNECTION_CREDENTIAL_REF}",""" +
                         """"environmentTag":"SANDBOX","ownerService":"masterdata-svc"$expiry}""",

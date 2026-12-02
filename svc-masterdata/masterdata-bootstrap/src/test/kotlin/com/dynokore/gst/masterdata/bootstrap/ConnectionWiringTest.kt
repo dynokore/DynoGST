@@ -97,7 +97,13 @@ class ConnectionWiringTest {
         installation: String?,
         racing: Boolean = false,
         block: (RegistryEnv) -> Unit,
-    ) = runRegistry(customize = withInstallation(installation, racing), block = block)
+    ) = runRegistryOverTls(customize = withInstallation(installation, racing)) { env, tls ->
+        front = tls
+        block(env)
+    }
+
+    /** The trusted TLS front (INV-T-30857) of the running case: every connection of this class points at it. */
+    private lateinit var front: TlsSimulatorFront
 
     private fun RegistryEnv.mvc(): MockMvc =
         MockMvcBuilders.webAppContextSetup(context.sourceApplicationContext as WebApplicationContext).build()
@@ -132,7 +138,7 @@ class ConnectionWiringTest {
     ) = """{"externalService":"$service","endpoint":"${endpoint()}","credentialRef":"$credentialRef",""" +
         """"environmentTag":"$tag","ownerService":"masterdata-svc"}"""
 
-    private fun endpoint() = "${Simulators.register.baseUrl}/lookup/${Simulators.UEN_REGISTERED}"
+    private fun endpoint() = "${front.baseUrl}/lookup/${Simulators.UEN_REGISTERED}"
 
     private fun RegistryEnv.create(
         tag: String,
