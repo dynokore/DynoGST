@@ -207,6 +207,14 @@ contract-rules:
         python3 spectral/check-spec-facts.py --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" .
       }
     - gst_check spec-facts-ratchet gst_spec_facts_ratchet
+    - |
+      gst_openapi_version_step() {
+        if [ "$CI_PIPELINE_SOURCE" != "merge_request_event" ]; then echo "gst-ci: the openapi version-step check needs a merge request; not run here"; return 0; fi
+        [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ] || { echo "gst-ci: CI_MERGE_REQUEST_DIFF_BASE_SHA is empty"; return 1; }
+        git cat-file -e "$CI_MERGE_REQUEST_DIFF_BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" || return 1
+        python3 spectral/check-openapi-version-step.py --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" .
+      }
+    - gst_check openapi-version-step-ratchet gst_openapi_version_step
     - gst_check error-code-catalogue-check python3 spectral/check-error-code-catalogue.py .
     - gst_check example-overridable-check python3 spectral/check-example-overridable.py .
     - gst_check example-overridable-fixtures sh -c 'python3 spectral/check-example-overridable.py spectral/fixtures/example-overridable/ok && ! python3 spectral/check-example-overridable.py spectral/fixtures/example-overridable/bad-flag && ! python3 spectral/check-example-overridable.py spectral/fixtures/example-overridable/unknown-code'
@@ -369,6 +377,7 @@ tool-self-tests:
     - gst_check self-test-data-classification sh spectral/self-test-data-classification.sh
     - gst_check self-test-spec-facts sh spectral/self-test-spec-facts.sh
     - gst_check self-test-asyncapi-exceptions sh spectral/self-test-asyncapi-exceptions.sh
+    - gst_check self-test-openapi-version-step sh spectral/self-test-openapi-version-step.sh
     - gst_check catalogue-vendor-tool-tests python3 -m unittest discover -s catalogue/variation-points -p 'test_*.py' -v
     - gst_check publish-jobs-test python3 -m unittest discover -s ci/tests -p '*_test.py' -v
     - gst_checks_done
