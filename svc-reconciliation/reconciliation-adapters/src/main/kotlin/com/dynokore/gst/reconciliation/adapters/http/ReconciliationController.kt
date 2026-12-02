@@ -104,8 +104,8 @@ open class ReconciliationController(
      * `listIntraTenantPairs` (INV-T-28557, INV-REQ-740, INV-AC-28556). The principal is the verified MACHINE principal
      * of [MachineTokenFilter.PRINCIPAL_ATTRIBUTE]; without it, or of another kind, the answer is 401 with no decision
      * and no read (a bound end-user principal is never a fallback). Then exactly one decision of
-     * [LIST_INTRA_TENANT_PAIRS_PERMISSION] on the path entity; a refusal is 403 and the use case is not called. A pair is returned only when
-     * the same principal is also allowed [LIST_INTRA_TENANT_PAIRS_PERMISSION] on the other entity (INV-AC-29928).
+     * [LIST_INTRA_TENANT_PAIRS_PERMISSION] on the path entity; a refusal is 403 and the use case is not called. A pair is returned
+     * only when the same principal is also allowed [LIST_INTRA_TENANT_PAIRS_PERMISSION] on the other entity (INV-AC-29928).
      */
     override fun listIntraTenantPairs(
         entityRef: String,
