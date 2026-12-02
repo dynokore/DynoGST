@@ -188,3 +188,15 @@ openapi.yaml	TransmittedVersion.submittedAt	NONE
 openapi.yaml	TransmittedVersion.acknowledgedAt	NONE
 openapi.yaml	TransmittedVersion.xmlBase64	SENSITIVE
 openapi.yaml	TransmittedVersion.xmlSha256	NONE
+openapi.yaml	AmendmentClassificationView.docUuid	NONE
+openapi.yaml	AmendmentClassificationView.version	NONE
+openapi.yaml	AmendmentClassificationView.classifications	NONE
+openapi.yaml	AmendmentClassificationEntry.recordedAt	NONE
+openapi.yaml	AmendmentClassificationEntry.baselineVersion	NONE
+openapi.yaml	AmendmentClassificationEntry.outcome	NONE
+openapi.yaml	AmendmentClassificationEntry.codes	NONE
+openapi.yaml	AmendmentClassificationEntry.decidingClass	NONE
+openapi.yaml	AmendmentClassificationEntry.packVersion	NONE
+openapi.yaml	AmendmentClassificationEntry.fields	NONE
+openapi.yaml	AmendmentClassifiedField.class	NONE
+openapi.yaml	AmendmentClassifiedField.name	NONE

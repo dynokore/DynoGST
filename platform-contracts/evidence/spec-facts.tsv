@@ -1,0 +1,17 @@
+file	pointer	relation	value	requirement
+openapi.yaml	/paths/~1internal~1v1~1evidence~1documents~1{docUuid}~1versions~1{version}~1decision-trace~1amendment-classification/get/operationId	equals	"getAmendmentClassification"	INV-REQ-578
+openapi.yaml	/paths/~1internal~1v1~1evidence~1documents~1{docUuid}~1versions~1{version}~1decision-trace~1amendment-classification/get/x-error-codes	equals	["SRT-005"]	INV-REQ-578
+openapi.yaml	/paths/~1internal~1v1~1evidence~1documents~1{docUuid}~1versions~1{version}~1decision-trace~1amendment-classification/get/x-requirements	equals	["INV-REQ-578","INV-REQ-942"]	INV-REQ-578
+openapi.yaml	/paths/~1internal~1v1~1evidence~1documents~1{docUuid}~1versions~1{version}~1decision-trace~1amendment-classification/get/responses/200/content/application~1json/schema	equals	{"$ref":"#/components/schemas/AmendmentClassificationView"}	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationView/required	equals	["docUuid","version","classifications"]	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationView/properties/classifications/minItems	equals	1	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationView/properties/classifications/items	equals	{"$ref":"#/components/schemas/AmendmentClassificationEntry"}	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationEntry/required	equals	["recordedAt","baselineVersion","outcome","codes","decidingClass","packVersion","fields"]	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationEntry/properties/outcome/enum	equals	["RESUBMIT","HOLD","REJECT"]	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationEntry/properties/decidingClass/enum	equals	["NON_MONETARY","IDENTITY","PERIOD_SHIFTING","MONETARY","STRUCTURAL"]	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationEntry/properties/packVersion	equals	{"$ref":"#/components/schemas/PackVersion"}	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationEntry/properties/fields/minItems	equals	1	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassificationEntry/properties/fields/items	equals	{"$ref":"#/components/schemas/AmendmentClassifiedField"}	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassifiedField/required	equals	["class"]	INV-REQ-578
+openapi.yaml	/components/schemas/AmendmentClassifiedField/properties/class/enum	equals	["NON_MONETARY","IDENTITY","PERIOD_SHIFTING","MONETARY","STRUCTURAL"]	INV-REQ-578
+openapi.yaml	/components/schemas/PackVersion/required	equals	["packIdentifier","version"]	INV-REQ-578

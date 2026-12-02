@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: evidence API
-  version: 1.24.0
+  version: 1.25.0
   description: >-
     Contract-first source of truth for evidence (API-01, STK-44). The
     `evidence-contract` module generates its server interfaces and DTOs
@@ -1755,6 +1755,67 @@ paths:
                             value: "SR-STD"
         default:
           $ref: '#/components/responses/Error'
+  /internal/v1/evidence/documents/{docUuid}/versions/{version}/decision-trace/amendment-classification:
+    get:
+      operationId: getAmendmentClassification
+      summary: Read the amendment classification of the decision trace of one document version
+      description: >-
+        Returns every applied amendment class decision of the document
+        version, in the order applied, as part of its decision trace
+        (INV-REQ-578). A version without one answers not found. It changes no
+        state. The caller is decided per request by the permission key
+        `doc.view.content` through `AuthorityReplica.decide`, never by a role
+        name (INV-Q-10027).
+      tags: [lookup]
+      x-principal: reporting
+      x-caller-auth: end-user
+      x-sync-edge: console-bff->evidence-svc
+      x-timeout: 2000
+      x-error-codes: [SRT-005]
+      x-requirements: [INV-REQ-578, INV-REQ-942]
+      parameters:
+        - name: docUuid
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: The amendment class decisions of the document version, in the order applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AmendmentClassificationView'
+              examples:
+                default:
+                  value:
+                    docUuid: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                    version: 2
+                    classifications:
+                      - recordedAt: "2026-03-15T09:00:00Z"
+                        baselineVersion: 1
+                        outcome: HOLD
+                        codes: ["SUB-015"]
+                        decidingClass: MONETARY
+                        packVersion:
+                          packIdentifier: "mde"
+                          version: "2026.3"
+                        fields:
+                          - class: NON_MONETARY
+                            name: "BuyerReference"
+                          - class: MONETARY
+                            name: "LegalMonetaryTotal/PayableAmount"
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /internal/v1/evidence/documents/{docUuid}/versions/{version}/transmitted-xml:
     get:
       operationId: getTransmittedVersion
@@ -2004,6 +2065,66 @@ components:
           type: string
           pattern: '^IBT-[0-9]{3}$'
       required: [name, value]
+    AmendmentClassificationView:
+      type: object
+      description: The amendment class decisions of one document version, as part of its decision trace (INV-REQ-578).
+      properties:
+        docUuid:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        classifications:
+          type: array
+          minItems: 1
+          description: The decisions in the order in which they were applied; the last is the most recently applied.
+          items:
+            $ref: '#/components/schemas/AmendmentClassificationEntry'
+      required: [docUuid, version, classifications]
+    AmendmentClassificationEntry:
+      type: object
+      description: One applied amendment class decision.
+      properties:
+        recordedAt:
+          type: string
+          format: date-time
+          description: When evidence-svc recorded the decision.
+        baselineVersion:
+          type: integer
+          minimum: 1
+          description: The baseline version the amendment was compared with; unique among the entries.
+        outcome:
+          type: string
+          enum: [RESUBMIT, HOLD, REJECT]
+        codes:
+          type: array
+          description: The codes the decision raised; empty when it raised none.
+          items:
+            type: string
+            pattern: '^[A-Z]{3}-[0-9]{3}$'
+        decidingClass:
+          type: string
+          enum: [NON_MONETARY, IDENTITY, PERIOD_SHIFTING, MONETARY, STRUCTURAL]
+        packVersion:
+          $ref: '#/components/schemas/PackVersion'
+        fields:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/AmendmentClassifiedField'
+      required: [recordedAt, baselineVersion, outcome, codes, decidingClass, packVersion, fields]
+    AmendmentClassifiedField:
+      type: object
+      description: One changed field and the class the MDE pack assigns it.
+      properties:
+        class:
+          type: string
+          enum: [NON_MONETARY, IDENTITY, PERIOD_SHIFTING, MONETARY, STRUCTURAL]
+        name:
+          type: string
+          minLength: 1
+      required: [class]
     ChainReproduction:
       type: object
       description: The versions applied to the submission, recorded so it can be regenerated byte-identically (INV-REQ-1345).
