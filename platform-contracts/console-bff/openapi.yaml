@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: console-bff API
-  version: 1.33.0
+  version: 1.34.0 # MINOR: INV-T-31877 adds the required X-CSRF-Token header parameter to ten state-changing operations
   description: >-
     Contract-first source of truth for console-bff (API-01, STK-44). The
     `console-bff-contract` module generates its server interfaces and DTOs
@@ -360,6 +360,12 @@ paths:
         reversibility: COMPENSABLE
         repeatKey: "(exceptionId, reason) — a repeat reports the existing override, unchanged."
       parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
         - name: id
           in: path
           required: true
@@ -580,6 +586,12 @@ paths:
         reversibility: COMPENSABLE
         repeatKey: "(entityRef, periodRef) — a repeat returns the existing pack job, unchanged (evidence-svc's own idempotency, relayed unchanged)."
       parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
         - name: entityRef
           in: path
           required: true
@@ -655,6 +667,12 @@ paths:
         reversibility: COMPENSABLE
         repeatKey: "caseId — a further correction is a new call; a repeat with the same body returns the existing correction, unchanged."
       parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
         - name: caseId
           in: path
           required: true
@@ -732,6 +750,12 @@ paths:
         reversibility: UNDOABLE
         repeatKey: "(workspaceRef, sampleId) — a repeat returns the existing copy unchanged."
       parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
         - name: workspaceRef
           in: path
           required: true
@@ -789,6 +813,13 @@ paths:
         precondition: "None — logs, metrics and configuration are read; no invoice content is included (INV-NOTE-7 §7 row exportSupportBundle)."
         reversibility: UNDOABLE
         repeatKey: "None — a safe query with no persistent state change; a repeat has nothing to make safe (INV-REQ-2588 behavior 3)."
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
       responses:
         '200':
           description: The support bundle was assembled.
@@ -832,6 +863,13 @@ paths:
         reversibility: COMPENSABLE
         repeatKey: "(bundleId, domain) — a repeat returns the recorded promotion unchanged."
         compensationCost: "Compensated by promoting the previous version of the bundle for the domain (INV-NOTE-7 §7 row promoteConfiguration); both promotions remain in the audit trail."
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -893,6 +931,12 @@ paths:
         reversibility: UNDOABLE
         repeatKey: "operation id (the Idempotency-Key): the second call reports no change"
       parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
         - name: entityRef
           in: path
           required: true
@@ -1000,6 +1044,12 @@ paths:
         reversibility: UNDOABLE
         repeatKey: "(entityRef, target.kind, target.ref)"
       parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
         - name: entityRef
           in: path
           required: true
@@ -1064,6 +1114,12 @@ paths:
         reversibility: UNDOABLE
         repeatKey: "(entityRef, deferralId)"
       parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
         - name: entityRef
           in: path
           required: true
@@ -1598,6 +1654,12 @@ paths:
         compensationCost: "Compensated by applying the previous values through each owning service's setPolicy (INV-NOTE-7 §7 row applyOperatingProfile); both applications remain in the audit trail."
         repeatKey: "(entityRef, scope, profileRef, profileVersion, mode)"
       parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          description: 'The synchronizer token of the console session, sent as a custom request header on a state-changing call (OWASP CSRF Prevention Cheat Sheet; INV-T-31877).'
+          schema:
+            type: string
         - name: entityRef
           in: path
           required: true

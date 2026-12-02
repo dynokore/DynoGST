@@ -120,6 +120,47 @@ rules:
             type: string
             enum: ["end-user", "signed-link", "service-job", "signed-callback"]
 
+  inv-req-1202-csrf-header-required:
+    description: >-
+      INV-REQ-1202, INV-AC-31876 (breakdown oa1202za-gap.md, round oa1202zd; owner answer 2026-12-02,
+      option A: "The contract tells the truth: a client that omits the header is refused.") — each of
+      the ten state-changing console-bff POST operations declares a header parameter `X-CSRF-Token`
+      (`required: true`, string schema). `given` lists the ten paths by whole string, never a pattern
+      and never the operationId. `schema` fires on an absent `parameters` member too. The match is exact,
+      so `x-csrf-token` fails. OWASP CSRF Prevention Cheat Sheet; OWASP ASVS V4.2.2.
+    message: "this state-changing console-bff operation must declare the header parameter X-CSRF-Token (in: header, required: true, schema.type: string) (INV-REQ-1202, INV-AC-31876)"
+    given:
+      - "$.paths['/bff/exceptions/{id}/override'].post"
+      - "$.paths['/bff/entities/{entityRef}/audit-pack-exports'].post"
+      - "$.paths['/bff/privacy-cases/{caseId}/corrections'].post"
+      - "$.paths['/bff/workspaces/{workspaceRef}/anonymised-samples'].post"
+      - "$.paths['/bff/support-bundles'].post"
+      - "$.paths['/bff/configuration-promotions'].post"
+      - "$.paths['/bff/entities/{entityRef}/group-resolutions'].post"
+      - "$.paths['/bff/entities/{entityRef}/deferrals'].post"
+      - "$.paths['/bff/entities/{entityRef}/deferrals/{deferralId}/undo'].post"
+      - "$.paths['/bff/entities/{entityRef}/operating-profile'].post"
+    severity: error
+    formats: ["oas3_1"]
+    then:
+      field: parameters
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          contains:
+            type: object
+            required: [name, in, required, schema]
+            properties:
+              name: {const: "X-CSRF-Token"}
+              in: {const: header}
+              required: {const: true}
+              schema:
+                type: object
+                required: [type]
+                properties:
+                  type: {const: string}
+
   inv-api-02-x-error-codes:
     description: API-02 — every operation declares x-error-codes (every catalogue code it can return).
     message: "x-error-codes must be present (API-02)"

@@ -226,3 +226,18 @@ POST /internal/v1/transport/packages added the new required request property `en
 POST /internal/v1/transport/packages added the new required request property `members/items/payload`
 POST /internal/v1/transport/packages removed the request property `adapterRef`
 POST /internal/v1/transport/packages removed the request property `members/items/payloadRef`
+#
+# INV-T-31877 (breakdown oa1202za-gap.md, round oa1202zd; owner answer 2026-12-02, option A): console-bff declares
+# the header X-CSRF-Token as required on ten state-changing operations. Owner option consequence, verbatim: "The
+# contract tells the truth: a client that omits the header is refused." Permitted within v1 (info.version 1.34.0)
+# on INV-Q-3569 and INV-Q-3590's reasoning: no train is published and no consumer is deployed.
+POST /bff/exceptions/{id}/override added the new required `header` request parameter `x-csrf-token`
+POST /bff/entities/{entityRef}/audit-pack-exports added the new required `header` request parameter `x-csrf-token`
+POST /bff/privacy-cases/{caseId}/corrections added the new required `header` request parameter `x-csrf-token`
+POST /bff/workspaces/{workspaceRef}/anonymised-samples added the new required `header` request parameter `x-csrf-token`
+POST /bff/support-bundles added the new required `header` request parameter `x-csrf-token`
+POST /bff/configuration-promotions added the new required `header` request parameter `x-csrf-token`
+POST /bff/entities/{entityRef}/group-resolutions added the new required `header` request parameter `x-csrf-token`
+POST /bff/entities/{entityRef}/deferrals added the new required `header` request parameter `x-csrf-token`
+POST /bff/entities/{entityRef}/deferrals/{deferralId}/undo added the new required `header` request parameter `x-csrf-token`
+POST /bff/entities/{entityRef}/operating-profile added the new required `header` request parameter `x-csrf-token`
