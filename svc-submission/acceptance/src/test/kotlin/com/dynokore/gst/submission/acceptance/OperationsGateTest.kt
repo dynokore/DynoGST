@@ -55,6 +55,7 @@ class OperationsGateTest {
             "INV-T-22772",
             "INV-T-22287",
             "INV-T-26433",
+            "INV-T-26746",
         ).forEach { doneLines shouldContain it }
     }
 
@@ -66,14 +67,15 @@ class OperationsGateTest {
         // confirmFiling by INV-T-20948 and overrideFilingGate, approveFilingGateOverride and getFilingGateOverrides by
         // INV-T-10714 and getSubmissionReconciliation by INV-T-22772 and exportSubmissions by INV-T-22287 and
         // previewReplayScope by INV-T-25824,
-        // checkSubmissionBoundary by INV-T-26433,
+        // checkSubmissionBoundary by INV-T-26433, getExceptionAgeing and getPackActivationHistory by INV-T-26746,
         // so they no longer answer 501.
         stubs shouldBe
             OperationsGate.contractOperations(openapi) - "getComplianceMetrics" - "replaySubmissionsByScope" -
             "replaySubmissions" - "getLatestReadinessCheck" - "listSubmissions" - "getSubmissionSummary" -
             "previewDrainPeriod" - "drainPeriod" - "confirmFiling" - "overrideFilingGate" -
             "approveFilingGateOverride" - "getFilingGateOverrides" - "getSubmissionReconciliation" -
-            "exportSubmissions" - "previewReplayScope" - "checkSubmissionBoundary"
+            "exportSubmissions" - "previewReplayScope" - "checkSubmissionBoundary" -
+            "getExceptionAgeing" - "getPackActivationHistory"
     }
 
     @Test

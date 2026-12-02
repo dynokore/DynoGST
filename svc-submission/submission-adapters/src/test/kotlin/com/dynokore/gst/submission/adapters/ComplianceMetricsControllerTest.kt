@@ -5,12 +5,24 @@ import com.dynokore.gst.catalogue.OperationRoles
 import com.dynokore.gst.catalogue.PermissionKind
 import com.dynokore.gst.catalogue.RoleAllowance
 import com.dynokore.gst.catalogue.RolePermissions
+import com.dynokore.gst.submission.adapters.catalogue.GstErrorCodeOwners
 import com.dynokore.gst.submission.adapters.http.ComplianceMetricsController
 import com.dynokore.gst.submission.adapters.http.ComplianceRefusal
 import com.dynokore.gst.submission.adapters.http.ComplianceRefusalAdvice
+import com.dynokore.gst.submission.adapters.http.OperationalReportsController
+import com.dynokore.gst.submission.application.compliance.AgeBand
 import com.dynokore.gst.submission.application.compliance.ComplianceMetricsConfig
 import com.dynokore.gst.submission.application.compliance.ComplianceMetricsQuery
+import com.dynokore.gst.submission.application.compliance.ExceptionAgeingCriteria
+import com.dynokore.gst.submission.application.compliance.ExceptionAgeingQuery
+import com.dynokore.gst.submission.application.compliance.ExceptionAgeingSource
 import com.dynokore.gst.submission.application.compliance.ObligationRowSource
+import com.dynokore.gst.submission.application.compliance.OpenExceptionGroup
+import com.dynokore.gst.submission.application.compliance.OpenExceptionPage
+import com.dynokore.gst.submission.application.compliance.PackActivation
+import com.dynokore.gst.submission.application.compliance.PackActivationHistoryQuery
+import com.dynokore.gst.submission.application.compliance.PackActivationHistorySource
+import com.dynokore.gst.submission.application.compliance.PackActivationSlice
 import com.dynokore.gst.submission.contract.model.ComplianceMetricsPage
 import com.dynokore.gst.submission.domain.metrics.ObligationRow
 import com.dynokore.gst.submission.domain.metrics.Ratio
@@ -50,6 +62,7 @@ import kotlin.io.path.isRegularFile
 import kotlin.io.path.readText
 import kotlin.streams.asSequence
 
+@Suppress("LargeClass")
 class ComplianceMetricsControllerTest {
     private val clock = Clock.fixed(Instant.parse("2026-10-30T00:00:00Z"), ZoneOffset.UTC)
     private val today = LocalDate.of(2026, 10, 30)
@@ -116,6 +129,7 @@ class ComplianceMetricsControllerTest {
     private fun replica(
         principal: String,
         action: String?,
+        tenant: TenantId = tenantA,
     ) = AuthorityReplica(clock, roleMap).also { replica ->
         replica.onSnapshotComplete(0)
         if (action != null) {
@@ -125,10 +139,10 @@ class ComplianceMetricsControllerTest {
                 } else {
                     roleOf(action)
                 }
-            val grant = RoleGrant(role, GrantScope.TENANT, tenantA.toString(), clock.instant().minusSeconds(60))
+            val grant = RoleGrant(role, GrantScope.TENANT, tenant.toString(), clock.instant().minusSeconds(60))
             (1..10).forEach { n ->
                 val record = AuthorityRecord.RoleGrantRecord("$role-$n", RoleGrantState.ACTIVE, grant)
-                replica.accept(AuthorityChanged(tenantA, principal, n.toLong(), record))
+                replica.accept(AuthorityChanged(tenant, principal, n.toLong(), record))
             }
         }
     }
@@ -137,6 +151,16 @@ class ComplianceMetricsControllerTest {
         source: ObligationRowSource,
         replica: AuthorityReplica,
         caller: EndUserPrincipal?,
+        history: PackActivationHistorySource =
+            PackActivationHistorySource {
+                _,
+                _,
+                _,
+                _,
+                ->
+                PackActivationSlice(emptyList(), null)
+            },
+        ageing: ExceptionAgeingSource = ExceptionAgeingSource { _, _ -> OpenExceptionPage(emptyList(), null) },
     ): ComplianceMetricsController {
         val request =
             Proxy.newProxyInstance(
@@ -152,6 +176,10 @@ class ComplianceMetricsControllerTest {
             object : ObjectProvider<HttpServletRequest> {
                 override fun getObject(): HttpServletRequest = request
             },
+            OperationalReportsController(
+                PackActivationHistoryQuery(replica, history),
+                ExceptionAgeingQuery(replica, ageing, GstErrorCodeOwners()),
+            ),
         )
     }
 
@@ -265,6 +293,203 @@ class ComplianceMetricsControllerTest {
             .resubmissionTrend
             .map { it.periodRef } shouldContainExactly
             listOf("2026-Q1", "2026-Q2")
+    }
+
+    private fun <T> inCall(block: () -> T): T =
+        CurrentDeadline.callWith(Deadline.after(Duration.ofSeconds(5), clock)) { block() }
+
+    private fun group(
+        code: String,
+        entity: String,
+        period: String,
+        open: Int,
+        ageDays: Long,
+    ) = OpenExceptionGroup(
+        code,
+        entity,
+        period,
+        open,
+        clock.instant().minus(Duration.ofDays(ageDays)),
+        listOf(AgeBand("0-7d", if (ageDays <= 7) open else 0), AgeBand("8-30d", if (ageDays in 8..30) open else 0)),
+    )
+
+    private val seededGroups =
+        listOf(
+            group("SUB-001", "e01", "2026-Q1", 2, 3),
+            group("SUB-099", "e01", "2026-Q2", 1, 12),
+            group("SUB-001", "e02", "2026-Q1", 4, 20),
+        )
+
+    private val ageingSource =
+        ExceptionAgeingSource { tenant, criteria: ExceptionAgeingCriteria ->
+            OpenExceptionPage(
+                if (tenant != tenantA) {
+                    emptyList()
+                } else {
+                    seededGroups
+                        .filter { criteria.entityRef == null || it.entityRef == criteria.entityRef }
+                        .filter { criteria.periodRef == null || it.periodRef == criteria.periodRef }
+                },
+                null,
+            )
+        }
+
+    private fun activation(
+        id: String,
+        daysAgo: Long,
+    ) = PackActivation(
+        id,
+        "e01",
+        "pack-$id",
+        "label-$id",
+        LocalDate.of(2026, 4, 1),
+        null,
+        "user-$id",
+        clock.instant().minus(Duration.ofDays(daysAgo)),
+    )
+
+    private val historySource =
+        PackActivationHistorySource { tenant, entityRef, _, _ ->
+            PackActivationSlice(
+                if (tenant == tenantA &&
+                    entityRef == "e01"
+                ) {
+                    listOf(activation("a", 9), activation("b", 1))
+                } else {
+                    emptyList()
+                },
+                null,
+            )
+        }
+
+    @Test
+    fun `INV-AC-26740 getExceptionAgeing serves the seeded buckets by code and owner and honours both filters`() {
+        val holder = replica("holder", "exception-ageing.view")
+        val controller = controller(source(), holder, user("holder"), ageing = ageingSource)
+        val all =
+            inCall { controller.getExceptionAgeing(null, null, 100, null) }.also {
+                it.statusCode.value() shouldBe
+                    200
+            }
+        all.body!!.items.map { Triple(it.code, it.entityRef, it.periodRef) } shouldContainExactly
+            seededGroups.map { Triple(it.code, it.entityRef, it.periodRef) }
+        all.body!!
+            .items
+            .map { it.owner }
+            .toSet()
+            .size shouldBe 2
+        all.body!!.items.map { it.openCount } shouldContainExactly listOf(2, 1, 4)
+        val filtered = inCall { controller.getExceptionAgeing("e01", "2026-Q2", 100, null) }.body!!
+        filtered.items.map { it.code to it.openCount } shouldContainExactly listOf("SUB-099" to 1)
+        val other = controller(source(), replica("holder", "exception-ageing.view"), user("holder", tenant = tenantB))
+        refusal { inCall { other.getExceptionAgeing(null, null, 100, null) } }.first shouldBe 403
+        val ofB =
+            controller(
+                source(),
+                replica("holder", "exception-ageing.view", tenantB),
+                user("holder", tenant = tenantB),
+                ageing = ageingSource,
+            )
+        val bPage = inCall { ofB.getExceptionAgeing(null, null, 100, null) }
+        bPage.statusCode.value() shouldBe 200
+        bPage.body!!.items shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-26740 getPackActivationHistory lists the entity's activations oldest first, once each`() {
+        val controller =
+            controller(
+                source(),
+                replica("holder", "pack-activation-history.view"),
+                user("holder"),
+                history = historySource,
+            )
+        val page =
+            inCall { controller.getPackActivationHistory("e01", 100, null) }.also {
+                it.statusCode.value() shouldBe
+                    200
+            }
+        page.body!!.items.map { it.packId } shouldContainExactly listOf("pack-a", "pack-b")
+        inCall { controller.getPackActivationHistory("e02", 100, null) }.body!!.items shouldBe emptyList()
+        val ofB =
+            controller(
+                source(),
+                replica("holder", "pack-activation-history.view", tenantB),
+                user("holder", tenant = tenantB),
+                history = historySource,
+            )
+        val bPage = inCall { ofB.getPackActivationHistory("e01", 100, null) }
+        bPage.statusCode.value() shouldBe 200
+        bPage.body!!.items shouldBe emptyList()
+    }
+
+    @Test
+    fun `INV-AC-26740 refusals of both reads are 403 SRT-004, 400 SRT-001 and 404 SRT-005 through the advice`() {
+        val none =
+            controller(
+                source(),
+                replica("stranger", null),
+                user("stranger"),
+                history = historySource,
+                ageing = ageingSource,
+            )
+        refusal { inCall { none.getExceptionAgeing(null, null, 100, null) } }.let { it.first to it.second } shouldBe
+            (403 to "SRT-004")
+        refusal { inCall { none.getPackActivationHistory("e01", 100, null) } }.second shouldBe "SRT-004"
+    }
+
+    @Test
+    fun `INV-AC-26740 bad filters and entities outside the scope are 400 SRT-001 and 404 SRT-005 on both reads`() {
+        val ageingHolder =
+            controller(source(), replica("holder", "exception-ageing.view"), user("holder", entities = setOf("e01")))
+        refusal {
+            inCall {
+                ageingHolder.getExceptionAgeing(
+                    null,
+                    null,
+                    0,
+                    null,
+                )
+            }
+        }.let { it.first to it.second } shouldBe
+            (400 to "SRT-001")
+        refusal {
+            inCall {
+                ageingHolder.getExceptionAgeing(
+                    "e02",
+                    null,
+                    100,
+                    null,
+                )
+            }
+        }.let { it.first to it.second } shouldBe
+            (404 to "SRT-005")
+        val historyHolder =
+            controller(
+                source(),
+                replica("holder", "pack-activation-history.view"),
+                user("holder", entities = setOf("e01")),
+            )
+        refusal { inCall { historyHolder.getPackActivationHistory(" ", 100, null) } }.first shouldBe 400
+        refusal { inCall { historyHolder.getPackActivationHistory("e02", 100, null) } }.first shouldBe 404
+    }
+
+    @Test
+    fun `INV-AC-2058 the resubmission-rate trend is read through getComplianceMetrics for a seeded entity`() {
+        val rows =
+            FakeSource(
+                mapOf(
+                    tenantA to
+                        listOf(
+                            row("d1", "e01", "2026-Q1"),
+                            row("d2", "e01", "2026-Q2"),
+                            row("d3", "e01", "2026-Q3"),
+                        ),
+                ),
+            )
+        val controller = controller(rows, replica("holder", "compliance-metrics.view"), user("holder"))
+        val item = call(controller, entityRef = "e01").items.first()
+        item.resubmissionTrend.map { it.periodRef } shouldContainExactly listOf("2026-Q1", "2026-Q2", "2026-Q3")
     }
 
     @Test

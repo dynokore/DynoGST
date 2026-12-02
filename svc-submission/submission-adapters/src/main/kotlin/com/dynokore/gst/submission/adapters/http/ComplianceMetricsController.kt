@@ -13,6 +13,8 @@ import com.dynokore.gst.submission.contract.model.ComplianceMetricsEntryCoverage
 import com.dynokore.gst.submission.contract.model.ComplianceMetricsEntryDeadline
 import com.dynokore.gst.submission.contract.model.ComplianceMetricsEntryResubmissionTrendInner
 import com.dynokore.gst.submission.contract.model.ComplianceMetricsPage
+import com.dynokore.gst.submission.contract.model.ExceptionAgeingPage
+import com.dynokore.gst.submission.contract.model.PackActivationHistoryPage
 import com.dynokore.gst.submission.contract.model.Ratio
 import com.dynokore.gst.submission.domain.metrics.SignalState
 import com.dynokore.platform.outboxandqueue.EntityRef
@@ -67,11 +69,30 @@ class ComplianceRefusalAdvice {
  * filters that produced it, no offset and no total.
  */
 @RestController
+@Suppress("TooManyFunctions") // the generated MetricsApi has three operations; the rest are private helpers
 open class ComplianceMetricsController(
     private val query: ComplianceMetricsQuery,
     private val clock: Clock,
     private val requests: ObjectProvider<HttpServletRequest>,
+    private val reports: OperationalReportsController,
 ) : MetricsApi {
+    /** `getExceptionAgeing` (INV-REQ-980): forwarded to [OperationalReportsController]. */
+    override fun getExceptionAgeing(
+        entityRef: String?,
+        periodRef: String?,
+        limit: Int,
+        cursor: String?,
+    ): ResponseEntity<ExceptionAgeingPage> =
+        ResponseEntity.ok(reports.exceptionAgeing(caller(), entityRef, periodRef, limit, cursor))
+
+    /** `getPackActivationHistory` (INV-REQ-980): forwarded to [OperationalReportsController]. */
+    override fun getPackActivationHistory(
+        entityRef: String,
+        limit: Int,
+        cursor: String?,
+    ): ResponseEntity<PackActivationHistoryPage> =
+        ResponseEntity.ok(reports.packActivationHistory(caller(), entityRef, limit, cursor))
+
     override fun getComplianceMetrics(
         entityRef: String?,
         periodRef: String?,
