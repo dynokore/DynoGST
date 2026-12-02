@@ -59,7 +59,7 @@ class SubmissionTypeDecidedConsumerConfiguration {
     ): BuildTrigger = BuildTrigger(inputs, decisions, jobs)
 
     /**
-     * Dead-letter replay with two inbox consumers: each replayed item goes to the consumer of its envelope type, and
+     * Dead-letter replay with three inbox consumers: each replayed item goes to the consumer of its envelope type, and
      * an item of any other type stays queued (fail closed). The platform default is ambiguous with two consumers.
      */
     @Bean
@@ -71,12 +71,17 @@ class SubmissionTypeDecidedConsumerConfiguration {
         clock: Clock,
         @Qualifier("versionFactsConsumer") versionFacts: JdbcInboxConsumer,
         @Qualifier("submissionTypeDecidedConsumer") decisions: JdbcInboxConsumer,
+        @Qualifier("accessPointRouteChangedConsumer") routes: JdbcInboxConsumer,
     ): ReplayDelivery =
         TypeRoutingReplayDelivery(
             // the replay items are queued under the consumer name; the default queue claims only unnamed items
             JdbcWorkQueue(scope, dsl, SCHEMA, limiter, clock, CONSUMER),
             scope,
-            mapOf(VERSION_FACTS_TYPE to versionFacts, TYPE to decisions),
+            mapOf(
+                VERSION_FACTS_TYPE to versionFacts,
+                TYPE to decisions,
+                AccessPointRouteChangedConsumerConfiguration.TYPE to routes,
+            ),
         )
 
     @Bean
