@@ -33,6 +33,9 @@ dependencies {
     implementation(libs.springBoot.starterActuator)
     implementation(libs.springBoot.starterJdbc)
     runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.springBoot.flyway)
+    runtimeOnly(libs.flyway.core)
+    runtimeOnly(libs.flyway.databasePostgresql)
     testImplementation(libs.springBoot.starterTest)
     testImplementation(libs.platform.konsistRules)
     testImplementation(libs.testcontainers.postgresql)
@@ -47,3 +50,14 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
+tasks.withType<Test>().configureEach {
+    dependsOn(tasks.bootJar)
+    systemProperty(
+        "gst.boot.jar",
+        tasks.bootJar
+            .get()
+            .archiveFile
+            .get()
+            .asFile.path,
+    )
+}
