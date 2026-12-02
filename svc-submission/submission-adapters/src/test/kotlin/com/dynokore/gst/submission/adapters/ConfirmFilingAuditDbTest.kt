@@ -387,10 +387,6 @@ class ConfirmFilingAuditDbTest {
         ClosedErrorCode.CONTRACT_VIOLATION.code shouldBe "SRT-001"
     }
 
-    // The case "Forbidden with mayPerform" is deliberately absent (ruling INV-CS-31779, option 1):
-    // the replica pinned in this repository grants a machine principal by kind, so that result
-    // cannot occur for a machine through the real use case.
-    // No production class is opened and no port is added to reach it.
     @Test
     fun `INV-AC-30372 b a denied permission without mayPerform writes one refused row with SRT-004`() {
         assertRefused(controller(machine("mp-3", "E2")), "P", "A1", "SRT-004", "mp-3")
