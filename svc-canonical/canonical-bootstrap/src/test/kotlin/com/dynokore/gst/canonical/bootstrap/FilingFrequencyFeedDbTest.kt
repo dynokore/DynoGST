@@ -192,14 +192,9 @@ class FilingFrequencyFeedDbTest {
                 "canonical.prepared_reassignment where tenant_id = '${tenant.value}' order by reassignment_id",
         )
 
-    private fun snapshot(tenant: TenantId): List<List<String?>> =
-        rows(
-            "select to_jsonb(d)::text from canonical.document d where tenant_id = '${tenant.value}' order by doc_uuid",
-        ) +
-            rows(
-                "select to_jsonb(a)::text from canonical.submission_acknowledgement a " +
-                    "where tenant_id = '${tenant.value}' order by doc_uuid, version",
-            )
+    private fun snapshot(): List<List<String?>> =
+        rows("select to_jsonb(d)::text from canonical.document d order by doc_uuid") +
+            rows("select to_jsonb(a)::text from canonical.submission_acknowledgement a order by doc_uuid, version")
 
     private fun Harness.scenario(): Pair<TenantId, UUID> {
         val t = TenantId(UUID.randomUUID())
@@ -223,7 +218,7 @@ class FilingFrequencyFeedDbTest {
     ) = run(dir) {
         val (t, _) = scenario()
         val other = TenantId(UUID.randomUUID())
-        val before = snapshot(t)
+        val before = snapshot()
         val firstId = "once-${UUID.randomUUID()}"
         send(data(transitional = "false"), t, eventId = firstId)
         consumer.pollOnce() shouldBe PollResult(applied = 1, ignored = 0, duplicates = 0, stale = 0, deadLettered = 0)
@@ -246,11 +241,8 @@ class FilingFrequencyFeedDbTest {
                     null,
                 ),
             )
-        snapshot(t) shouldBe before
-        rows(
-            "select count(*) from canonical.outbox where type like '%PeriodReassigned%' and tenant_id = '${t.value}'",
-        ) shouldBe
-            listOf(listOf("0"))
+        snapshot() shouldBe before
+        rows("select count(*) from canonical.outbox where type like '%PeriodReassigned%'") shouldBe listOf(listOf("0"))
         rows("select count(*) from canonical.outbox where tenant_id = '${t.value}'") shouldBe listOf(listOf("0"))
         prepared(other) shouldBe emptyList()
     }
