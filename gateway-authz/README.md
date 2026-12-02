@@ -88,7 +88,7 @@ INV-Q-4087, INV-Q-4089; contract INV-API-4001 (getRevocationList, getVerificatio
 | `rate-limits.signed-link-per-link` | 30 | may only be lowered (tighten-only) |
 | `token.issuer` | none (env `GATEWAY_AUTHZ_TOKEN_ISSUER`) | required: the machine-token issuer; not ready without it (INV-Q-4081) |
 | `token.audience` | none (env `GATEWAY_AUTHZ_TOKEN_AUDIENCE`) | required: the installation's public API; not ready without it (INV-Q-4081) |
-| `workload-tokens.directory` | none (env `GATEWAY_AUTHZ_WORKLOAD_TOKENS_DIRECTORY`) | required: the directory of the gateway's workload token files, one per backend audience; a blank value fails start-up (INV-Q-29840 A) |
+| `workload-tokens.directory` | `/var/run/secrets/backend-tokens` (env `GATEWAY_AUTHZ_WORKLOAD_TOKENS_DIRECTORY`) | the directory of the gateway's workload token files, one per backend audience; a blank value fails start-up (INV-Q-29840 A) |
 | `workload-tokens.max-token-bytes` | 8192 | the largest token file; the default is also the ceiling, a value below 64, above 8192 or not a whole number fails start-up |
 | `additional-identity-headers` | none | added to the fixed `X-Workload-Token`, `X-Deadline-Ms`; tighten-only (INV-Q-4099) |
 

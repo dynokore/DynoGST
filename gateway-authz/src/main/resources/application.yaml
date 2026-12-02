@@ -42,6 +42,10 @@ gateway-authz:
   token:
     issuer: ${GATEWAY_AUTHZ_TOKEN_ISSUER:}           # INV-Q-4081: the machine-token issuer; required (not ready without it)
     audience: ${GATEWAY_AUTHZ_TOKEN_AUDIENCE:}       # INV-Q-4081: the public API; required (not ready without it)
+  workload-tokens:
+    # INV-T-31681 (api-gateway chart) mounts the backend workload tokens here and sets the variable; twelve-factor III:
+    # config in the environment, overridable per deploy, and the image starts on its packaged default. A blank value still fails.
+    directory: ${GATEWAY_AUTHZ_WORKLOAD_TOKENS_DIRECTORY:/var/run/secrets/backend-tokens}
   access-svc:
     # INV-API-4001: access-svc's internal base URL, set by the api-gateway chart (base-url is absent here on purpose: the
     # client bean exists only when it is set, and a pod without it is never ready)
