@@ -46,6 +46,7 @@ class ExtAuthzService(
         val response = CheckResponse.newBuilder()
         if (decision.allowed) {
             val ok = OkHttpResponse.newBuilder().addAllHeadersToRemove(decision.headersToRemove)
+            decision.requestHeadersToAdd.forEach { (name, value) -> ok.addHeaders(header(name, value)) }
             decision.responseHeaders.forEach { (name, value) -> ok.addResponseHeadersToAdd(header(name, value)) }
             response.setStatus(Status.newBuilder().setCode(Code.OK_VALUE)).setOkResponse(ok)
         } else {

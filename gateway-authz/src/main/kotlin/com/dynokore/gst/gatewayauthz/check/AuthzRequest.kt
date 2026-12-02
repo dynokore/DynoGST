@@ -30,6 +30,9 @@ data class AuthzRequest(
         /** On a signed-link page route, the name of the path parameter that carries the link reference. */
         const val LINK_PARAMETER = "link-parameter"
 
+        /** The backend audience of the route: the file name of the gateway workload token to add (INV-Q-29840 A). */
+        const val WORKLOAD_AUDIENCE = "workload-audience"
+
         /** The AP notification route's adapter parameter (transport/openapi.yaml, API-27). */
         const val ADAPTER_PARAMETER = "adapterId"
     }

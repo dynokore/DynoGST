@@ -34,6 +34,7 @@ class GatewayAuthzWiringTest {
                 "service-runtime.workload-identity.audience=gateway-authz",
                 "gateway-authz.token.issuer=https://access.invoice.test",
                 "gateway-authz.token.audience=https://api.invoice.test",
+                "gateway-authz.workload-tokens.directory=/var/run/gateway-workload",
             )
             // Actuator's metrics auto-configuration provides the registry in the application.
             .withBean(MeterRegistry::class.java, { SimpleMeterRegistry() })
@@ -80,6 +81,38 @@ class GatewayAuthzWiringTest {
         runner.withPropertyValues("gateway-authz.additional-identity-headers=X-Extra").run { context ->
             context.getBean(GatewayAuthzProperties::class.java).identityHeaders shouldBe
                 listOf("x-workload-token", "x-deadline-ms", "x-extra")
+        }
+    }
+
+    private fun failureMessage(failure: Throwable?) =
+        generateSequence(failure) { it.cause }.joinToString { it.message.orEmpty() }
+
+    @Test
+    fun `INV-AC-31678 a blank workload token directory fails start-up naming the property`() {
+        listOf("", "   ").forEach { blank ->
+            runner.withPropertyValues("gateway-authz.workload-tokens.directory=$blank").run { context ->
+                (context.startupFailure != null) shouldBe true
+                failureMessage(context.startupFailure) shouldContain "gateway-authz.workload-tokens.directory"
+            }
+        }
+    }
+
+    @Test
+    fun `INV-AC-31678 the maximum token size defaults to 8192 and a value outside 64 to 8192 fails start-up`() {
+        runner.run { context ->
+            context.startupFailure shouldBe null
+            context.getBean(GatewayAuthzProperties::class.java).workloadTokens.maxTokenBytes shouldBe 8192
+        }
+        listOf("64", "8192").forEach {
+            runner.withPropertyValues("gateway-authz.workload-tokens.max-token-bytes=$it").run { context ->
+                context.startupFailure shouldBe null
+            }
+        }
+        listOf("63", "8193", "0", "-1", "abc").forEach {
+            runner.withPropertyValues("gateway-authz.workload-tokens.max-token-bytes=$it").run { context ->
+                (context.startupFailure != null) shouldBe true
+                failureMessage(context.startupFailure) shouldContain "gateway-authz.workload-tokens.max-token-bytes"
+            }
         }
     }
 

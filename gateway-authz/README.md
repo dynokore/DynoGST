@@ -42,8 +42,17 @@ INV-Q-4087, INV-Q-4089; contract INV-API-4001 (getRevocationList, getVerificatio
   in the error envelope. Every token the gateway validates is a machine token: a `scope` that is not exactly one API-23 machine
   scope is 401 (INV-Q-4085 A). An admitted
   request keeps Authorization, traceparent and X-Correlation-Id unchanged and loses the inbound identity headers
-  `X-Workload-Token` and `X-Deadline-Ms` (fixed, INV-Q-4099) plus `gateway-authz.additional-identity-headers`
-  (`token/`).
+  `X-Deadline-Ms` (fixed, INV-Q-4099) plus `gateway-authz.additional-identity-headers` (`token/`); a client
+  `X-Workload-Token` is never forwarded.
+- **The gateway's own workload token** (INV-Q-29840 A, NIST SP 800-207): every allowed request gets exactly one request
+  header `X-Workload-Token` (append action overwrite-or-add) with the content of the file named by the route's context
+  key `workload-audience` in `gateway-authz.workload-tokens.directory`. The audience must be a whole DNS-1123 label
+  (`^[a-z][a-z0-9-]{0,62}$`) and the file must resolve inside the directory; it is read fresh on every request, loses a
+  final line end only, and must be non-empty, at most `max-token-bytes`, with no whitespace or control character. A
+  missing or invalid audience is a configuration fault before any limit counts the request; an unreadable or invalid
+  file is a fault too (500 SRT-010, error log, `gateway_authz_route_configuration_faults_total`). A denied
+  request carries no token and its file is not read. Envoy applies the header to the upstream request only where the
+  route policy allows it (the chart's `headersToBackend`).
 - **Key material, refreshed in the background** (INV-Q-3973 A): the verification keys from access-svc's
   getVerificationKeys and the revocation list from getRevocationList (a snapshot, then deltas by sinceVersion, a new
   snapshot when access-svc answers with one), at least once a second with one request in flight, authenticated only
@@ -77,6 +86,8 @@ INV-Q-4087, INV-Q-4089; contract INV-API-4001 (getRevocationList, getVerificatio
 | `rate-limits.signed-link-per-link` | 30 | may only be lowered (tighten-only) |
 | `token.issuer` | none (env `GATEWAY_AUTHZ_TOKEN_ISSUER`) | required: the machine-token issuer; not ready without it (INV-Q-4081) |
 | `token.audience` | none (env `GATEWAY_AUTHZ_TOKEN_AUDIENCE`) | required: the installation's public API; not ready without it (INV-Q-4081) |
+| `workload-tokens.directory` | none (env `GATEWAY_AUTHZ_WORKLOAD_TOKENS_DIRECTORY`) | required: the directory of the gateway's workload token files, one per backend audience; a blank value fails start-up (INV-Q-29840 A) |
+| `workload-tokens.max-token-bytes` | 8192 | the largest token file; the default is also the ceiling, a value below 64, above 8192 or not a whole number fails start-up |
 | `additional-identity-headers` | none | added to the fixed `X-Workload-Token`, `X-Deadline-Ms`; tighten-only (INV-Q-4099) |
 
 A value outside its rule fails start-up, so a raised tighten-only setting is never applied.

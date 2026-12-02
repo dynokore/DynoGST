@@ -9,11 +9,14 @@ import com.dynokore.gst.gatewayauthz.refresh.StubAccessSvc
 import com.dynokore.gst.gatewayauthz.token.AccessTokenVerifier
 import com.dynokore.gst.gatewayauthz.token.TestTokens
 import com.dynokore.gst.gatewayauthz.token.TokenSettings
+import com.dynokore.gst.gatewayauthz.token.WorkloadTokenFiles
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
 
 /** The route-scope check of the machine API (INV-T-9044, INV-Q-9038 A, INV-Q-9032 A). */
 class ExtAuthorizerScopeTest {
@@ -22,6 +25,8 @@ class ExtAuthorizerScopeTest {
     private val tokens = TestTokens()
     private val accessSvc = StubAccessSvc().apply { keys = listOf(tokens.verificationKey) }
     private val cache = KeyMaterialCache()
+    private val gatewayDir: Path =
+        Files.createTempDirectory("gateway-files").also { Files.writeString(it.resolve("access-svc"), "gw") }
 
     // One counted request per principal and window: a second counted request is 429, so a refusal that reached the
     // limiter would show on the next allowed request.
@@ -32,6 +37,7 @@ class ExtAuthorizerScopeTest {
             ProtectiveRateLimiter(RateLimitSettings(machinePerPrincipal = 1), readyReplicas = 1, clock = clock),
             listOf("x-workload-token"),
             RouteConfigurationFaults(registry),
+            WorkloadTokenFiles(gatewayDir, 8192),
         )
 
     @BeforeEach
@@ -46,7 +52,7 @@ class ExtAuthorizerScopeTest {
     ) = AuthzRequest(
         headers = listOfNotNull(bearer?.let { "authorization" to "Bearer $it" }).toMap() + ("traceparent" to TRACE),
         path = "/v1/invoices",
-        context = mapOf("route-class" to routeClass) + context,
+        context = mapOf("route-class" to routeClass, "workload-audience" to "access-svc") + context,
     )
 
     private fun mint(

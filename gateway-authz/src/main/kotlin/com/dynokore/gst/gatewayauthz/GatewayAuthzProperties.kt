@@ -3,6 +3,7 @@ package com.dynokore.gst.gatewayauthz
 import com.dynokore.gst.gatewayauthz.ratelimit.RateLimitSettings
 import com.dynokore.gst.gatewayauthz.staleness.StalenessBound
 import com.dynokore.gst.gatewayauthz.token.TokenSettings
+import com.dynokore.gst.gatewayauthz.token.WorkloadTokenFiles
 import com.dynokore.platform.serviceruntime.identity.WorkloadToken
 import com.dynokore.platform.serviceruntime.resilience.Deadline
 import org.springframework.boot.context.properties.ConfigurationProperties
@@ -25,6 +26,7 @@ data class GatewayAuthzProperties(
     val token: TokenSettings = TokenSettings(),
     val additionalIdentityHeaders: List<String> = emptyList(),
     val accessSvc: AccessSvcSettings = AccessSvcSettings(),
+    val workloadTokens: WorkloadTokenSettings = WorkloadTokenSettings(),
 ) {
     /**
      * The inbound identity headers removed from every admitted request (coordinator ruling INV-Q-4099): the fixed
@@ -38,6 +40,23 @@ data class GatewayAuthzProperties(
         val FIXED_IDENTITY_HEADERS = listOf(WorkloadToken.HEADER_NAME, Deadline.HEADER_NAME)
 
         private const val DEFAULT_REFRESH_MILLIS = 500L
+    }
+}
+
+/**
+ * The gateway's workload token files (INV-Q-29840 A): the [directory] holding one file per backend audience (required;
+ * a blank value fails start-up) and the largest token file, [maxTokenBytes] (default and ceiling 8192, floor 64).
+ */
+data class WorkloadTokenSettings(
+    val directory: String = "",
+    val maxTokenBytes: Int = WorkloadTokenFiles.DEFAULT_MAX_TOKEN_BYTES,
+) {
+    init {
+        require(directory.isNotBlank()) { "gateway-authz.workload-tokens.directory is required" }
+        require(maxTokenBytes in WorkloadTokenFiles.MIN_MAX_TOKEN_BYTES..WorkloadTokenFiles.DEFAULT_MAX_TOKEN_BYTES) {
+            "gateway-authz.workload-tokens.max-token-bytes must be from ${WorkloadTokenFiles.MIN_MAX_TOKEN_BYTES} to " +
+                "${WorkloadTokenFiles.DEFAULT_MAX_TOKEN_BYTES}, not $maxTokenBytes"
+        }
     }
 }
 

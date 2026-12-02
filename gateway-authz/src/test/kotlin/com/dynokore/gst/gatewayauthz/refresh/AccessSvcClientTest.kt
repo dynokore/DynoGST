@@ -154,6 +154,7 @@ class AccessSvcClientTest {
                 "service-runtime.workload-identity.token-path=$tokenFile",
                 "gateway-authz.token.issuer=https://access.invoice.test",
                 "gateway-authz.token.audience=https://api.invoice.test",
+                "gateway-authz.workload-tokens.directory=/var/run/gateway-workload",
                 "gateway-authz.access-svc.base-url=$baseUrl",
             ).withBean(MeterRegistry::class.java, { SimpleMeterRegistry() })
             .run { context ->
@@ -172,8 +173,10 @@ class AccessSvcClientTest {
         ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(ServiceRuntimeConfiguration::class.java))
             .withUserConfiguration(GatewayAuthzConfiguration::class.java)
-            .withPropertyValues("service-runtime.workload-identity.audience=gateway-authz")
-            .withBean(MeterRegistry::class.java, { SimpleMeterRegistry() })
+            .withPropertyValues(
+                "service-runtime.workload-identity.audience=gateway-authz",
+                "gateway-authz.workload-tokens.directory=/var/run/gateway-workload",
+            ).withBean(MeterRegistry::class.java, { SimpleMeterRegistry() })
             .run { context ->
                 context.getBeansOfType(KeyMaterialSource::class.java).size shouldBe 0
             }

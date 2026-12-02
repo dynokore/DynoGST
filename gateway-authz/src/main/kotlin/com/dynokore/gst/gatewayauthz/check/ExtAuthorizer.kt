@@ -7,6 +7,8 @@ import com.dynokore.gst.gatewayauthz.ratelimit.RouteClass
 import com.dynokore.gst.gatewayauthz.refresh.KeyMaterialCache
 import com.dynokore.gst.gatewayauthz.token.AccessTokenVerifier
 import com.dynokore.gst.gatewayauthz.token.VerifiedToken
+import com.dynokore.gst.gatewayauthz.token.WorkloadTokenFiles
+import com.dynokore.platform.serviceruntime.identity.WorkloadToken
 import java.time.Clock
 
 /**
@@ -15,7 +17,8 @@ import java.time.Clock
  * [verifier] (INV-Q-4081) and against the cached revocation list (INV-Q-4008) and the protective limits (INV-REQ-825 b5
  * and b6); on the signed-link page and AP notification routes no token, a limit per link or per AP adapter; on console
  * routes neither (owner ruling INV-Q-4085 A). The internal-only headers are removed from every admitted request
- * (INV-Q-4099).
+ * (INV-Q-4099), and the gateway's own workload token of the route's backend audience replaces the client's
+ * (INV-Q-29840 A).
  */
 class ExtAuthorizer(
     private val cache: KeyMaterialCache,
@@ -23,11 +26,46 @@ class ExtAuthorizer(
     private val limiter: ProtectiveRateLimiter,
     private val identityHeaders: List<String>,
     private val faults: RouteConfigurationFaults,
+    private val gatewayTokens: WorkloadTokenFiles,
 ) {
     private val envelopes = ErrorEnvelopes()
     private val clock: Clock = verifier.clock
 
     fun check(request: AuthzRequest): AuthzDecision {
+        // The route key first: a missing or invalid audience is a fault before any limiter counts the request.
+        val audience =
+            request.context[AuthzRequest.WORKLOAD_AUDIENCE]?.takeIf {
+                WorkloadTokenFiles.AUDIENCE.matches(
+                    it,
+                )
+            }
+        val decision = if (audience == null) configurationFault(request) else classDecision(request)
+        // A denied decision is returned unchanged and its file is not read.
+        val token = if (audience != null && decision.allowed) gatewayTokens.read(audience) else null
+        return when {
+            audience == null || !decision.allowed -> {
+                decision
+            }
+
+            token == null -> {
+                configurationFault(request)
+            }
+
+            else -> {
+                // The overwrite replaces a client X-Workload-Token, so that header is not also removed (no race).
+                val kept =
+                    decision.headersToRemove.filterNot {
+                        it.equals(
+                            WorkloadToken.HEADER_NAME,
+                            ignoreCase = true,
+                        )
+                    }
+                decision.copy(headersToRemove = kept, requestHeadersToAdd = mapOf(WorkloadToken.HEADER_NAME to token))
+            }
+        }
+    }
+
+    private fun classDecision(request: AuthzRequest): AuthzDecision {
         val routeClass = RouteClass.fromWire(request.context[AuthzRequest.ROUTE_CLASS])
         return when (routeClass) {
             RouteClass.MACHINE_API -> machineApi(request)
@@ -140,20 +178,21 @@ class ExtAuthorizer(
         }
     }
 
-    private fun bearerOf(authorization: String?): String? {
-        val parts = authorization?.trim()?.split(' ', limit = 2) ?: return null
-        return parts
-            .takeIf { it.size == 2 && it[0].equals(BEARER, ignoreCase = true) }
-            ?.get(1)
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-    }
-
     private companion object {
-        const val BEARER = "Bearer"
         const val HTTP_OK = 200
         const val INGEST = "ingest"
         const val CERTIFICATION = "certification"
         const val SANDBOX = "SANDBOX"
     }
+}
+
+private const val BEARER = "Bearer"
+
+private fun bearerOf(authorization: String?): String? {
+    val parts = authorization?.trim()?.split(' ', limit = 2) ?: return null
+    return parts
+        .takeIf { it.size == 2 && it[0].equals(BEARER, ignoreCase = true) }
+        ?.get(1)
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
 }

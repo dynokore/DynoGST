@@ -23,6 +23,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse.BodyHandlers
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
@@ -41,6 +42,7 @@ class ExtAuthzSocketTest {
     @Test
     fun `Check over the Unix socket allows a valid token, refuses a missing one, and its latency is measured`() {
         val socket = dir.resolve("ext-authz.sock")
+        Files.writeString(dir.resolve("access-svc"), "gw-over-socket\n")
         val tokens = TestTokens()
         val context = start(socket)
         val group = MultiThreadIoEventLoopGroup(1, EpollIoHandler.newFactory())
@@ -60,7 +62,9 @@ class ExtAuthzSocketTest {
 
             val allowed = stub.check(checkRequest(token))
             allowed.status.code shouldBe 0
-            allowed.okResponse.headersToRemoveList shouldBe listOf("x-workload-token", "x-deadline-ms")
+            allowed.okResponse.headersToRemoveList shouldBe listOf("x-deadline-ms")
+            allowed.okResponse.headersList.map { it.header.key to it.header.value } shouldBe
+                listOf("X-Workload-Token" to "gw-over-socket")
             allowed.okResponse.responseHeadersToAddList
                 .map(HeaderValueOption::getHeader)
                 .map { it.key } shouldBe
@@ -85,6 +89,7 @@ class ExtAuthzSocketTest {
             "--spring.grpc.server.netty.domain-socket-path=$socket",
             "--gateway-authz.token.issuer=${TestTokens.ISSUER}",
             "--gateway-authz.token.audience=${TestTokens.AUDIENCE}",
+            "--gateway-authz.workload-tokens.directory=$dir",
             "--gateway-authz.rate-limits.machine-per-principal=1000000",
             "--gateway-authz.rate-limits.machine-per-tenant=1000000",
         )
@@ -137,6 +142,7 @@ class ExtAuthzSocketTest {
                     .newBuilder()
                     .setRequest(AttributeContext.Request.newBuilder().setHttp(http))
                     .putContextExtensions("route-class", "machine-api")
+                    .putContextExtensions("workload-audience", "access-svc")
                     .putContextExtensions("required-scope", "ingest"),
             ).build()
     }

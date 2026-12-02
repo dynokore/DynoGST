@@ -15,12 +15,14 @@ import com.dynokore.gst.gatewayauthz.staleness.StalenessBound
 import com.dynokore.gst.gatewayauthz.staleness.StalenessMetrics
 import com.dynokore.gst.gatewayauthz.token.AccessTokenVerifier
 import com.dynokore.gst.gatewayauthz.token.TokenSettings
+import com.dynokore.gst.gatewayauthz.token.WorkloadTokenFiles
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
+import java.nio.file.Path
 import java.time.Clock
 
 /**
@@ -103,6 +105,7 @@ class GatewayAuthzConfiguration {
             limiter,
             properties.identityHeaders,
             RouteConfigurationFaults(registry.ifAvailable),
+            WorkloadTokenFiles(Path.of(properties.workloadTokens.directory), properties.workloadTokens.maxTokenBytes),
         )
 
     /** The Check service; Spring Boot's gRPC server serves every BindableService bean (INV-Q-4077). */

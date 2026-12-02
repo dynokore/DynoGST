@@ -10,11 +10,15 @@ import com.dynokore.gst.gatewayauthz.revocation.Entries
 import com.dynokore.gst.gatewayauthz.token.AccessTokenVerifier
 import com.dynokore.gst.gatewayauthz.token.TestTokens
 import com.dynokore.gst.gatewayauthz.token.TokenSettings
+import com.dynokore.gst.gatewayauthz.token.WorkloadTokenFiles
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Duration
 
 class ExtAuthorizerTest {
@@ -23,6 +27,8 @@ class ExtAuthorizerTest {
     private val tokens = TestTokens()
     private val accessSvc = StubAccessSvc().apply { keys = listOf(tokens.verificationKey) }
     private val cache = KeyMaterialCache()
+    private val gatewayDir: Path = Files.createTempDirectory("gateway-files")
+    private val gatewayFiles = WorkloadTokenFiles(gatewayDir, 8192)
     private val refresher = KeyMaterialRefresher(accessSvc, cache, clock)
     private val authorizer =
         ExtAuthorizer(
@@ -31,13 +37,19 @@ class ExtAuthorizerTest {
             ProtectiveRateLimiter(RateLimitSettings(signedLinkPerLink = 2), readyReplicas = 1, clock = clock),
             listOf("x-workload-token", "x-deadline-ms"),
             RouteConfigurationFaults(registry),
+            gatewayFiles,
         )
+
+    init {
+        Files.writeString(gatewayDir.resolve("access-svc"), "gw-access-1\n")
+        Files.writeString(gatewayDir.resolve("console-bff"), "gw-console-1")
+    }
 
     private fun machine(token: String?) =
         AuthzRequest(
             headers = listOfNotNull(token?.let { "authorization" to "Bearer $it" }).toMap() + ("traceparent" to TRACE),
             path = "/v1/invoices",
-            context = mapOf("route-class" to "machine-api", "required-scope" to "ingest"),
+            context = mapOf("route-class" to "machine-api", "required-scope" to "ingest", AUD to "access-svc"),
         )
 
     private fun loaded() = refresher.refreshOnce()
@@ -47,7 +59,7 @@ class ExtAuthorizerTest {
         loaded()
         val decision = authorizer.check(machine(tokens.mint(clock.instant())))
         decision.allowed shouldBe true
-        decision.headersToRemove shouldBe listOf("x-workload-token", "x-deadline-ms")
+        decision.headersToRemove shouldBe listOf("x-deadline-ms")
         decision.headersToRemove.contains("authorization") shouldBe false
         decision.headersToRemove.contains("traceparent") shouldBe false
         decision.responseHeaders["RateLimit-Policy"] shouldBe "\"ingest\";q=600;w=60, \"tenant\";q=1200;w=60"
@@ -129,12 +141,17 @@ class ExtAuthorizerTest {
                 headers = mapOf("x-workload-token" to "forged", "x-deadline-ms" to "1"),
                 path = "/s/$ref?p=1",
                 context =
-                    mapOf("route-class" to "signed-link", "path-template" to template, "link-parameter" to "linkRef"),
+                    mapOf(
+                        "route-class" to "signed-link",
+                        "path-template" to template,
+                        "link-parameter" to "linkRef",
+                        AUD to "access-svc",
+                    ),
             )
         repeat(2) {
             val decision = authorizer.check(link("L-1"))
             decision.allowed shouldBe true
-            decision.headersToRemove shouldBe listOf("x-workload-token", "x-deadline-ms")
+            decision.headersToRemove shouldBe listOf("x-deadline-ms")
         }
         val refused = authorizer.check(link("L-1"))
         refused.status shouldBe 429
@@ -153,7 +170,7 @@ class ExtAuthorizerTest {
                 AuthzRequest(
                     headers = emptyMap(),
                     path = "/v1/ap/ap-1/notifications",
-                    context = mapOf("route-class" to "ap-notification", "path-template" to AP_TEMPLATE),
+                    context = mapOf("route-class" to "ap-notification", "path-template" to AP_TEMPLATE, AUD to ACCESS),
                 ),
             )
         decision.allowed shouldBe true
@@ -165,9 +182,9 @@ class ExtAuthorizerTest {
         loaded()
         val token = tokens.mint(clock.instant())
         listOf(
-            emptyMap(),
-            mapOf("route-class" to "other"),
-            mapOf("route-class" to "ap-notification", "path-template" to AP_TEMPLATE),
+            mapOf(AUD to "access-svc"),
+            mapOf("route-class" to "other", AUD to "access-svc"),
+            mapOf("route-class" to "ap-notification", "path-template" to AP_TEMPLATE, AUD to "access-svc"),
         ).forEach { context ->
             val decision = authorizer.check(machine(token).copy(context = context))
             decision.allowed shouldBe false
@@ -184,12 +201,12 @@ class ExtAuthorizerTest {
             AuthzRequest(
                 headers = mapOf("x-workload-token" to "forged", "x-deadline-ms" to "1", "cookie" to "__Host-s=1"),
                 path = "/v1/exceptions",
-                context = mapOf("route-class" to "console"),
+                context = mapOf("route-class" to "console", AUD to "console-bff"),
             )
         repeat(5) {
             val decision = authorizer.check(console)
             decision.allowed shouldBe true
-            decision.headersToRemove shouldBe listOf("x-workload-token", "x-deadline-ms")
+            decision.headersToRemove shouldBe listOf("x-deadline-ms")
             decision.responseHeaders shouldBe emptyMap()
         }
     }
@@ -203,9 +220,275 @@ class ExtAuthorizerTest {
             decision.code shouldBe "SRT-003"
         }
     }
+}
 
-    private companion object {
-        const val TRACE = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
-        const val AP_TEMPLATE = "/v1/ap/{adapterId}/notifications"
+private const val AUD = "workload-audience"
+private const val ACCESS = "access-svc"
+private const val TRACE = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+private const val AP_TEMPLATE = "/v1/ap/{adapterId}/notifications"
+
+/** INV-AC-31678: the gateway workload token of the route's backend audience. */
+class ExtAuthorizerGatewayTokenTest {
+    private val clock = MutableClock()
+    private val registry = SimpleMeterRegistry()
+    private val tokens = TestTokens()
+    private val accessSvc = StubAccessSvc().apply { keys = listOf(tokens.verificationKey) }
+    private val cache = KeyMaterialCache()
+    private val gatewayDir: Path = Files.createTempDirectory("gateway-files")
+    private val refresher = KeyMaterialRefresher(accessSvc, cache, clock)
+
+    init {
+        Files.writeString(gatewayDir.resolve("access-svc"), "gw-access-1\n")
+        Files.writeString(gatewayDir.resolve("console-bff"), "gw-console-1")
+    }
+
+    private fun machine(token: String?) =
+        AuthzRequest(
+            headers = listOfNotNull(token?.let { "authorization" to "Bearer $it" }).toMap() + ("traceparent" to TRACE),
+            path = "/v1/invoices",
+            context = mapOf("route-class" to "machine-api", "required-scope" to "ingest", AUD to ACCESS),
+        )
+
+    private fun loaded() = refresher.refreshOnce()
+
+    private fun authorizerWith(
+        maxTokenBytes: Int = 8192,
+        identity: List<String> = listOf("x-workload-token", "x-deadline-ms"),
+    ) = ExtAuthorizer(
+        cache,
+        AccessTokenVerifier(TokenSettings(TestTokens.ISSUER, TestTokens.AUDIENCE), { cache.current().keys }, clock),
+        ProtectiveRateLimiter(RateLimitSettings(signedLinkPerLink = 2), readyReplicas = 1, clock = clock),
+        identity,
+        RouteConfigurationFaults(registry),
+        WorkloadTokenFiles(gatewayDir, maxTokenBytes),
+    )
+
+    private fun console(audience: String?) =
+        AuthzRequest(
+            headers = mapOf("x-workload-token" to "forged"),
+            path = "/v1/exceptions",
+            context = listOfNotNull("route-class" to "console", audience?.let { AUD to it }).toMap(),
+            requestId = "req-1",
+        )
+
+    private fun signedLink(
+        audience: String?,
+        ref: String = "L-1",
+    ) = AuthzRequest(
+        headers = mapOf("x-workload-token" to "forged"),
+        path = "/s/$ref",
+        context =
+            listOfNotNull(
+                "route-class" to "signed-link",
+                "path-template" to "/s/{linkRef}",
+                "link-parameter" to "linkRef",
+                audience?.let { AUD to it },
+            ).toMap(),
+    )
+
+    private fun checkResponse(
+        auth: ExtAuthorizer,
+        request: AuthzRequest,
+    ): io.envoyproxy.envoy.service.auth.v3.CheckResponse {
+        val out = mutableListOf<io.envoyproxy.envoy.service.auth.v3.CheckResponse>()
+        val observer =
+            object : io.grpc.stub.StreamObserver<io.envoyproxy.envoy.service.auth.v3.CheckResponse> {
+                override fun onNext(value: io.envoyproxy.envoy.service.auth.v3.CheckResponse) {
+                    out += value
+                }
+
+                override fun onError(t: Throwable) = throw t
+
+                override fun onCompleted() = Unit
+            }
+        val http =
+            io.envoyproxy.envoy.service.auth.v3.AttributeContext.HttpRequest
+                .newBuilder()
+                .setPath(request.path)
+                .putAllHeaders(request.headers)
+        val attributes =
+            io.envoyproxy.envoy.service.auth.v3.AttributeContext
+                .newBuilder()
+                .setRequest(
+                    io.envoyproxy.envoy.service.auth.v3.AttributeContext.Request
+                        .newBuilder()
+                        .setHttp(http),
+                ).putAllContextExtensions(request.context)
+        ExtAuthzService(auth).check(
+            io.envoyproxy.envoy.service.auth.v3.CheckRequest
+                .newBuilder()
+                .setAttributes(attributes)
+                .build(),
+            observer,
+        )
+        return out.single()
+    }
+
+    private fun faultCount() = registry.counter(RouteConfigurationFaults.METRIC).count()
+
+    @Test
+    fun `INV-AC-31678 an allowed request of each route class gets exactly the gateway token`() {
+        loaded()
+        val auth = authorizerWith(identity = listOf("x-workload-token", "x-deadline-ms", "X-Extra"))
+        val requests =
+            listOf(
+                machine(tokens.mint(clock.instant())).let {
+                    it.copy(headers = it.headers + ("x-workload-token" to "forged"))
+                },
+                console("access-svc"),
+                signedLink("access-svc"),
+                AuthzRequest(
+                    headers = mapOf("x-workload-token" to "forged"),
+                    path = "/v1/ap/ap-1/notifications",
+                    context = mapOf("route-class" to "ap-notification", "path-template" to AP_TEMPLATE, AUD to ACCESS),
+                ),
+            )
+        requests.forEach { request ->
+            val ok = checkResponse(auth, request).okResponse
+            ok.headersList.size shouldBe 1
+            ok.headersList[0].header.key shouldBe "X-Workload-Token"
+            ok.headersList[0].header.value shouldBe "gw-access-1"
+            ok.headersList[0].appendAction shouldBe
+                io.envoyproxy.envoy.config.core.v3.HeaderValueOption.HeaderAppendAction.OVERWRITE_IF_EXISTS_OR_ADD
+            ok.headersToRemoveList.map { it.lowercase() }.toSet() shouldBe setOf("x-deadline-ms", "x-extra")
+            ok.headersToRemoveList.size shouldBe 2
+            ok.toString() shouldNotContain "forged"
+        }
+        faultCount() shouldBe 0.0
+    }
+
+    @Test
+    fun `INV-AC-31678 each audience gets its own file and never the other`() {
+        val auth = authorizerWith()
+        val access = auth.check(console("access-svc")).requestHeadersToAdd
+        val bff = auth.check(console("console-bff")).requestHeadersToAdd
+        access shouldBe mapOf("X-Workload-Token" to "gw-access-1")
+        bff shouldBe mapOf("X-Workload-Token" to "gw-console-1")
+        (access == bff) shouldBe false
+    }
+
+    @Test
+    fun `INV-AC-31678 a missing or invalid audience is 500 SRT-010 before the limiter counts the request`() {
+        val auth = authorizerWith()
+        val bad =
+            listOf(null, "", "  ", "Access-Svc", "../access-svc", "access-svc/", "a/b", "access svc", "a".repeat(64))
+        var expected = 0.0
+        bad.forEach { audience ->
+            val decision = auth.check(signedLink(audience))
+            decision.allowed shouldBe false
+            decision.status shouldBe 500
+            decision.code shouldBe "SRT-010"
+            decision.body shouldNotContain "detail"
+            expected += 1
+            faultCount() shouldBe expected
+        }
+        // none of the faults used the signed-link limit (2 per window): both admissions are still free
+        auth.check(signedLink("access-svc")).allowed shouldBe true
+        auth.check(signedLink("access-svc")).allowed shouldBe true
+        auth.check(signedLink("access-svc")).status shouldBe 429
+    }
+
+    @Test
+    fun `INV-AC-31678 an empty, blank, spaced, oversized, directory or outside-link file is 500 SRT-010`() {
+        val auth = authorizerWith()
+        val file = gatewayDir.resolve("access-svc")
+        val outside = Files.createTempFile("outside", ".txt").also { Files.writeString(it, "outside-secret") }
+        val cases =
+            mapOf<String, () -> Unit>(
+                "empty" to { Files.writeString(file, "") },
+                "line end only" to { Files.writeString(file, "\n") },
+                "spaces" to { Files.writeString(file, "   ") },
+                "space inside" to { Files.writeString(file, "ab cd") },
+                "two line ends" to { Files.writeString(file, "abc\n\n") },
+                "oversized" to { Files.writeString(file, "a".repeat(8193)) },
+                "directory" to {
+                    Files.createDirectory(file)
+                },
+                "symlink outside" to {
+                    Files.createSymbolicLink(file, outside)
+                },
+            )
+        cases.forEach { (name, arrange) ->
+            Files.deleteIfExists(file)
+            if (Files.isDirectory(file)) Files.delete(file)
+            arrange()
+            val before = faultCount()
+            val decision = auth.check(console("access-svc"))
+            decision.status shouldBe 500
+            decision.code shouldBe "SRT-010"
+            decision.body shouldNotContain "detail"
+            decision.requestHeadersToAdd shouldBe emptyMap()
+            (faultCount() - before) shouldBe 1.0
+            name.isNotEmpty() shouldBe true
+        }
+        Files.deleteIfExists(file)
+        auth.check(console("unknown")).status shouldBe 500 // a valid name with no file
+        auth.check(console("access-svc")).status shouldBe 500 // the file is gone
+        outside.toFile().delete()
+    }
+
+    @Test
+    fun `INV-AC-31678 the configured maximum is the limit, 8192 by default`() {
+        val file = gatewayDir.resolve("access-svc")
+        Files.writeString(file, "a".repeat(8192))
+        authorizerWith().check(console("access-svc")).allowed shouldBe true
+        Files.writeString(file, "a".repeat(8193))
+        authorizerWith().check(console("access-svc")).status shouldBe 500
+        Files.writeString(file, "a".repeat(100))
+        authorizerWith(maxTokenBytes = 100).check(console("access-svc")).allowed shouldBe true
+        Files.writeString(file, "a".repeat(101))
+        authorizerWith(maxTokenBytes = 100).check(console("access-svc")).status shouldBe 500
+    }
+
+    @Test
+    fun `INV-AC-31678 an unreadable file is 500 SRT-010`() {
+        val file = gatewayDir.resolve("access-svc")
+        Files.setPosixFilePermissions(file, emptySet())
+        Assumptions.assumeFalse(Files.isReadable(file), "a user that ignores file modes")
+        authorizerWith().check(console("access-svc")).status shouldBe 500
+    }
+
+    @Test
+    fun `INV-AC-31678 a denied decision carries no token and the file is not read`() {
+        loaded()
+        val auth = authorizerWith()
+        Files.delete(gatewayDir.resolve("access-svc")) // an allowed decision would now be a 500
+        val unauthenticated = auth.check(machine(null))
+        val forbidden = auth.check(machine(tokens.mint(clock.instant(), scope = "reporting")))
+        listOf(unauthenticated to 401, forbidden to 403).forEach { (decision, status) ->
+            decision.status shouldBe status
+            decision.requestHeadersToAdd shouldBe emptyMap()
+            val sent = checkResponse(auth, machine(null)).deniedResponse.headersList.map { it.header.key }
+            sent.contains("X-Workload-Token") shouldBe false
+        }
+        // 429: two admissions, then the file disappears before the refused third request
+        val second = Files.createDirectory(Files.createTempDirectory("gw-limit").resolve("d"))
+        Files.writeString(second.resolve("access-svc"), "gw-x")
+        val limited =
+            ExtAuthorizer(
+                cache,
+                AccessTokenVerifier(
+                    TokenSettings(TestTokens.ISSUER, TestTokens.AUDIENCE),
+                    { cache.current().keys },
+                    clock,
+                ),
+                ProtectiveRateLimiter(RateLimitSettings(signedLinkPerLink = 1), readyReplicas = 1, clock = clock),
+                listOf("x-workload-token"),
+                RouteConfigurationFaults(registry),
+                WorkloadTokenFiles(second, 8192),
+            )
+        limited.check(signedLink("access-svc")).allowed shouldBe true
+        Files.delete(second.resolve("access-svc"))
+        val refused = limited.check(signedLink("access-svc"))
+        refused.status shouldBe 429
+        refused.requestHeadersToAdd shouldBe emptyMap()
+    }
+
+    @Test
+    fun `INV-AC-31678 the file is read fresh on every request`() {
+        val auth = authorizerWith()
+        auth.check(console("access-svc")).requestHeadersToAdd["X-Workload-Token"] shouldBe "gw-access-1"
+        Files.writeString(gatewayDir.resolve("access-svc"), "gw-access-2\n")
+        auth.check(console("access-svc")).requestHeadersToAdd["X-Workload-Token"] shouldBe "gw-access-2"
     }
 }

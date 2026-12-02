@@ -181,8 +181,12 @@ class ExtAuthzSocketPermissionsTest {
             "--spring.grpc.server.netty.domain-socket-path=$socket",
             "--gateway-authz.token.issuer=${TestTokens.ISSUER}",
             "--gateway-authz.token.audience=${TestTokens.AUDIENCE}",
+            "--gateway-authz.workload-tokens.directory=${gatewayFiles()}",
         )
     }
+
+    private fun gatewayFiles(): Path =
+        Files.createTempDirectory("gw-files").also { Files.writeString(it.resolve("access-svc"), "gw-perm-test") }
 
     private fun readiness(port: String?): Int {
         val request = HttpRequest.newBuilder(URI("http://localhost:$port/health/ready")).build()
@@ -203,6 +207,7 @@ class ExtAuthzSocketPermissionsTest {
                     .newBuilder()
                     .setRequest(AttributeContext.Request.newBuilder().setHttp(http))
                     .putContextExtensions("route-class", "machine-api")
+                    .putContextExtensions("workload-audience", "access-svc")
                     .putContextExtensions("required-scope", "ingest"),
             ).build()
     }
