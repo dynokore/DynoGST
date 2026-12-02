@@ -43,6 +43,7 @@ class CreatedSession(
  * INV-Q-2927 D to this one request-path adapter and to [SessionSweeper] only (owner answer of 2026-11-11 to the
  * answered design question of INV-T-14458, option A; best practice OWASP ASVS V3, NIST SP 800-53 AC-6).
  */
+@Suppress("TooManyFunctions") // one method per operation of the SessionStore port, plus the sweeper reads
 class JooqSessionStore(
     private val dsl: DSLContext,
     private val binding: PlatformTenantBinding,
@@ -151,23 +152,16 @@ class JooqSessionStore(
         sessionHash: String,
         now: Instant,
     ): StoredEndUserToken? {
-        val sealer = endUserTokens ?: return null
         val row =
-            platform {
-                dsl
-                    .selectFrom(CONSOLE_SESSION)
-                    .where(CONSOLE_SESSION.SESSION_ID_HASH.eq(sessionHash))
-                    .fetchOne()
-            } ?: return null
-        val ciphertext = row.endUserTokenCiphertext
-        val keyId = row.endUserTokenKeyId
-        val tenant = row.endUserTokenTenantId
-        val subject = row.endUserTokenSubject
-        val expiresAt = row.endUserTokenExpiresAt?.toInstant()
-        if (ciphertext == null || keyId == null || tenant == null || subject == null || expiresAt == null) return null
-        if (!expiresAt.isAfter(now)) return null
-        val token = sealer.open(sessionHash, tenant.toString(), subject, keyId, ciphertext) ?: return null
-        return StoredEndUserToken(tenant.toString(), subject, token, expiresAt)
+            endUserTokens?.let {
+                platform {
+                    dsl
+                        .selectFrom(CONSOLE_SESSION)
+                        .where(CONSOLE_SESSION.SESSION_ID_HASH.eq(sessionHash))
+                        .fetchOne()
+                }
+            }
+        return row?.let { openEndUserToken(it, sessionHash, now, checkNotNull(endUserTokens)) }
     }
 
     /** Sets `last_seen_at` in one update; the number of rows changed is returned (0 for an unknown hash). */
@@ -243,6 +237,31 @@ class JooqSessionStore(
             tenants: TenantContext,
             transactions: TransactionRunner,
         ): JooqSessionStore = JooqSessionStore(dsl, bindingOf(tenants), transactions)
+    }
+}
+
+/** The end-user token of a row; absent unless every column is set, the expiry is after [now] and the seal opens. */
+private fun openEndUserToken(
+    row: ConsoleSessionRecord,
+    sessionHash: String,
+    now: Instant,
+    sealer: EndUserTokenSealer,
+): StoredEndUserToken? {
+    val expiresAt = row.endUserTokenExpiresAt?.toInstant()?.takeIf { it.isAfter(now) }
+    val tenant = row.endUserTokenTenantId?.toString()
+    val columns = listOf(expiresAt, tenant, row.endUserTokenSubject, row.endUserTokenKeyId, row.endUserTokenCiphertext)
+    return if (columns.any { it == null }) {
+        null
+    } else {
+        val subject = checkNotNull(row.endUserTokenSubject)
+        sealer
+            .open(
+                sessionHash,
+                checkNotNull(tenant),
+                subject,
+                checkNotNull(row.endUserTokenKeyId),
+                checkNotNull(row.endUserTokenCiphertext),
+            )?.let { StoredEndUserToken(tenant, subject, it, checkNotNull(expiresAt)) }
     }
 }
 

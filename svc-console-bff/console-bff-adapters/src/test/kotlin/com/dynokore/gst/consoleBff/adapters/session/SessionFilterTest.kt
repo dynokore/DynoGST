@@ -5,8 +5,8 @@ import com.dynokore.gst.consoleBff.application.session.PrincipalStanding
 import com.dynokore.gst.consoleBff.application.session.SessionResolver
 import com.dynokore.gst.consoleBff.application.session.SessionRow
 import com.dynokore.gst.consoleBff.application.session.SessionStore
-import com.dynokore.gst.consoleBff.application.session.StoredEndUserToken
 import com.dynokore.gst.consoleBff.application.session.Standing
+import com.dynokore.gst.consoleBff.application.session.StoredEndUserToken
 import com.dynokore.gst.consoleBff.domain.session.SessionPolicy
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain

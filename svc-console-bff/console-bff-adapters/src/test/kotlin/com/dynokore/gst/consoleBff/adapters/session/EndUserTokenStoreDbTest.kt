@@ -210,7 +210,7 @@ class EndUserTokenStoreDbTest {
     }
 
     @Test
-    fun `INV-AC-31674 the cap on putEndUserToken stores a sealed form of 16384 and refuses 16385 with nothing stored`() {
+    fun `INV-AC-31674 putEndUserToken stores a sealed form of 16384 and refuses 16385 with nothing stored`() {
         fun token(size: Int) = "t".repeat(size - 28)
         val h = open()
         put(h, token = token(16384)) shouldBe true
@@ -224,7 +224,7 @@ class EndUserTokenStoreDbTest {
     }
 
     @Test
-    fun `INV-AC-31674 with maxCiphertextBytes 100 a sealed form of 100 is stored and 101 refused with nothing stored`() {
+    fun `INV-AC-31674 with maxCiphertextBytes 100 a sealed form of 100 is stored and 101 is refused`() {
         val small = store(100)
         val h = open()
         small.putEndUserToken(h, StoredEndUserToken(tenant, "u", "t".repeat(72), expires)) shouldBe true
