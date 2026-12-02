@@ -30,7 +30,8 @@ object PackReadinessEvents {
  * The inbox handler of `PackReadinessAcknowledged`: stores the answer in the consumer's transaction, so the answer, the
  * inbox row and the offset commit together. The fields are those of the contract's payload schema: `packIdentifier`
  * (resolved with `version` to exactly one platform pack type), `version`, `instance` (required, never the fence
- * participant: that is the service name of the envelope source, exactly `/gst/` and a producer), `outcome` (LOADED or FAILED) and, for FAILED, `failureReason`. A payload that
+ * participant: that is the service name of the envelope source, exactly `/gst/` and a producer), `outcome` (LOADED
+ * or FAILED) and, for FAILED, `failureReason`. A payload that
  * lacks a required field, or holds one of the wrong type or value, is a [ContractViolation]: nothing is stored. The
  * latest answer of an instance wins; the order is the envelope's `time`, and an answer older than the stored one
  * changes nothing ([HandleOutcome.IGNORED]); an answer of the same time keeps the stored row. The reason text is
@@ -51,11 +52,18 @@ class PackReadinessAcknowledgedHandler(
         if (outcome != LOADED && outcome != FAILED) bad("outcome is neither LOADED nor FAILED")
         val reason = data.get("failureReason")?.takeUnless { it.isNull }?.let { optionalText(it) }
         val stored =
-            store.recordReadiness(packType, version, participant, outcome, reason.takeIf { outcome == FAILED }, event.time)
+            store.recordReadiness(
+                packType,
+                version,
+                participant,
+                outcome,
+                reason.takeIf { outcome == FAILED },
+                event.time,
+            )
         return if (stored) HandleOutcome.APPLIED else HandleOutcome.IGNORED
     }
 
-    /** The service name of the source, which must be exactly `/gst/` and one name of [PackReadinessEvents.PRODUCERS]. */
+    /** The service name of the source: exactly `/gst/` and one name of [PackReadinessEvents.PRODUCERS]. */
     private fun participant(source: String): String {
         val name = source.removePrefix(SOURCE_PREFIX)
         if (!source.startsWith(SOURCE_PREFIX) || name !in PackReadinessEvents.PRODUCERS) {

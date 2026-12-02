@@ -58,9 +58,9 @@ private val TICK_3 = Instant.parse("2026-11-10T03:00:00Z")
  * INV-T-22942 (INV-REQ-952): the arming tables, functions, stores and the readiness consumer over real PostgreSQL, the
  * service on its runtime login. The subject is the function results and the full content of every table of the schema
  * `rules`, read before and after each call (as the superuser, which row-level security does not hide) and compared by
- * equality.
+ * equality. One integration case per assertion group, constructor-injected beans.
  */
-@Suppress("LongMethod", "LongParameterList") // one integration case per assertion group, constructor-injected beans
+@Suppress("LongMethod", "LongParameterList", "LargeClass")
 @SpringBootTest(classes = [RulesApplication::class])
 class PackArmingStoreIT(
     @Autowired private val tx: TransactionRunner,
@@ -514,7 +514,10 @@ class PackArmingStoreIT(
         h.answer(v, "payload-svc", "FAILED", TICK_1, "unknown reason")
         h.consumer.pollOnce().applied shouldBe 1
         answers(v)["payload-svc"] shouldBe
-            StoredReadiness("payload-svc", ReadinessOutcome.Failed(ReadinessFailure.VERIFICATION_FAILED, "unknown reason"))
+            StoredReadiness(
+                "payload-svc",
+                ReadinessOutcome.Failed(ReadinessFailure.VERIFICATION_FAILED, "unknown reason"),
+            )
         scalar("select failure_reason from rules.pack_readiness_ack where pack_version = ?", v) shouldBe
             "unknown reason"
         // a blank and a very long reason are stored as sent, never refused
@@ -631,8 +634,10 @@ class PackArmingStoreIT(
             c
                 .prepareStatement(
                     "insert into rules.pack_registry (id, tenant_id, pack_id, pack_type, pack_version, layer, " +
-                        "status, effective_from, min_engine_version, registered_by, entity_ref) select ?::uuid, ?::uuid, ?, " +
-                        "'MAPPING', ?, 'TENANT_MAPPING', status, effective_from, min_engine_version, " +
+                        "status, effective_from, min_engine_version, registered_by, " +
+                        "entity_ref) select ?::uuid, ?::uuid, ?, 'MAPPING', ?, 'TENANT_MAPPING', status, " +
+                        "effective_from, " +
+                        "min_engine_version, " +
                         "'u-seed', 'entity-1' from rules.pack_registry " +
                         "where pack_type = ? and pack_version = ?",
                 ).use { ps ->
