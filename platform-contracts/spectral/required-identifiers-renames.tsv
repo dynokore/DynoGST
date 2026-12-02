@@ -11,3 +11,5 @@ access/required-identifiers.tsv	issueSignatoryLink	operation	openapi.yaml	RETIRE
 access/required-identifiers.tsv	recipientMobile	property	openapi.yaml	RETIRED	RETIRED	RETIRED	INV-Q-17416
 # Retirement of SubmitPackageRequest.adapterRef (INV-Q-8047 option A, removed by INV-T-24963): the adapter is chosen from the entity connection record, not renamed to entityRef.
 transport/required-identifiers.tsv	SubmitPackageRequest.adapterRef	schema_property	openapi.yaml	RETIRED	RETIRED	RETIRED	INV-Q-8047
+# INV-T-31847: consentRef moves from RecordClientSignatoryRequest to ClientSignatoryRecord (masterdata-svc mints it); pre-go-live no-compatibility rule (owner 2026-11-15).
+masterdata/required-identifiers.tsv	RecordClientSignatoryRequest.consentRef	schema_property	openapi.yaml	ClientSignatoryRecord.consentRef	schema_property	openapi.yaml	INV-Q-31650
