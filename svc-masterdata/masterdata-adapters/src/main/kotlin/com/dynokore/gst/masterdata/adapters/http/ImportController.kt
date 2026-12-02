@@ -8,6 +8,7 @@ import com.dynokore.gst.masterdata.application.imports.ImportCounterparties
 import com.dynokore.gst.masterdata.application.imports.ImportDryRunRefused
 import com.dynokore.gst.masterdata.application.imports.ImportProvenance
 import com.dynokore.gst.masterdata.application.imports.ImportRecordData
+import com.dynokore.gst.masterdata.application.imports.ImportRun
 import com.dynokore.gst.masterdata.application.imports.ReadDryRun
 import com.dynokore.gst.masterdata.application.imports.ReadImportRecord
 import com.dynokore.gst.masterdata.application.permission.MasterdataPermissions
@@ -36,6 +37,7 @@ import com.dynokore.gst.masterdata.domain.counterparty.ImportRow
 import com.dynokore.platform.serviceruntime.http.ClosedErrorCode
 import com.dynokore.platform.serviceruntime.http.MasterdataErrorCode
 import com.dynokore.platform.tenancykernel.TenantContext
+import com.dynokore.platform.tenancykernel.TransactionRunner
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.RestController
@@ -64,6 +66,8 @@ open class ImportController(
     private val rates: ManualRateEntry,
     private val rateImport: RateImport,
     private val rateDryRuns: RateDryRuns,
+    private val audit: ImportOperationAudit,
+    private val tx: TransactionRunner,
 ) : ImportApi {
     override fun dryRunRateImport(
         idempotencyKey: UUID,
@@ -75,7 +79,7 @@ open class ImportController(
     override fun importRates(
         idempotencyKey: UUID,
         importRatesRequest: ImportRatesRequest,
-    ): ResponseEntity<ImportResult> = rateImport.handle(importRatesRequest)
+    ): ResponseEntity<ImportResult> = rateImport.handle(importRatesRequest, idempotencyKey)
 
     override fun enterRate(
         idempotencyKey: UUID,
@@ -128,18 +132,14 @@ open class ImportController(
         val provided =
             request.providedBy?.let { ImportProvenance.valueOf(it.name) }
                 ?: CounterpartyChangeMapping.invalid("providedBy is required")
-        val answer =
-            try {
-                import.handle(ImportCommand(entity, actor, request.dryRunId, request.fileHash, provided)) { _, _ -> }
-            } catch (_: ImportDryRunRefused) {
-                throw MasterdataRefusal(MasterdataErrorCode.IMPORT_DRY_RUN_REFUSED)
-            } catch (
-                @Suppress("TooGenericExceptionCaught") _: Exception,
-            ) {
-                // the record is FAILED and nothing was written; the caller gets the API-20 envelope, no detail (API-22)
-                throw ApiRefusal(ClosedErrorCode.INTERNAL_ERROR)
-            }
+        // read on the request thread: the load runs on the long-command executor
+        val trace = ImportAuditTrace.current()
+        val command = ImportCommand(entity, actor, request.dryRunId, request.fileHash, provided)
+        val answer = applyImport(command, idempotencyKey, trace)
         val record = answer.record
+        if (answer.repeat && record.state != RecordState.FAILED) {
+            repeated(actor, entity, record.importId, idempotencyKey, trace)
+        }
         return when (record.state) {
             RecordState.SUCCEEDED -> {
                 ResponseEntity.status(HttpStatus.CREATED).body(
@@ -160,6 +160,40 @@ open class ImportController(
             }
         }
     }
+
+    private fun applyImport(
+        command: ImportCommand,
+        idempotencyKey: UUID,
+        trace: ImportAuditTrace,
+    ): ImportRun =
+        try {
+            import.handle(command) { importId, appended ->
+                audit.counterpartiesImported(
+                    command.actor,
+                    command.entity,
+                    importId,
+                    idempotencyKey,
+                    trace,
+                    appended,
+                )
+            }
+        } catch (_: ImportDryRunRefused) {
+            throw MasterdataRefusal(MasterdataErrorCode.IMPORT_DRY_RUN_REFUSED)
+        } catch (
+            @Suppress("TooGenericExceptionCaught") _: Exception,
+        ) {
+            // the record is FAILED and nothing was written; the caller gets the API-20 envelope, no detail (API-22)
+            throw ApiRefusal(ClosedErrorCode.INTERNAL_ERROR)
+        }
+
+    /** A repeat changes nothing; its one entry commits before the answer and its failure fails the call. */
+    private fun repeated(
+        actor: String,
+        entity: String,
+        importId: String,
+        idempotencyKey: UUID,
+        trace: ImportAuditTrace,
+    ) = tx.inTransaction { audit.counterpartiesRepeated(actor, entity, importId, idempotencyKey, trace) }
 
     override fun getImportRecord(importId: String): ResponseEntity<ImportRecord> {
         // a rate import of the caller first (its own permission); otherwise the counterparty path runs unchanged

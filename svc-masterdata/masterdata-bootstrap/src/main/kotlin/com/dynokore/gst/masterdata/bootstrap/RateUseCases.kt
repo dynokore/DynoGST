@@ -1,6 +1,7 @@
 package com.dynokore.gst.masterdata.bootstrap
 
 import com.dynokore.gst.masterdata.adapters.events.ReferenceRateLoadedOutbox
+import com.dynokore.gst.masterdata.adapters.http.ImportOperationAudit
 import com.dynokore.gst.masterdata.adapters.http.RateImport
 import com.dynokore.gst.masterdata.adapters.http.ReviewedImports
 import com.dynokore.gst.masterdata.adapters.persistence.JooqRateImportStore
@@ -16,6 +17,7 @@ import com.dynokore.gst.masterdata.application.rate.ReferenceRateLoadedPublisher
 import com.dynokore.gst.masterdata.application.rate.RegisterLookup
 import com.dynokore.gst.masterdata.application.rate.ReviewedRateDryRun
 import com.dynokore.gst.masterdata.application.registry.LookupGstRegister
+import com.dynokore.platform.auditlog.AuditWriter
 import com.dynokore.platform.outboxandqueue.OutboxWriter
 import com.dynokore.platform.tenancykernel.TenantContext
 import com.dynokore.platform.tenancykernel.TransactionRunner
@@ -54,6 +56,13 @@ class RateUseCases {
     ) = ReadRateImportRecord(tx, store)
 
     @Bean
+    fun importOperationAudit(
+        writer: AuditWriter,
+        tenants: TenantContext,
+        mapper: ObjectMapper,
+    ) = ImportOperationAudit(writer, tenants, mapper)
+
+    @Bean
     @Suppress("LongParameterList") // the ports of one controller
     fun rateImport(
         imports: ReviewedImports,
@@ -64,7 +73,8 @@ class RateUseCases {
         permission: TenantPermission,
         tenants: TenantContext,
         mapper: ObjectMapper,
-    ) = RateImport(imports, reviewed, links, tx, reader, permission, tenants, mapper)
+        audit: ImportOperationAudit,
+    ) = RateImport(imports, reviewed, links, tx, reader, permission, tenants, mapper, audit)
 
     @Bean
     fun lookupRate(

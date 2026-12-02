@@ -7,6 +7,7 @@ import com.dynokore.gst.masterdata.adapters.http.ApiRefusal
 import com.dynokore.gst.masterdata.adapters.http.CatalogueRefusal
 import com.dynokore.gst.masterdata.adapters.http.RateDryRuns
 import com.dynokore.gst.masterdata.adapters.http.RateImport
+import com.dynokore.gst.masterdata.adapters.http.RateImportAudit
 import com.dynokore.gst.masterdata.adapters.http.ReviewedImports
 import com.dynokore.gst.masterdata.adapters.persistence.JooqRateDryRunStore
 import com.dynokore.gst.masterdata.adapters.persistence.JooqRateImportDryRunLinks
@@ -201,6 +202,8 @@ private fun RateDatabase.insertAsActor(actor: String): String? =
         }
     }
 
+private fun key(): UUID = UUID.randomUUID()
+
 /**
  * INV-T-28563, INV-REQ-506: `dryRunRateImport`, `getRateImportDryRun` and the reviewed `importRates` through their
  * HTTP handlers, the real use cases, stores and outbox writer, over a real PostgreSQL on the runtime login with
@@ -282,6 +285,7 @@ class RateDryRunDbTest {
             permission,
             tenants,
             mapper,
+            RateImportAudit { _, _, _, _, _, _ -> },
         )
     private val dryRuns =
         RateDryRuns(
@@ -395,7 +399,7 @@ class RateDryRunDbTest {
         case: String,
     ) {
         val before = written(tenant)
-        val thrown = catchThrowable { bound(tenant) { importRates.handle(request) } }
+        val thrown = catchThrowable { bound(tenant) { importRates.handle(request, key()) } }
         assertThat(thrown).describedAs(case).isInstanceOf(CatalogueRefusal::class.java)
         val refusal = thrown as CatalogueRefusal
         assertThat(refusal.code).describedAs(case).isEqualTo(ErrorCode.MDM_019).isNotEqualTo(ErrorCode.MDM_009)
@@ -417,7 +421,9 @@ class RateDryRunDbTest {
     fun `INV-AC-28562 a dry run previews the file and leaves the rate table and the outbox unchanged`() {
         val tenant = newTenant()
         val first = request(DAY_1 to "1.30000000")
-        bound(tenant) { importRates.handle(request(DAY_1 to "1.30000000", dryRunId = dryRun(tenant, first))) }
+        bound(tenant) {
+            importRates.handle(request(DAY_1 to "1.30000000", dryRunId = dryRun(tenant, first)), key())
+        }
         val before = written(tenant)
         assertThat(before).isEqualTo(Triple(1, 1, 1))
 
@@ -452,7 +458,7 @@ class RateDryRunDbTest {
         val tenant = newTenant()
         val id = dryRun(tenant)
 
-        val applied = bound(tenant) { importRates.handle(request(dryRunId = id)) }
+        val applied = bound(tenant) { importRates.handle(request(dryRunId = id), key()) }
 
         assertThat(applied.statusCode.value()).isEqualTo(CREATED)
         assertThat(checkNotNull(applied.body).appliedCount).isEqualTo(2)
@@ -479,8 +485,7 @@ class RateDryRunDbTest {
         val running = "RDR-running"
         val failed = "RDR-failed"
         bound(tenant) {
-            val rows =
-                checkNotNull(tx.inTransaction { dryRunStore.find(id) }).rows
+            val rows = checkNotNull(tx.inTransaction { dryRunStore.find(id) }).rows
             tx.inTransaction {
                 listOf(running, failed).forEach {
                     dryRunStore.insertRunning(it, tenant, "E-001", IMPORTER, "MAS", "sha256:file-1", rows)
@@ -514,7 +519,8 @@ class RateDryRunDbTest {
 
         assertThat(written(tenant)).isEqualTo(Triple(0, 0, 0))
         // the refusals above are the dryRunId and the file, not the fixture: the matching apply is accepted
-        assertThat(bound(tenant) { importRates.handle(request(dryRunId = id)) }.statusCode.value()).isEqualTo(CREATED)
+        assertThat(bound(tenant) { importRates.handle(request(dryRunId = id), key()) }.statusCode.value())
+            .isEqualTo(CREATED)
     }
 
     @Test
@@ -526,7 +532,7 @@ class RateDryRunDbTest {
         ).forEach { (request, code) ->
             listOf<() -> Unit>(
                 { bound(tenant) { dryRuns.start(request) } },
-                { bound(tenant) { importRates.handle(request) } },
+                { bound(tenant) { importRates.handle(request, key()) } },
             ).forEach { call ->
                 val thrown = catchThrowable(call)
                 assertThat(thrown).isInstanceOf(CatalogueRefusal::class.java)
@@ -553,7 +559,7 @@ class RateDryRunDbTest {
                     "getRateImportDryRun of an unknown id" to {
                         bound(tenant, person) { dryRuns.read("RDR-unknown") }
                     },
-                    "importRates" to { bound(tenant, person) { importRates.handle(request(dryRunId = id)) } },
+                    "importRates" to { bound(tenant, person) { importRates.handle(request(dryRunId = id), key()) } },
                 )
             calls.forEach { (case, call) ->
                 asked.clear()

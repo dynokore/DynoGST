@@ -61,6 +61,7 @@ class RateImport(
     private val permission: TenantPermission,
     private val tenants: TenantContext,
     private val mapper: ObjectMapper,
+    private val audit: RateImportAudit,
 ) {
     /**
      * The `ImportRecord` of a rate import of the caller, or null when the caller has no such record (the counterparty
@@ -76,13 +77,20 @@ class RateImport(
     }
 
     @Suppress("ThrowsCount") // permission, entity, dry run, then the work's failure: each a distinct API refusal
-    fun handle(request: ImportRatesRequest): ResponseEntity<ImportResult> {
+    fun handle(
+        request: ImportRatesRequest,
+        idempotencyKey: UUID,
+    ): ResponseEntity<ImportResult> {
         val actor = permission.importer(tenants)
         val command = rateFileCommand(request, actor, entityOf(request))
         val reviewedId = request.dryRunId?.takeIf { reviewed.permits(it, command) }
+        // read on the request thread: the load runs on the long-command executor
+        val trace = ImportAuditTrace.current()
         val outcome =
             try {
-                imports.recordingOnly(reviewedId).handle(command) { }
+                imports.recordingOnly(reviewedId).handle(command) { stored ->
+                    audit.imported(actor, command.entity, command.importId, idempotencyKey, trace, stored)
+                }
             } catch (_: RateDryRunRequired) {
                 throw RateWireCodes.dryRunRequired()
             } catch (
