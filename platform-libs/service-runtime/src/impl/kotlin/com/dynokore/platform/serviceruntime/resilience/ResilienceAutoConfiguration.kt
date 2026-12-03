@@ -38,13 +38,16 @@ class ResilienceAutoConfiguration {
         meters: ObjectProvider<MeterRegistry>,
     ): ResilienceRegistry = Resilience4jResilienceRegistry(properties, clock, meters.ifAvailable)
 
+    // Keyed by bean name, never by type: a no-argument @ConditionalOnMissingBean takes the return type
+    // (ClientHttpRequestInterceptor), so one interceptor bean would suppress the other (INV-AC-31938);
+    // the same keying as IdentityAutoConfiguration's workloadTokenPropagationInterceptor (INV-AC-30019).
     @Bean
-    @ConditionalOnMissingBean
+    @ConditionalOnMissingBean(name = ["deadlinePropagationInterceptor"])
     fun deadlinePropagationInterceptor(clock: Clock): ClientHttpRequestInterceptor =
         DeadlinePropagationInterceptor(clock)
 
     @Bean
-    @ConditionalOnMissingBean
+    @ConditionalOnMissingBean(name = ["endUserTokenPropagationInterceptor"])
     fun endUserTokenPropagationInterceptor(): ClientHttpRequestInterceptor = EndUserTokenPropagationInterceptor()
 
     @Bean

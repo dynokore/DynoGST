@@ -6,6 +6,10 @@ train is its own (README.md: "own version and changelog").
 
 ## [Unreleased]
 
+## [15.7.1] - 2026-12-03
+### Fixed
+- INV-T-31939 (INV-AC-31938, INV-REQ-1202): the end-user token interceptor (`endUserTokenPropagationInterceptor`) was never registered where another `ClientHttpRequestInterceptor` bean was registered first, because its condition looked for any bean of that type; `ResilienceAutoConfiguration` now keys both interceptor beans by their own name. Every service built on the library now forwards the bound end-user token of the request it serves, as INV-REQ-1202 behaviour 2 says.
+
 ## [15.7.0] - 2026-12-02
 ### Added
 - INV-T-31858 (INV-AC-31857): `ConfigResolverWiring` declares the `RelaxationHistoryReader` bean (`JdbcRelaxationHistoryReader`), on the same conditions as the `RelaxationReader` bean.
