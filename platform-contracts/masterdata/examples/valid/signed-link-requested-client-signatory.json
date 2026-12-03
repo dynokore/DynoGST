@@ -10,5 +10,6 @@
   "consentRef": "CNS-77",
   "signatoryRef": "SIG-31",
   "channel": "EMAIL",
-  "sourceRecordId": "SIG-31"
+  "sourceRecordId": "SIG-31",
+  "agentRef": "AGT-01"
 }

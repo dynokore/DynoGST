@@ -57,6 +57,12 @@
       "maxLength": 64,
       "description": "The agent consent the link concerns (clientSignatory)."
     },
+    "agentRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The agent of the consent the link concerns, clientSignatory."
+    },
     "signatoryRef": {
       "type": "string",
       "minLength": 1,

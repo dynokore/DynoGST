@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: access API
-  version: 2.6.0
+  version: 2.7.0
   description: 'Contract-first source of truth for access (API-01, STK-44), replacing the INV-T-2849 scaffold
     (INV-T-2857, T13). Internal API only (SDS/04-api-standards §1): who may do what, on whose authority.
     `authorise`, `authenticatePrincipal`, `getVerificationKeys`, `getRevocationList`, `resolveLandingScreen` and `getSoleOperatorAcknowledgement` are queries, not FR-AC.1 operations (no persistent state change),
@@ -1708,8 +1708,8 @@ paths:
   /internal/v1/access/signatory-links/{linkRef}/actions:
     post:
       operationId: recordSignatoryAction
-      summary: Record the signatory's acknowledge, query or withdraw action as evidence (INV-REQ-900, SCR-34.3, SCR-34.4)
-      description: 'The verification kept instead of the end-user check is the verified session of the link that a successful verifySignatoryLink starts, which has not expired, been invalidated or been revoked; access-svc verifies it from its own link record. The consent, the client entity and the actor are those of the link and are never request fields. No token is issued. ACKNOWLEDGE and WITHDRAW run the use cases of acknowledgeMapping and withdrawConsent. The permission is decided per request as the scoped key `consent.withdraw` for WITHDRAW and `mapping-effect.acknowledge` for ACKNOWLEDGE and QUERY. Answers: 201 recorded; 400 invalid body or a missing `packVersion` (ACKNOWLEDGE, QUERY) or `queryText` (QUERY); 401 link unknown, expired or not in a verified session (one answer for the three); 403 permission denied; 404 consent not live; 410 ACC-004 link invalidated or revoked. A repeat with the same `Idempotency-Key` returns the original record.'
+      summary: Record the signatory's acknowledge, query, withdraw or grant action as evidence (INV-REQ-900, SCR-34.3, SCR-34.4)
+      description: 'The verification kept instead of the end-user check is the verified session of the link that a successful verifySignatoryLink starts, which has not expired, been invalidated or been revoked; access-svc verifies it from its own link record. The consent, the client entity and the actor are those of the link and are never request fields. No token is issued. ACKNOWLEDGE and WITHDRAW run the use cases of acknowledgeMapping and withdrawConsent. GRANT turns the PENDING consent of the link into a live one in one transaction, with the scope items and `validFrom` chosen by the signatory; it requires `validFrom`, and a missing `validFrom` is refused with 400. Any of `submitInvoiceData`, `fileGstReturn`, `mappingApproval` and `validFrom` on another kind is refused with 400. The permission is decided per request as the scoped key `consent.grant` for GRANT (never a role name), `consent.withdraw` for WITHDRAW and `mapping-effect.acknowledge` for ACKNOWLEDGE and QUERY. Answers: 201 recorded (a GRANT answer is a SignatoryActionResponse of `kind` GRANT); 400 invalid body or a missing `packVersion` (ACKNOWLEDGE, QUERY) or `queryText` (QUERY) or `validFrom` (GRANT), or a GRANT-only member on another kind; 401 link unknown, expired or not in a verified session (one answer for the three); 403 permission denied; 404 consent not live (for GRANT: not PENDING; one answer for unknown, of another client, and not PENDING); 410 ACC-004 link invalidated or revoked. A repeat with the same `Idempotency-Key` returns the original record.'
       tags:
       - signed-links
       x-principal: filing-workflow
@@ -1726,7 +1726,7 @@ paths:
       x-operation:
         role: The link's recipient
         scope: tenant
-        precondition: The link is in a verified session; the consent of the link is live
+        precondition: The link is in a verified session; the consent of the link is PENDING for GRANT and live for the other kinds
         reversibility: IRREVERSIBLE
         repeatKey: (linkRef, kind, packVersion) — a repeat with the same Idempotency-Key returns the original record
       parameters:
@@ -1752,7 +1752,7 @@ paths:
                   packVersion: "2026.3"
       responses:
         "201":
-          description: Recorded as evidence
+          description: Recorded as evidence; a GRANT answer carries kind GRANT, evidenceRef and recordedAt and no handoverStatementRef
           content:
             application/json:
               schema:
@@ -4215,6 +4215,36 @@ components:
       additionalProperties: false
       required:
       - kind
+      allOf:
+      - if:
+          properties:
+            kind:
+              const: GRANT
+          required:
+          - kind
+        then:
+          required:
+          - validFrom
+      - if:
+          properties:
+            kind:
+              enum:
+              - ACKNOWLEDGE
+              - QUERY
+              - WITHDRAW
+          required:
+          - kind
+        then:
+          not:
+            anyOf:
+            - required:
+              - submitInvoiceData
+            - required:
+              - fileGstReturn
+            - required:
+              - mappingApproval
+            - required:
+              - validFrom
       properties:
         kind:
           type: string
@@ -4222,6 +4252,7 @@ components:
           - ACKNOWLEDGE
           - QUERY
           - WITHDRAW
+          - GRANT
         packVersion:
           type: string
           maxLength: 64
@@ -4230,6 +4261,22 @@ components:
           type: string
           maxLength: 2000
           description: The signatory's query; required for QUERY.
+        submitInvoiceData:
+          type: boolean
+          default: false
+          description: SUBMIT_INVOICE_DATA, granted by the client signatory; no item implies another. For GRANT only.
+        fileGstReturn:
+          type: boolean
+          default: false
+          description: FILE_GST_RETURN, granted by the client signatory; no item implies another. For GRANT only.
+        mappingApproval:
+          type: boolean
+          default: false
+          description: MAPPING_APPROVAL, granted by the client signatory; no item implies another. For GRANT only.
+        validFrom:
+          type: string
+          format: date
+          description: The date the consent is valid from, chosen by the signatory; required for GRANT, for GRANT only.
     SignatoryActionResponse:
       type: object
       required:
@@ -4247,6 +4294,7 @@ components:
           - ACKNOWLEDGE
           - QUERY
           - WITHDRAW
+          - GRANT
         evidenceRef:
           type: string
           maxLength: 64
@@ -4671,8 +4719,10 @@ components:
           type: string
           enum:
           - ACTIVE
+          - PENDING
           - WITHDRAWN
           x-extensible-enum: true
+          description: PENDING is a consent recorded with its client signatory that the signatory has not yet granted; it gives no authority to any agent. ACTIVE is the wire name of a live consent. WITHDRAWN is a withdrawn consent. No member is renamed (INV-REQ-899).
         submitInvoiceData:
           type: boolean
         fileGstReturn:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: masterdata API
-  version: 1.30.1
+  version: 1.31.0
   description: >-
     Contract-first source of truth for masterdata (API-01, STK-44). The
     `masterdata-contract` module generates its server interfaces and DTOs
@@ -2192,7 +2192,10 @@ paths:
         Request command to console-bff (services.yaml masterdata-svc
         `provides`; INV-FLOW-255 step 1, INV-REQ-899). The actor records a
         client with the person who authorises its agent consent (the
-        signatory, `client.signatory`) and the reference of the consent. The
+        signatory, `client.signatory`) and the agent (`agentRef`) the consent is
+        for. masterdata-svc mints the consent reference and returns it as
+        `consentRef` of the record; access-svc creates the PENDING consent
+        when it handles `SignedLinkRequested`. The
         service stores the client and signatory and emits
         `SignedLinkRequested` with `linkKind` clientSignatory; the link itself
         is issued by access-svc on that event, never by a direct call (DR-11).
@@ -2213,7 +2216,7 @@ paths:
       x-operation:
         role: agent.operator
         scope: tenant
-        precondition: "The consent named by consentRef exists for the client (INV-FLOW-255 step 1)."
+        precondition: "No consent reference is supplied: masterdata-svc mints it, and access-svc creates the PENDING consent when it handles SignedLinkRequested (INV-FLOW-255 step 1)."
         reversibility: UNDOABLE
         repeatKey: "(clientRef, signatoryEmail) — a repeat returns the existing record."
       parameters:
@@ -2226,7 +2229,7 @@ paths:
               $ref: '#/components/schemas/RecordClientSignatoryRequest'
             examples:
               default:
-                value: { clientRef: "CLI-204", signatoryName: "Tan Wei Ming", signatoryEmail: "wm.tan@example.com.sg", consentRef: "CNS-77", signatoryMobile: "+6591234567" }
+                value: { clientRef: "CLI-204", signatoryName: "Tan Wei Ming", signatoryEmail: "wm.tan@example.com.sg", agentRef: "AGT-01", signatoryMobile: "+6591234567" }
       responses:
         '201':
           description: The recorded client signatory.
@@ -2236,7 +2239,7 @@ paths:
                 $ref: '#/components/schemas/ClientSignatoryRecord'
               examples:
                 default:
-                  value: { signatoryRef: "SIG-31", clientRef: "CLI-204", linkStatus: { state: "PENDING" } }
+                  value: { signatoryRef: "SIG-31", clientRef: "CLI-204", consentRef: "CNS-77", linkStatus: { state: "PENDING" } }
         '400':
           $ref: '#/components/responses/Error'
         default:
@@ -2260,13 +2263,14 @@ components:
         signatoryName: { type: string, minLength: 1, maxLength: 200 }
         signatoryEmail: { type: string, format: email, maxLength: 254 }
         signatoryMobile: { type: string, pattern: '^\+[1-9][0-9]{6,14}$' }
-        consentRef: { type: string, minLength: 1, maxLength: 64 }
-      required: [clientRef, signatoryName, signatoryEmail, consentRef]
+        agentRef: { type: string, minLength: 1, maxLength: 64, description: The reference an access-svc consent carries as agentRef. }
+      required: [clientRef, signatoryName, signatoryEmail, agentRef]
     ClientSignatoryRecord:
       type: object
       properties:
         signatoryRef: { type: string, maxLength: 64 }
         clientRef: { type: string, maxLength: 40 }
+        consentRef: { type: string, maxLength: 64, description: The consent reference minted by masterdata-svc. }
         linkStatus:
           type: object
           properties:
@@ -2277,7 +2281,7 @@ components:
               type: string
               enum: [MOBILE_NUMBER_REQUIRED, CONSENT_NOT_LIVE, RECIPIENT_INVALID, EXPIRY_INVALID]
           required: [state]
-      required: [signatoryRef, clientRef, linkStatus]
+      required: [signatoryRef, clientRef, consentRef, linkStatus]
     ApprovedScheme:
       type: object
       description: One approved scheme status item (INV-REQ-2433); `scheme` is a scenario-pack value, so not an enum.

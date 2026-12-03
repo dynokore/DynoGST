@@ -247,3 +247,10 @@ POST /bff/entities/{entityRef}/operating-profile added the new required `header`
 # Owner consequence: "Costs a breaking path change of a public operation that has no caller yet". INV-Q-3569's reasoning:
 # no train is published and no consumer is deployed.
 GET /v1/compliance-metrics api path removed without deprecation
+#
+# Pre-go-live no-compatibility rule (owner 2026-11-15, tooling/decisions.md 2026-12-02) and INV-Q-31650 (INV-T-31847): masterdata-svc mints the consent reference, so the request drops consentRef and requires agentRef.
+POST /internal/v1/masterdata/client-signatories removed the request property `consentRef`
+POST /internal/v1/masterdata/client-signatories added the new required request property `agentRef`
+#
+# INV-Q-31650 (INV-T-31847), pre-go-live no-compatibility rule (owner 2026-11-15, tooling/decisions.md 2026-12-02): SignatoryActionResponse.kind gains GRANT, the same set as SignatoryActionRequest.kind; no train is published and no consumer is deployed.
+POST /internal/v1/access/signatory-links/{linkRef}/actions added the new `GRANT` enum value to the `kind` response property for the response status `201`

@@ -231,7 +231,9 @@ receiveDocumentHeld	asyncapi_operation	asyncapi.yaml	INV-REQ-941
 receiveDocumentReleased	asyncapi_operation	asyncapi.yaml	INV-REQ-941
 # INV-Q-17429. INV-REQ-899: record a client with its signatory (INV-FLOW-255 step 1).
 recordClientSignatory	operation	openapi.yaml	INV-REQ-899
-RecordClientSignatoryRequest.consentRef	schema_property	openapi.yaml	INV-REQ-899
+# INV-T-31847. INV-REQ-899 (INV-Q-31650 A): masterdata-svc mints the consent reference, so consentRef moves from the request to the record (it stays required, not dropped) and the request gains agentRef.
+RecordClientSignatoryRequest.agentRef	schema_property	openapi.yaml	INV-REQ-899
+ClientSignatoryRecord.consentRef	schema_property	openapi.yaml	INV-REQ-899
 ClientSignatoryRecord.linkStatus	schema_property	openapi.yaml	INV-REQ-899
 receiveSignedLinkOutcomeRecorded	asyncapi_operation	asyncapi.yaml	INV-REQ-899
 correctCounterpartyData	operation	openapi.yaml	INV-REQ-886

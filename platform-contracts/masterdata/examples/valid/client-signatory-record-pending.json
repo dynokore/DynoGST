@@ -1,6 +1,7 @@
 {
   "signatoryRef": "SIG-31",
   "clientRef": "CLI-204",
+  "consentRef": "CNS-77",
   "linkStatus": {
     "state": "PENDING"
   }

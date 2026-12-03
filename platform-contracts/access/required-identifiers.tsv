@@ -164,7 +164,15 @@ SignatoryActionRequest.kind.QUERY	schema_enum_value	openapi.yaml	INV-REQ-900
 SignatoryActionRequest.kind.WITHDRAW	schema_enum_value	openapi.yaml	INV-REQ-900
 SignatoryActionRequest.packVersion	schema_property	openapi.yaml	INV-REQ-900
 SignatoryActionRequest.queryText	schema_property	openapi.yaml	INV-REQ-900
+# INV-T-31847. INV-REQ-899 behavior 8 (INV-Q-31650 A): the PENDING consent status and the GRANT signatory action with its members. The response row SignatoryActionResponse.kind.GRANT is below the evidenceRef row.
+ConsentResponse.status.PENDING	schema_enum_value	openapi.yaml	INV-REQ-899
+SignatoryActionRequest.kind.GRANT	schema_enum_value	openapi.yaml	INV-REQ-900
+SignatoryActionRequest.validFrom	schema_property	openapi.yaml	INV-REQ-900
+SignatoryActionRequest.submitInvoiceData	schema_property	openapi.yaml	INV-REQ-900
+SignatoryActionRequest.fileGstReturn	schema_property	openapi.yaml	INV-REQ-900
+SignatoryActionRequest.mappingApproval	schema_property	openapi.yaml	INV-REQ-900
 SignatoryActionResponse.evidenceRef	schema_property	openapi.yaml	INV-REQ-900
+SignatoryActionResponse.kind.GRANT	schema_enum_value	openapi.yaml	INV-REQ-900
 authorise.SRT-013	operation_error_code	openapi.yaml	INV-REQ-1199
 SignatoryLinkVerifyResponse.sessionToken	schema_property	openapi.yaml	INV-REQ-899
 SignatoryLinkVerifyResponse.sessionExpiresAt	schema_property	openapi.yaml	INV-REQ-899
