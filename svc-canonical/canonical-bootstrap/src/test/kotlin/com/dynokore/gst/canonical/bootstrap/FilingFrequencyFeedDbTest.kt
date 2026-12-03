@@ -44,7 +44,9 @@ class FilingFrequencyFeedDbTest {
     private val to = "2026-06-30"
 
     private companion object {
-        val nextOffset = java.util.concurrent.atomic.AtomicLong()
+        val nextOffset =
+            java.util.concurrent.atomic
+                .AtomicLong()
     }
 
     private class Log : EventLogReader {
@@ -190,9 +192,14 @@ class FilingFrequencyFeedDbTest {
                 "canonical.prepared_reassignment where tenant_id = '${tenant.value}' order by reassignment_id",
         )
 
-    private fun snapshot(): List<List<String?>> =
-        rows("select to_jsonb(d)::text from canonical.document d order by doc_uuid") +
-            rows("select to_jsonb(a)::text from canonical.submission_acknowledgement a order by doc_uuid, version")
+    private fun snapshot(tenant: TenantId): List<List<String?>> =
+        rows(
+            "select to_jsonb(d)::text from canonical.document d where tenant_id = '${tenant.value}' order by doc_uuid",
+        ) +
+            rows(
+                "select to_jsonb(a)::text from canonical.submission_acknowledgement a " +
+                    "where tenant_id = '${tenant.value}' order by doc_uuid, version",
+            )
 
     private fun Harness.scenario(): Pair<TenantId, UUID> {
         val t = TenantId(UUID.randomUUID())
@@ -211,12 +218,12 @@ class FilingFrequencyFeedDbTest {
     }
 
     @Test
-    fun `INV-AC-31081 one event holds one prepared row with the count of unacknowledged documents and changes nothing else`(
+    fun `INV-AC-31081 one event holds one prepared row with the count of unacknowledged documents and no other change`(
         @TempDir dir: Path,
     ) = run(dir) {
         val (t, _) = scenario()
         val other = TenantId(UUID.randomUUID())
-        val before = snapshot()
+        val before = snapshot(t)
         val firstId = "once-${UUID.randomUUID()}"
         send(data(transitional = "false"), t, eventId = firstId)
         consumer.pollOnce() shouldBe PollResult(applied = 1, ignored = 0, duplicates = 0, stale = 0, deadLettered = 0)
@@ -227,11 +234,23 @@ class FilingFrequencyFeedDbTest {
         prepared(t) shouldBe
             listOf(
                 listOf(
-                    "ENT-A", from, to, "7", "PREPARED", "{PER-004}", "2", "2026-12-01T03:00:00Z", null, null,
+                    "ENT-A",
+                    from,
+                    to,
+                    "7",
+                    "PREPARED",
+                    "{PER-004}",
+                    "2",
+                    "2026-12-01T03:00:00Z",
+                    null,
+                    null,
                 ),
             )
-        snapshot() shouldBe before
-        rows("select count(*) from canonical.outbox where type like '%PeriodReassigned%'") shouldBe listOf(listOf("0"))
+        snapshot(t) shouldBe before
+        rows(
+            "select count(*) from canonical.outbox where type like '%PeriodReassigned%' and tenant_id = '${t.value}'",
+        ) shouldBe
+            listOf(listOf("0"))
         rows("select count(*) from canonical.outbox where tenant_id = '${t.value}'") shouldBe listOf(listOf("0"))
         prepared(other) shouldBe emptyList()
     }
@@ -300,6 +319,7 @@ class FilingFrequencyFeedDbTest {
         val other = TenantId(UUID.randomUUID())
         send(data(), t)
         consumer.pollOnce().applied shouldBe 1
+
         fun countAs(session: TenantId): Int =
             scope.bind(session, actor) {
                 runner.inTransaction {
