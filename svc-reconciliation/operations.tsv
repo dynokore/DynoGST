@@ -2,6 +2,7 @@ kind	id	task
 operation	uploadGstReturn	INV-T-24367
 operation	getReconciliation	INV-T-24421
 operation	listIntraTenantPairs	INV-T-28557
+operation	viewIntraTenantPairs	INV-T-29936
 operation	listRuns	INV-T-24376
 operation	getRun	INV-T-24376
 operation	getWorkPaper	INV-T-24380

@@ -4,18 +4,13 @@ import com.dynokore.gst.catalogue.ErrorCode
 import com.dynokore.gst.reconciliation.application.run.GetReconciliation
 import com.dynokore.gst.reconciliation.application.run.GetRun
 import com.dynokore.gst.reconciliation.application.run.ListIntraTenantPairs
-import com.dynokore.gst.reconciliation.application.run.UnpairedSide
 import com.dynokore.gst.reconciliation.application.workpaper.AnnotateVariance
 import com.dynokore.gst.reconciliation.application.workpaper.AnnotationResult
 import com.dynokore.gst.reconciliation.application.workpaper.StoredAnnotation
 import com.dynokore.gst.reconciliation.contract.api.ReconciliationApi
 import com.dynokore.gst.reconciliation.contract.model.AnnotateVarianceRequest
 import com.dynokore.gst.reconciliation.contract.model.ErrorEnvelope
-import com.dynokore.gst.reconciliation.contract.model.IntraTenantPair
 import com.dynokore.gst.reconciliation.contract.model.IntraTenantPairPage
-import com.dynokore.gst.reconciliation.contract.model.IntraTenantUnpaired
-import com.dynokore.gst.reconciliation.contract.model.PairLine
-import com.dynokore.gst.reconciliation.contract.model.PairSide
 import com.dynokore.gst.reconciliation.contract.model.Reconciliation
 import com.dynokore.gst.reconciliation.contract.model.VarianceAnnotation
 import com.dynokore.gst.reconciliation.domain.annotation.AnnotationRefusal
@@ -37,7 +32,6 @@ import org.springframework.web.bind.annotation.RestController
 import java.net.URI
 import java.time.ZoneOffset
 import java.util.UUID
-import com.dynokore.gst.reconciliation.application.run.PairSide as StoredSide
 
 /**
  * The reconciliation view and variance annotation operations of the reconciliation contract (TPL-08).
@@ -148,34 +142,8 @@ open class ReconciliationController(
             } catch (e: IllegalArgumentException) {
                 return closed(ClosedErrorCode.CONTRACT_VIOLATION, e.message ?: "invalid request")
             }
-        return ResponseEntity.ok(
-            IntraTenantPairPage(
-                items =
-                    view.items.map {
-                        IntraTenantPair(UUID.fromString(it.docUuid), side(it.supply), side(it.purchase))
-                    },
-                unpaired =
-                    view.unpaired.map {
-                        IntraTenantUnpaired(
-                            UUID.fromString(it.docUuid),
-                            when (it.side) {
-                                UnpairedSide.SUPPLY -> IntraTenantUnpaired.Side.SUPPLY
-                                UnpairedSide.PURCHASE -> IntraTenantUnpaired.Side.PURCHASE
-                            },
-                            side(it.entry),
-                        )
-                    },
-                nextCursor = view.nextCursor,
-            ),
-        )
+        return ResponseEntity.ok(IntraTenantPairResponses.page(view))
     }
-
-    private fun side(side: StoredSide) =
-        PairSide(
-            side.entityRef,
-            side.documentVersion,
-            side.lines.map { PairLine(it.lineNumber, it.taxCode, it.netAmount, it.taxAmount) },
-        )
 
     override fun annotateVariance(
         runId: UUID,
