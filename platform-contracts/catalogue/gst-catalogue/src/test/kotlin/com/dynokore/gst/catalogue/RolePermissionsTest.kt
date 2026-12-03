@@ -194,7 +194,7 @@ class RolePermissionsTest {
             ),
             *vpGroup(
                 setOf("tenant.admin"),
-                listOf(1, 2, 3, 6, 7, 9, 17, 28, 32, 33, 43, 46, 58, 64, 68, 69, 73, 81, 82, 83, 84),
+                listOf(1, 2, 3, 6, 7, 9, 17, 28, 32, 33, 43, 46, 58, 64, 68, 69, 73, 81, 82, 83, 84, 86),
             ),
             *vpGroup(setOf("integration.engineer"), listOf(26, 34, 35, 38, 47, 48, 49, 55, 56, 67, 71)),
             *vpGroup(setOf("entity.admin"), listOf(21, 22, 23, 24, 25, 27, 51, 53, 60, 61)),
@@ -203,7 +203,7 @@ class RolePermissionsTest {
             *vpGroup(setOf("security.officer"), listOf(5, 8, 44, 63)),
             *vpGroup(setOf("tax.operator"), listOf(30)),
             *vpGroup(setOf("commercial.admin"), listOf(45)),
-            *vpGroup(setOf("deployment.operator"), listOf(52)),
+            *vpGroup(setOf("deployment.operator"), listOf(52, 85)),
         ) + (79 to setOf("platform.engineer"))
 
     private fun vpGroup(
@@ -212,8 +212,8 @@ class RolePermissionsTest {
     ): Array<Pair<Int, Set<String>>> = numbers.map { it to holders }.toTypedArray()
 
     @Test
-    fun `the 84 vp set keys are WRITE and held by the set_by roles of their variation point, per form`() {
-        assertEquals((1..84).toSet(), vpHolders.keys)
+    fun `the 86 vp set keys are WRITE and held by the set_by roles of their variation point, per form`() {
+        assertEquals((1..86).toSet(), vpHolders.keys)
         vpHolders.forEach { (n, holders) ->
             val key = "vp-%02d.set".format(n)
             assertEquals(PermissionKind.WRITE, RolePermissions.kind(key), key)
@@ -611,8 +611,8 @@ class RolePermissionsTest {
     }
 
     @Test
-    fun `vp keys outside 01 to 84 are absent`() {
-        assertNull(RolePermissions.kind("vp-85.set"))
+    fun `vp keys outside 01 to 86 are absent`() {
+        assertNull(RolePermissions.kind("vp-87.set"))
         assertNull(RolePermissions.kind("vp-0.set"))
         assertNull(RolePermissions.kind("vp-00.set"))
     }

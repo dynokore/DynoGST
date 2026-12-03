@@ -53,6 +53,7 @@
 # Re-extracted 2026-11-20 (INV-T-25626; Keel INV-CS-25624): VP-84 becomes available (INV-REQ-25100 io_contract.status, coordinator ruling on the status of VP-84, option A); re-vendored with check-drift.py --write, only the status and revision keys of VP-84 moved; 84 rows.
 # Re-extracted 2026-11-20 (INV-T-25638; Keel INV-CS-25636): VP-63 becomes available (INV-REQ-1401 io_contract.status, coordinator ruling on the status of VP-63, option A); re-vendored with check-drift.py --write, only the status and revision keys of VP-63 moved; 84 rows.
 # Re-extracted 2026-11-22 (INV-T-27256; Keel INV-CS-27251 and INV-CS-26374): VP-66 option DAYS_90 gains the typed value duration days 90 to 90, default 90, UP_STRICTER (INV-REQ-2462, coordinator ruling option A), and the owner of VP-26 becomes payload-svc (INV-CS-26374); re-vendored with check-drift.py --write, no other row changes; 84 rows.
+# Re-extracted 2026-12-03 (INV-T-31402 and INV-T-31645; owner ruling r1201b, coordinator ruling oa1203d): re-vendors the file in one check-drift.py --write run: the revision key of eight existing rows is refreshed and the new rows VP-85 (INV-REQ-31400) and VP-86 (INV-REQ-31643) are added, no other row changes; 86 rows.
 #
 # Keel has no single repository-wide commit the way invoice-docs does, so each row
 # below pins to its own published entity_revision id (`revision`), not a shared SHA.
@@ -769,7 +770,7 @@ variation_points:
     basis: "Owner ruling (2026-10-11) on INV-Q-3053, recommended option (A) accepted; INV-REQ-1279; conventions G1-G6 option A; INV-Q-2934, INV-Q-2936; for INV-T-3000"
 - id: VP-19
   requirement: INV-REQ-1280
-  revision: 5c19bc5c-0842-4eac-b748-aaf526590716
+  revision: 0dc5c571-9bc8-41c8-bfe4-f3f3621e6140
   title: "The exception queue enters deadline mode 3 days before the due date by default, or 1 to 10 days before"
   class: PARAMETER
   class_modifiers: []
@@ -1049,7 +1050,7 @@ variation_points:
     basis: "Coordinator ruling (high confidence, delegated by owner 2026-10-11): INV-REQ-1286, must elect; conventions G1-G6 option A; INV-Q-2934, INV-Q-2936; for INV-T-3000; cross_row: typed from the published text cited in each record's source, for INV-T-3528 (coordinator typing of published text, INV-Q-3526 A; tooling/vp-constraints-breakdown.md)"
 - id: VP-26
   requirement: INV-REQ-1287
-  revision: fdfe29d2-910c-4eeb-89d6-5164e3244dc9
+  revision: 354e3b7e-4a6b-4d68-8a57-5fb758a33a57
   title: "The pre-issuance check is advisory by default, or blocking inside the ERP, or off; validation on ingestion always applies"
   class: POLICY
   class_modifiers: []
@@ -1168,7 +1169,7 @@ variation_points:
     basis: "Coordinator ruling (high confidence, delegated by owner 2026-10-11): INV-REQ-1290; conventions G1-G6 option A; INV-Q-2934, INV-Q-2936; for INV-T-3000; status available: coordinator ruling INV-Q-10167 (HIGH, delegated, owner 2026-10-14), for INV-T-4946"
 - id: VP-30
   requirement: INV-REQ-1291
-  revision: 5ca0b1c8-4b89-43b6-b7bd-2da11b12cef5
+  revision: 40cb144d-f454-4aee-9d1f-56752bcc16c3
   title: "Counterparties are asked for their details by signed request link by default, by CSV exchange only, by both, or not at all"
   class: POLICY
   class_modifiers: []
@@ -1555,7 +1556,7 @@ variation_points:
     basis: "Owner ruling (2026-10-11) on INV-Q-3057, recommended option (A) accepted; INV-REQ-1299; conventions G1-G6 option A; INV-Q-2934, INV-Q-2936; for INV-T-3000; status available: coordinator ruling INV-Q-10167 (HIGH, delegated, owner 2026-10-14), for INV-T-4946"
 - id: VP-39
   requirement: INV-REQ-1300
-  revision: 43ef0696-cd07-4c0c-a211-0b2aef02a7c4
+  revision: 945eeb82-1bda-4860-8f89-06dbd4409499
   title: "A regulatory pack is reviewed in the grace window and then activated by default, or activated at its effective date with notice only"
   class: POLICY
   class_modifiers: []
@@ -1585,7 +1586,7 @@ variation_points:
     basis: "Coordinator ruling (high confidence, delegated by owner 2026-10-11): INV-REQ-1300; conventions G1-G6 option A; INV-Q-2934, INV-Q-2936; for INV-T-3000"
 - id: VP-40
   requirement: INV-REQ-1301
-  revision: 393994b7-a06d-4468-a177-57fefda2abbd
+  revision: a377583f-8743-46b4-bc3e-27a3c9655417
   title: "The reconciliation work-paper is attested by a preparer and a separate approver by default; one attestation with a sole-operator acknowledgement is the looser option"
   class: CONTROL
   class_modifiers: []
@@ -2007,7 +2008,7 @@ variation_points:
     basis: "Coordinator ruling (high confidence, delegated by owner 2026-10-11): INV-REQ-1310, must elect; conventions G1-G6 option A; INV-Q-2934, INV-Q-2936; for INV-T-3000"
 - id: VP-50
   requirement: INV-REQ-1311
-  revision: 28fb5a28-9400-4757-b940-2c34d90e783d
+  revision: 3e492f6a-5e06-49c4-9df9-42ce7d859968
   title: "The System performs the wrongful GST charge check on every path by default; relying on the AP's documented check is looser and needs its record and tax.approver acknowledgement"
   class: CONTROL
   class_modifiers: []
@@ -2439,7 +2440,7 @@ variation_points:
     basis: "Coordinator ruling (high confidence, delegated by owner 2026-10-11): INV-REQ-1320: \"holding is the looser option\"; conventions G1-G6 option A; INV-Q-2934, INV-Q-2936; for INV-T-3000; acknowledged_by: VP-59 tax.approver, plus client.signatory under delegation: INV-REQ-1320 b2, INV-Q-2223, INV-Q-3134; for INV-T-3148"
 - id: VP-60
   requirement: INV-REQ-1321
-  revision: 94e2a11b-9f23-4bb3-a206-5be6de2bbe31
+  revision: 5668cdb7-7260-41e2-a721-71800754dc13
   title: "Under Relay mode the ERP may issue through its own AP when the issuance API is unavailable, and the System binds afterwards, by default; or issuance waits"
   class: POLICY
   class_modifiers: []
@@ -2934,7 +2935,7 @@ variation_points:
     basis: "Owner ruling (2026-10-11) on INV-Q-3061, recommended option (A) accepted; INV-REQ-2466; conventions G1-G6 option A; INV-Q-2934, INV-Q-2936; for INV-T-3000"
 - id: VP-71
   requirement: INV-REQ-2467
-  revision: 0a77e301-4c77-4010-87ad-18c74ab0f5f2
+  revision: 12dec93b-7e54-410b-af81-6149dadb27ac
   title: "Each Access Point connection elects the specification family, PINT_SG by default or SG_PEPPOL_BIS for a connection certified only for it; the release within it follows the submission date"
   class: POLICY
   class_modifiers: []
@@ -3585,3 +3586,100 @@ variation_points:
               default: 12
               direction: "DOWN_STRICTER"
     basis: "Owner ruling of 2026-11-18 (tooling/decisions.md), option (A) of the answered design question on the per-company session timeouts: typed bounds, defaults 30 minutes and 12 hours, DOWN_STRICTER; Coordinator ruling (delegated, owner 2026-10-14; owner delegation 2026-10-18: \"For any matter, after doing the breakdown, you rule per best practice.\") for the form of the row: the shape of VP-08 (a record of duration fields, each with min, max, default and direction) and of INV-REQ-24775 (a default option and one typed option); single-scope PARAMETER, the maximum of each field equals its default so that the tighten-only direction is enforced by the bound where the value is written; tooling/oa42e2-gap.md"
+- id: VP-85
+  requirement: INV-REQ-31400
+  revision: c9f6f39b-7f67-42ed-84bf-9559145b13f4
+  title: "The egress allow-list of a private installation is an installation setting of notification-svc, empty by default, whose entries are exact host and port pairs"
+  class: PARAMETER
+  class_modifiers: []
+  scope:
+    - "installation"
+  owner: notification-svc
+  set_permission: "vp-85.set"
+  must_be_elected: false
+  default: "no endpoint listed"
+  options:
+    - "no endpoint listed"
+    - "a list of endpoints, each a host and a port"
+  bounds: "Private form only; 1 to 200 entries, each once, each a host in the form of behaviour 4 and a port from 1 to 65535"
+  status: available
+  status_note: null
+  governs:
+    - "INV-REQ-821"
+    - "INV-REQ-834"
+  form_dependence: null
+  catalogue:
+    scope_levels:
+      - "INSTALLATION"
+    options:
+      - key: "NO_HOSTS"
+        strictness: "DEFAULT"
+      - key: "LISTED_ENDPOINTS"
+        strictness: "NEUTRAL"
+        typed_value:
+          type: "list"
+          direction: "NONE"
+          item:
+            type: "record"
+            fields:
+              host:
+                type: "text"
+                rule: "the host form of behaviour 4: a lower-case DNS name without trailing dot, a dotted IPv4 address, or a bracketed IPv6 address without zone identifier"
+              port:
+                type: "int"
+                min: 1
+                max: 65535
+                direction: "NONE"
+          distinct: true
+          max_items: 200
+          min_items: 1
+    basis: "Coordinator ruling (delegated, owner 2026-10-14), for the form of the row; the content is owner ruling r1201b (2026-12-01); breakdown tooling/oa1201c3-gap.md"
+    constraints:
+      - id: "VP-85.FORM"
+        kind: "FORM"
+        rule: "A list of endpoints is set in the private form only (SaaS gets no host list, owner ruling r1201b)"
+        forms:
+          - "PRIVATE"
+        source: "the behavior of this requirement, items 2 and 7"
+        options:
+          - "LISTED_ENDPOINTS"
+        refused: "setting LISTED_ENDPOINTS in a SaaS installation (notification-svc)"
+- id: VP-86
+  requirement: INV-REQ-31643
+  revision: 21c656b1-09ea-4f2d-8c51-74a8c5685b31
+  title: "The lifetime of a signatory link is the tenant's setting; 72 hours is the default and the longest allowed, 15 minutes the shortest"
+  class: CONTROL
+  class_modifiers:
+    - "tighten_only"
+  scope:
+    - "tenant"
+  owner: access-svc
+  set_permission: "vp-86.set"
+  must_be_elected: false
+  default: "72 hours"
+  options:
+    - "72 hours"
+    - "a shorter lifetime of 900 to 259200 seconds"
+  bounds: "900 to 259200 seconds; a tenant may only shorten"
+  status: available
+  status_note: null
+  governs:
+    - "INV-REQ-899"
+    - "INV-REQ-2762"
+  form_dependence: null
+  catalogue:
+    scope_levels:
+      - "TENANT"
+    options:
+      - key: "LIFETIME_72H"
+        strictness: "DEFAULT"
+      - key: "SHORTER"
+        strictness: "STRICTER"
+        typed_value:
+          type: "duration"
+          unit: "seconds"
+          min: 900
+          max: 259200
+          default: 259200
+          direction: "DOWN_STRICTER"
+    basis: "the closed ruling INV-Q-12946 option (A), a Coordinator ruling (delegated, owner 2026-10-14; owner delegation 2026-10-18: \"For any matter, after doing the breakdown, you rule per best practice.\") that is not an owner answer, HIGH (about 85%); the form of the row is a Coordinator ruling (delegated, owner 2026-10-14; owner delegation 2026-10-18: \"For any matter, after doing the breakdown, you rule per best practice.\"): the shape of VP-84 (a typed duration with min, max, default and direction, the maximum equal to the default so that the bound enforces tighten-only where the value is written) and the class of VP-75 (CONTROL, tighten_only); breakdown tooling/sq1201d-gap.md"

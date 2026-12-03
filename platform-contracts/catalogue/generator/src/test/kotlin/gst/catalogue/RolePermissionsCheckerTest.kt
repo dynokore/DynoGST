@@ -440,8 +440,8 @@ class RolePermissionsCheckerTest {
     private fun vpKeys() = real.permissions.filter { Regex("vp-\\d\\d\\.set").matches(it.key) }
 
     @Test
-    fun `probe 26 the file has the 84 vp keys, each WRITE with the added row`() {
-        assertEquals((1..84).map { "vp-%02d.set".format(it) }, vpKeys().map { it.key })
+    fun `probe 26 the file has the 86 vp keys, each WRITE with the added row`() {
+        assertEquals((1..86).map { "vp-%02d.set".format(it) }, vpKeys().map { it.key })
         assertTrue(vpKeys().all { it.kind == PermissionKind.WRITE && it.row == vpLabel })
     }
 
@@ -575,11 +575,21 @@ class RolePermissionsCheckerTest {
     }
 
     @Test
-    fun `INV-AC-25101 probe a key vp-85 set added is reported`() {
-        // The checker has no closed list of vp keys; the key list pinned by probe 26 (1..84) and by RolePermissionsTest names the extra key.
-        val extra = permission(real, "vp-84.set").copy(key = "vp-85.set")
+    fun `INV-AC-25101 probe a key vp-87 set added to the range 1 to 86 is reported`() {
+        // The checker has no closed list of vp keys; the key list pinned by probe 26 (1..86) and by RolePermissionsTest names the extra key.
+        val extra = permission(real, "vp-84.set").copy(key = "vp-87.set")
         val keys = (real.permissions + extra).filter { Regex("vp-\\d\\d\\.set").matches(it.key) }.map { it.key }
-        assertEquals(listOf("vp-85.set"), keys - (1..84).map { "vp-%02d.set".format(it) }.toSet())
+        assertEquals(listOf("vp-87.set"), keys - (1..86).map { "vp-%02d.set".format(it) }.toSet())
+    }
+
+    @Test
+    fun `INV-AC-31401 probe a removed vp-85 set is reported`() {
+        assertReported(real.copy(permissions = real.permissions.filter { it.key != "vp-85.set" }), "key vp-85.set: missing")
+    }
+
+    @Test
+    fun `INV-AC-31401 probe a SAAS cell added to vp-85 set is reported`() {
+        assertReported(cellAdd("vp-85.set", "deployment.operator", saasF), "role deployment.operator key vp-85.set form SAAS")
     }
 
     @Test

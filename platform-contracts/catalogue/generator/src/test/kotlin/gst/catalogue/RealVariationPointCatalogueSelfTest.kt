@@ -111,6 +111,34 @@ class RealVariationPointCatalogueSelfTest {
     }
 
     @Test
+    fun `INV-AC-31401 VP-85 is owned by notification-svc, available, offers exactly NO_HOSTS then LISTED_ENDPOINTS, a distinct list of 1 to 200 host and port records, FORM PRIVATE only`() {
+        val vp85 = VariationPointYamlParser.parse(vendoredFile, pendingFile).single { it.id == "VP-85" }
+        assertEquals("INV-REQ-31400", vp85.requirement)
+        assertEquals("notification-svc", vp85.owner)
+        assertEquals(VpStatus.AVAILABLE, vp85.status)
+        assertEquals("vp-85.set", vp85.setPermission)
+        val fields = vp85.fields!!
+        assertEquals(listOf(ScopeLevel.INSTALLATION), fields.scopeLevels)
+        assertEquals(listOf("NO_HOSTS", "LISTED_ENDPOINTS"), fields.options.map { it.key })
+        assertEquals(listOf(Strictness.DEFAULT, Strictness.NEUTRAL), fields.options.map { it.strictness })
+        assertTrue(fields.options[0].typedValue == null)
+        val list = fields.options[1].typedValue!!
+        assertEquals(ValueType.LIST, list.type)
+        assertEquals(true, list.distinct)
+        assertEquals(1, list.minItems)
+        assertEquals(200, list.maxItems)
+        val item = list.item!!
+        assertEquals(ValueType.RECORD, item.type)
+        assertEquals(listOf("host", "port"), item.fields.keys.toList())
+        val port = item.fields.getValue("port")
+        assertEquals(listOf(1, 65535), listOf(port.min, port.max).map { it!!.number!!.toInt() })
+        val form = fields.constraints.single { it.kind.toString() == "FORM" }
+        assertEquals("VP-85.FORM", form.id)
+        assertEquals(listOf("PRIVATE"), form.forms.map { it.toString() })
+        assertEquals(listOf("LISTED_ENDPOINTS"), form.options)
+    }
+
+    @Test
     fun `INV-AC-25637 VP-63 offers exactly PACK_DEFAULT_30D then SHORTER, available, two records of responseDays and noticeLeadDays in calendar days`() {
         val vp63 = VariationPointYamlParser.parse(vendoredFile, pendingFile).single { it.id == "VP-63" }
         assertEquals("INV-REQ-1401", vp63.requirement)
@@ -316,7 +344,7 @@ class RealVariationPointCatalogueSelfTest {
     @Test
     fun `INV-T-10133 every row sets through its own vp-NN set key, the first row of each of the ten groups of INV-T-10132, VP-81, VP-82 and the retired VP-27`() {
         val rows = VariationPointYamlParser.parse(vendoredFile, pendingFile).associateBy { it.id }
-        assertEquals(84, rows.size)
+        assertEquals(86, rows.size)
         rows.values.forEach { assertEquals(it.id.lowercase() + ".set", it.setPermission) }
         assertEquals("vp-82.set", rows.getValue("VP-82").setPermission)
         assertEquals("vp-83.set", rows.getValue("VP-83").setPermission)
