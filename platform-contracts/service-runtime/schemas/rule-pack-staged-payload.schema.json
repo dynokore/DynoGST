@@ -44,10 +44,37 @@
         },
         "signature": {
           "type": "string",
-          "description": "Signature over the manifest and contents."
+          "description": "Signature over the manifest bytes followed by the checksums bytes, as held in signedBytes."
         },
         "contents": {
           "description": "The pack contents (opaque to the envelope; interpreted only by the rule engine)."
+        },
+        "signedBytes": {
+          "type": "object",
+          "description": "The exact bytes that were signed and distributed, each base64 encoded. signedBytes holds exactly the distributed bytes: the signature covers the manifest bytes followed by the checksums bytes, and a holder verifies and loads only these bytes. When absent, a holder treats the load as failed.",
+          "properties": {
+            "manifest": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "description": "The exact manifest bytes, base64 encoded."
+            },
+            "checksums": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "description": "The exact checksums bytes, base64 encoded."
+            },
+            "contents": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "description": "The exact pack contents bytes, base64 encoded."
+            }
+          },
+          "required": [
+            "manifest",
+            "checksums",
+            "contents"
+          ],
+          "additionalProperties": true
         }
       },
       "required": [

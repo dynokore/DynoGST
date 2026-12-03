@@ -15,7 +15,7 @@
     },
     "instance": {
       "type": "string",
-      "description": "The acknowledging service instance (this producer's own instanceid)."
+      "description": "The publishing instance (this producer's own instanceid), named for diagnosis only; the fence takes the participating service from the event source."
     },
     "outcome": {
       "type": "string",

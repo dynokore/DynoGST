@@ -150,6 +150,7 @@ manifest	property	schemas/rule-pack-staged-payload.schema.json	INV-REQ-1226
 checksums	property	schemas/rule-pack-staged-payload.schema.json	INV-REQ-1226
 signature	property	schemas/rule-pack-staged-payload.schema.json	INV-REQ-1226
 contents	property	schemas/rule-pack-staged-payload.schema.json	INV-REQ-1226
+signedBytes	property	schemas/rule-pack-staged-payload.schema.json	INV-REQ-1226
 depCode	property	schemas/pack-currency-changed-payload.schema.json	INV-REQ-1226
 status	property	schemas/pack-currency-changed-payload.schema.json	INV-REQ-1226
 packIdentifier	property	schemas/pack-currency-changed-payload.schema.json	INV-REQ-1226
