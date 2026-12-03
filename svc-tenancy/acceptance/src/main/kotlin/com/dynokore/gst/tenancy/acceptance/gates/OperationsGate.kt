@@ -252,7 +252,8 @@ internal object Assignments {
             of("INV-T-16829", "getCalendarPackDelta") +
             of("INV-T-27611", "listRenditionAttestations") +
             of("INV-T-27013", "getSubmissionScope") +
-            of("INV-T-29134", "listSandboxCertifications")
+            of("INV-T-29134", "listSandboxCertifications") +
+            of("INV-T-24893", "requestMigrationCutoverCorrection", "decideMigrationCutoverCorrection")
 
     val channels: Map<String, String> =
         of("INV-T-4925", "OrganisationStructureChanged", "ExampleHappened") +

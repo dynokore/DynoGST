@@ -61,3 +61,5 @@ OffboardingExportRequested	channel	INV-T-22966	done
 listRenditionAttestations	operation	INV-T-27611	done
 getSubmissionScope	operation	INV-T-27013	done
 listSandboxCertifications	operation	INV-T-29134	done
+requestMigrationCutoverCorrection	operation	INV-T-24893	pending
+decideMigrationCutoverCorrection	operation	INV-T-24893	pending
