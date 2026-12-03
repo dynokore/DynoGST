@@ -39,3 +39,8 @@ openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-r
 openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments~1{reassignmentId}~1confirmation/post/x-operation/permission	equals	"period-reassignment.confirm"	INV-REQ-706
 openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments~1{reassignmentId}~1confirmation/post/x-operation/role	absent	-	INV-REQ-706
 openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments~1{reassignmentId}~1confirmation/post/x-error-codes	equals	["SRT-013"]	INV-REQ-706
+# INV-T-31092. listPreparedReassignments is decided by the scoped permission period-reassignment.confirm (INV-REQ-708).
+openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments/get/x-operation/kind	equals	"PERMISSION"	INV-REQ-708
+openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments/get/x-operation/permission	equals	"period-reassignment.confirm"	INV-REQ-708
+openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments/get/x-operation/scope	equals	"entity"	INV-REQ-708
+openapi.yaml	/paths/~1internal~1v1~1canonical~1entities~1{entityRef}~1prepared-reassignments/get/x-operation/role	absent	-	INV-REQ-708

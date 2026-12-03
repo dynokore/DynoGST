@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: canonical API
-  version: 2.13.0
+  version: 2.14.0
   description: >-
     Contract-first source of truth for canonical (API-01, STK-44). The
     `canonical-contract` module generates its server interfaces and DTOs
@@ -321,6 +321,13 @@ paths:
         after a filing frequency change (INV-REQ-708, INV-REQ-687). Cursor
         pagination (API-18); no offset and no total count. A prepared
         recomputation changes no document.
+
+
+        The service checks only the scoped permission
+        `period-reassignment.confirm`, decided per request by
+        `AuthorityReplica.decide`, never a role name (INV-Q-10027). A caller
+        not permitted for the entity of the path, or an unavailable decision,
+        is refused 403 SRT-004 and reads nothing.
       tags: [reassignments]
       x-principal: reporting
       x-caller-auth: end-user
@@ -328,6 +335,13 @@ paths:
       x-timeout: 2000
       x-error-codes: []
       x-requirements: [INV-REQ-708, INV-REQ-687]
+      x-operation:
+        kind: PERMISSION
+        permission: period-reassignment.confirm
+        scope: entity
+        precondition: None on recorded state.
+        reversibility: UNDOABLE
+        repeatKey: "none — a read-only call; it changes nothing and may be repeated."
       parameters:
         - $ref: '#/components/parameters/EntityRef'
         - name: limit
@@ -361,6 +375,8 @@ paths:
                         affectedCount: 12
                         reasonCodes: [PER-004]
                         preparedAt: "2026-04-02T08:00:00Z"
+        '403':
+          $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
   /internal/v1/canonical/entities/{entityRef}/prepared-reassignments/{reassignmentId}/confirmation:

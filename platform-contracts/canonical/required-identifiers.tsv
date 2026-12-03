@@ -295,3 +295,5 @@ confirmPeriodReassignment.503	operation_response	openapi.yaml	INV-REQ-706
 confirmPeriodReassignment.SRT-013	operation_error_code	openapi.yaml	INV-REQ-706
 # INV-T-31843. Row for recordDocument declaring ING-030 (Discounted Sale Price document held, INV-REQ-695).
 recordDocument.ING-030	operation_error_code	openapi.yaml	INV-REQ-957
+# INV-T-31092. listPreparedReassignments 403 (INV-REQ-708).
+listPreparedReassignments.403	operation_response	openapi.yaml	INV-REQ-708
